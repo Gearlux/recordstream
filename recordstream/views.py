@@ -22,10 +22,11 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import numpy as np
 from confluid import configurable
+from confluid.registry import get_registry
 from PIL import Image as PILImage
 
 from recordstream._compat import is_torch_tensor
-from recordstream.describe import DEFAULT_PICTURE, default_picture, describe_record, raster_of
+from recordstream.describe import DEFAULT_PICTURE, Field, default_picture, describe_record, raster_of
 from recordstream.exceptions import RecordstreamError
 from recordstream.frames import IDENTITY, FrameMap
 from recordstream.items import Boxes, Record, is_class_id
@@ -122,8 +123,44 @@ def _said(value: Any) -> str:  # any record value
     return f"{type(value).__name__}, shape {tuple(shape)}, {str(dtype).rpartition('.')[2]}"
 
 
-@configurable
-class ImageView:
+#: The discovery category a drawing view is registered under (``@configurable(category=VIEW_CATEGORY)``).
+VIEW_CATEGORY = "view"
+
+
+class View:
+    """A drawing view: one entry of a record in, a payload out.
+
+    A view says which entries it draws (:meth:`draws`, asked of an entry's :class:`~recordstream.describe.Field`)
+    and draws one (:meth:`render`). Its settings are its constructor parameters, so a form and a config read them as
+    any class's. Register one with ``@configurable(category="view")`` and :func:`views_for` offers it for every
+    entry it draws — in this package and in any package that ships its own.
+
+    Args:
+        entry: The record entry to draw.
+    """
+
+    def __init__(self, entry: str = "") -> None:
+        self.entry = entry
+
+    @classmethod
+    def draws(cls, field: Field) -> bool:
+        """Whether this view draws an entry described by ``field``."""
+        return False
+
+    def render(self, record: Record, *, size: Optional[int] = None) -> Raster:
+        """The entry of ``record`` as a payload.
+
+        Args:
+            record: The record; a view leaves it as it is.
+            size: The longest side the payload may have, in cells; ``None`` keeps every cell.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} draws nothing itself — a drawing view implements render(record, size=)"
+        )
+
+
+@configurable(category=VIEW_CATEGORY)
+class ImageView(View):
     """A record's picture as a :class:`~recordstream.payloads.Raster`, with the boxes lying on it.
 
     Args:
@@ -133,8 +170,13 @@ class ImageView:
     """
 
     def __init__(self, entry: str = "", picture: str = DEFAULT_PICTURE) -> None:
-        self.entry = entry
+        super().__init__(entry=entry)
         self.picture = picture
+
+    @classmethod
+    def draws(cls, field: Field) -> bool:
+        """Every entry that has a raster: an array of numbers with two dimensions, or three holding its planes."""
+        return field.raster is not None
 
     def render(self, record: Record, *, size: Optional[int] = None) -> Raster:
         """The picture of ``record``: its raster before it is coloured, and its overlays.
@@ -187,4 +229,36 @@ class ImageView:
         )
 
 
-__all__ = ["ImageView", "ViewError"]
+def views_for(fields: Mapping[str, Field]) -> Dict[str, List[type]]:
+    """The drawing views each entry allows: ``{entry: [view class, …]}``, entries no view draws left out.
+
+    The views are the classes registered under the ``view`` category so far — this package's and those of every
+    package already imported — each asked :meth:`View.draws` of the entry's field, in the order of their names.
+
+    Args:
+        fields: A record's or a dataset's fields (:func:`~recordstream.describe.describe_record`,
+            ``describe(source).fields``).
+
+    Example::
+
+        views_for(describe(stream).fields)          # {'image': [ImageView]}
+    """
+    registry = get_registry()
+    views: List[type] = []
+    for name in sorted(registry.list_classes(category=VIEW_CATEGORY)):
+        view = registry.get_class(name)
+        if not isinstance(view, type) or not callable(getattr(view, "draws", None)):
+            raise ViewError(
+                f"{getattr(view, '__name__', name)} is registered as a view and has no draws(field) — a drawing view "
+                "says which entries it draws"
+            )
+        views.append(view)
+    allowed: Dict[str, List[type]] = {}
+    for entry, field in fields.items():
+        drawing = [view for view in views if getattr(view, "draws")(field)]
+        if drawing:
+            allowed[entry] = drawing
+    return allowed
+
+
+__all__ = ["VIEW_CATEGORY", "ImageView", "View", "ViewError", "views_for"]

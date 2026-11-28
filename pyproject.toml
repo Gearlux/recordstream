@@ -166,6 +166,10 @@ recordstream-transform = "recordstream.transform"
 recordstream-quantity = "recordstream.quantity"
 # Structure ops (RenameField/DropField/CopyField/SelectFields) — reshape a record's entries.
 recordstream-ops-structure = "recordstream.ops.structure"
+# Drawing views (ImageView, category="view"): a record's entry as a payload. Its own entry point because a module
+# scan does not recurse into submodules; a discovery service then lists it under the `view` category (entry-point
+# changes need an editable reinstall before discovery sees the module).
+recordstream-views = "recordstream.views"
 # The runnable orchestration layer: DatasetProcessor (generic source→sink runner) and the
 # workflow combinators (Sequence/Conditional/Switch + PathExists/Not/AllOf/AnyOf predicates).
 # Discovered as @configurable runnables; run via `recordstream run`.

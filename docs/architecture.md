@@ -2186,6 +2186,7 @@ Python callable.
 | `sink` | writes records at the end of a processing run | `HDF5Sink`, `ZarrGroupSink`, `ZarrBatchSink`, `DirectorySink`, `GroupedFilesSink`, `GroupsFileSink` |
 | `value` | produces a value with no record involved | `ClassNamesOutput`, `ClassNamesScan`, `RandomNumber` |
 | `contract` | states what a whole graph takes and delivers | `GraphContract` |
+| `view` | draws one entry of a record as a payload (§42) | `ImageView` |
 
 A class wired only by a document carries NO category: `FilterOp` / `WrappedOp` (they hold a raw
 callable no canvas can supply, §5), `LabelMap`, the storage sources, the draws, `RecordSequence`
@@ -2998,3 +2999,46 @@ opened. Rows kept under a file's earlier id are not found under the new one.
 same rule through `rooted_ids`. Not the spelling, not the value of a variable in an id, and not a root found by
 reading a file. Sources that number their records by place still name the dataset by the folder read; a rule for
 them is its own decision.
+
+## 42. A dataset is described from one record, and a drawing view is a role (`describe`, `views_for`, 2026-11-28)
+
+**Context.** `describe_record` (§38) says what ONE record holds. An application that opens a dataset asks the same
+of the dataset — which dataset is this, how many records, what does each hold, which of its entries can be drawn and
+by what — before it shows anything. The pieces existed, each behind its own call: `dataset_uri` (§13), `len()`,
+`class_names`, and `produces` (§26), which only some sources declare and a stream with ops never does. Measured on
+2026-11-28: a Hugging Face source of MNIST declares `{image: Image, class: Label}`; a stream of a public detection
+set through two ops declares nothing, and only its first record says it carries a set of boxes on its picture,
+stated in 1088 by 1920 pixels. Reading that record took 5 ms and 396 ms.
+
+**Decision.** `describe(source)` assembles a `DatasetSpec`: `identity` (`dataset_uri`), `length` (`len()`, `None`
+when the dataset can only be walked), `class_names` (the first the chain of `.source` carries) and `fields` — the
+FIRST record's, by `describe_record`. One record is read, by its index where the source has one, else by walking to
+it; a dataset without records answers its `produces` as types alone. An iterator is refused: reading it would lose
+the record read.
+
+A drawing view becomes a ROLE (§25): `@configurable(category="view")` on a `View`, which says which entries it
+draws (`draws(field)`, asked of a `Field`, never of a record) and draws one (`render`). `views_for(fields)` asks
+every class registered under the category. A view is found the way a source and an op are found, so a discovery
+service lists views with no call of its own, and a package ships a view the way it ships any class.
+
+**Consequences.** The fields are the first record's: a dataset whose records differ is described as its first one
+is, and the page says so. A dataset behind a stream of ops is described as the ops leave it, which costs running
+them on one record. `views_for` sees the classes registered so far: a package's views are there once the package is
+imported or its entry points are loaded, which stays the caller's choice, as for every other category. `draws`
+takes a predicate over a field, not a list of item types, because a bare array of two dimensions has a picture and
+its type alone does not say so.
+
+**Example.**
+
+```python
+from recordstream import describe, views_for
+
+spec = describe(stream)                 # one record read
+spec.identity, spec.length              # ('hf://datasets/ylecun/mnist?split=test', 10000)
+views_for(spec.fields)                  # {'image': [ImageView]}
+```
+
+**What you may change.** Add an attribute to `DatasetSpec` that a source already answers without a read. Add a view.
+Not a second record read to "check" the first, not a walk of the dataset inside `describe`, and not a registry of
+views beside the category.
+

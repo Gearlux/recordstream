@@ -29,6 +29,7 @@ from recordstream.sources import ConcatSource, DatasetSplit, DrawSource, Hugging
 from recordstream.storage.directory import DirectorySink
 from recordstream.storage.hdf5 import HDF5Sink, HDF5Source
 from recordstream.storage.zarr import ZarrBatchSink, ZarrGroupSink
+from recordstream.views import ImageView
 
 
 def test_engine_classes_tagged() -> None:
@@ -94,6 +95,12 @@ def test_storage_sink_classes_tagged() -> None:
     assert ZarrBatchSink.__confluid_category__ == "sink"
     assert DirectorySink.__confluid_category__ == "sink"
     assert getattr(HDF5Source, "__confluid_category__", None) is None
+
+
+def test_drawing_view_classes_tagged() -> None:
+    assert ImageView.__confluid_category__ == "view"
+    assert "ImageView" in get_registry().list_classes(category="view")
+    assert not ({"ImageView"} & get_registry().list_classes(category="op"))
 
 
 def test_op_group_tags() -> None:

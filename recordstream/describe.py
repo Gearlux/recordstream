@@ -24,14 +24,18 @@ Three rules live here and nowhere else:
 Describing reads no pixel: every answer comes from a shape, a type or an attribute.
 """
 
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
 from recordstream._compat import is_torch_tensor
+from recordstream.exceptions import RecordstreamError
 from recordstream.items import Boxes, Image, Record, is_item, item_type_names
 from recordstream.ops.image import normalize_to_uint8
+from recordstream.projection import class_names
+from recordstream.uri import MAX_WRAPPER_DEPTH, dataset_uri
 
 #: The entry holding a record's default picture, unless a caller names another.
 DEFAULT_PICTURE = "image"
@@ -244,4 +248,122 @@ def describe_record(record: Record, *, picture: str = DEFAULT_PICTURE) -> Dict[s
     return fields
 
 
-__all__ = ["DEFAULT_PICTURE", "Field", "default_picture", "describe_record", "raster_of", "raster_size"]
+class DescribeError(RecordstreamError, TypeError):
+    """What was handed to :func:`describe` is no dataset it can describe; the message says what to hand it."""
+
+
+@dataclass(frozen=True)
+class DatasetSpec:
+    """What a dataset holds.
+
+    Attributes:
+        identity: The dataset's canonical URI (:func:`recordstream.dataset_uri`); ``None`` for one that names none.
+        length: How many records it gives; ``None`` for one that can only be walked.
+        fields: Its entries, described from its FIRST record (:func:`describe_record`). A dataset without records
+            answers what its source declares (``produces``), as types alone.
+        class_names: The class names it carries — the stream's own, else those of the source it reads.
+    """
+
+    identity: Optional[str]
+    length: Optional[int]
+    fields: Dict[str, Field]
+    class_names: Optional[List[str]]
+
+
+def _length(source: Any) -> Optional[int]:  # any source
+    """How many records ``source`` gives; ``None`` for one that has no length (it can only be walked)."""
+    try:
+        return len(source)
+    except TypeError:
+        return None
+
+
+def _first_record(source: Any, length: Optional[int]) -> Any:  # any source; a record, or what the source gives
+    """The first record ``source`` gives, read once — by its index where it has one, else by walking to it;
+    ``None`` for a source without records."""
+    if length == 0:
+        return None
+    if length is not None and callable(getattr(source, "__getitem__", None)):
+        try:
+            record = source[0]
+        except (TypeError, NotImplementedError):  # a pipeline that can only be walked says so here
+            record = None
+        if record is not None:
+            return record
+    return next(iter(source), None)
+
+
+def _declared(source: Any) -> Dict[str, Field]:  # any source
+    """What ``source`` says its records carry (``produces``), as types alone; nothing for one that declares none."""
+    declared = getattr(source, "produces", None)
+    if isinstance(declared, Mapping):
+        return {str(key): Field(type=str(kind)) for key, kind in declared.items()}
+    if isinstance(declared, (tuple, list)):
+        return {str(key): Field(type="*") for key in declared}
+    return {}
+
+
+def _chain(source: Any) -> List[Any]:  # a source and every source it wraps
+    """``source`` and what it reads through ``.source``, outermost first."""
+    chain: List[Any] = []
+    current = source
+    while current is not None and len(chain) < MAX_WRAPPER_DEPTH and not any(current is seen for seen in chain):
+        chain.append(current)
+        current = getattr(current, "source", None)
+    return chain
+
+
+def describe(source: Any, *, picture: str = DEFAULT_PICTURE) -> DatasetSpec:  # any source, view, stream or marker
+    """What the dataset ``source`` gives: which dataset it is, how many records, and what each holds.
+
+    ONE record is read — the first — and described (:func:`describe_record`); the rest comes from what the source
+    already says of itself. A stream is described as its ops leave its records. A source still deferred in a config
+    is built first, as the other free functions build it.
+
+    Args:
+        source: A source, a view of one, a stream or a list of records. An iterator is refused: reading it would
+            lose the record read.
+        picture: The entry holding a record's default picture (:func:`describe_record`).
+
+    Example::
+
+        spec = describe(stream)
+        spec.identity, spec.length                  # ('hf://datasets/ylecun/mnist?split=test', 10000)
+        spec.fields["image"].raster                 # (28, 28)
+    """
+    from confluid import Fluid, flow
+
+    if isinstance(source, Fluid):
+        source = flow(source)
+    if isinstance(source, Iterator):
+        raise DescribeError(
+            "describe reads a dataset's first record, and an iterator would lose the record read — hand it the "
+            "source (a stream, a view, a list of records), not iter(source)"
+        )
+    length = _length(source)
+    record = _first_record(source, length)
+    if record is None:
+        fields = _declared(source)
+    elif isinstance(record, Mapping):
+        fields = describe_record(dict(record), picture=picture)
+    else:
+        raise DescribeError(
+            f"the first record is a {type(record).__name__}, not a record (a dict of entries) — describe reads "
+            "what a source or a stream of records gives"
+        )
+    return DatasetSpec(
+        identity=dataset_uri(source), length=length, fields=fields, class_names=class_names(*_chain(source))
+    )
+
+
+__all__ = [
+    "DEFAULT_PICTURE",
+    "DatasetSpec",
+    "DescribeError",
+    "Field",
+    "default_picture",
+    "describe",
+    "describe_record",
+    "raster_of",
+    "raster_size",
+]

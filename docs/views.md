@@ -1,12 +1,14 @@
-# Describing a record and drawing it (`describe_record`, `ImageView`)
+# Describing a dataset and drawing its records (`describe`, `describe_record`, `ImageView`)
 
 > Runnable tour: [`examples/view_record.py`](../examples/view_record.py) — one record described, its picture
-> rendered once and coloured three ways, a thumbnail, and its boxes placed on the picture.
+> rendered once and coloured three ways, a thumbnail, its boxes placed on the picture; then a whole dataset
+> described and the views its entries allow, a view of one's own among them.
 
-A viewer asks the same things of every record: which entries are pictures, how large they are, whether a picture is
-a photograph or a plane of measured numbers, and which boxes lie on it. `describe_record` answers the first set;
-`ImageView` draws an entry as a **payload** — what is drawn, before it is coloured — so the same answer serves a
-thumbnail, a preview, another colormap and another range.
+A viewer asks the same things of every dataset: which entries its records hold, which of them are pictures, how
+large they are, whether a picture is a photograph or a plane of measured numbers, and which boxes lie on it.
+`describe` answers for a dataset and `describe_record` for one record; `ImageView` draws an entry as a **payload** —
+what is drawn, before it is coloured — so the same answer serves a thumbnail, a preview, another colormap and
+another range; `views_for` says which views a dataset's entries allow.
 
 (A *drawing view* is not a *view source*. A view source — a split, a range, a filter — shows part of a dataset; see
 [sources.md](sources.md). A drawing view shows one record.)
@@ -85,6 +87,38 @@ A set of boxes lies on one picture:
 | no `canvas` | the default picture, pixel for pixel | |
 
 A record without a picture gives its boxes no frame.
+
+## What a dataset holds (`describe`)
+
+```python
+from recordstream import Stream, describe
+
+records = [dict(record, file=f"a/{n}.png") for n in range(5)]
+spec = describe(Stream(source=records, class_names=["cat", "dog"]))
+spec.identity        # None — a list of records names no dataset; a source that does answers its dataset_uri
+spec.length          # 5
+spec.class_names     # ['cat', 'dog']
+spec.fields          # the same Field per entry describe_record gives, read off the first record
+```
+
+| attribute | what it says |
+| --- | --- |
+| `identity` | the dataset's canonical URI ([`dataset_uri`](sources.md#identifying-a-dataset)); `None` for one that names none |
+| `length` | how many records it gives; `None` for a dataset that can only be walked |
+| `fields` | its entries, described from its **first record** |
+| `class_names` | the class names it carries: the stream's own, else those of the source it reads |
+
+`describe` takes a source, a view of one, a stream or a list of records. **One record is read**, the first; the
+rest comes from what the source already says of itself, so describing costs the same for ten records and ten
+million. A stream is described as its ops leave its records: an entry an op adds is a field, one it drops is not.
+A source still deferred in a config is built first.
+
+A dataset without records answers what its source declares
+([`produces`](sources.md#what-a-sources-records-carry-produces)), as types alone — `Field(type='Image')`, or
+`Field(type='*')` for a source that names its entries without their types.
+
+The fields are the first record's. A dataset whose records differ — pictures of several sizes, a set of boxes on
+some records only — is described as its first record is; describe a record of your choice with `describe_record`.
 
 ## A record's picture as a payload (`ImageView`)
 
@@ -193,7 +227,59 @@ small.x.cell(x0), small.y.cell(y0)                     # 2.0, 3.0
 small.x.cell(x1), small.y.cell(y1)                     # 10.0, 15.0
 ```
 
-## What cannot be drawn
+## Which views a dataset allows (`views_for`)
+
+```python
+from recordstream import views_for
+
+views_for(spec.fields)          # {'image': [ImageView], 'heat': [ImageView]}
+view = views_for(spec.fields)["heat"][0](entry="heat")
+view.render(records[0], size=256)
+```
+
+`views_for` answers, per entry, the view classes that draw it; an entry no view draws — a label, a file name, a set
+of boxes, which is drawn ON a picture — is left out. `ImageView` draws every entry that has a raster.
+
+The views are the classes registered under the discovery category `view`, so a discovery service lists them as it
+lists sources and ops, and reads a view's settings off its constructor.
+
+### A view of your own
+
+A view is a class that says which entries it draws and draws one:
+
+```python
+import numpy as np
+from confluid import configurable
+from recordstream import Field, Raster, View
+
+@configurable(category="view")
+class StripView(View):
+    """A vector drawn as a strip one cell high.
+
+    Args:
+        entry: The record entry to draw.
+    """
+
+    def __init__(self, entry: str = "") -> None:
+        super().__init__(entry=entry)
+
+    @classmethod
+    def draws(cls, field: Field) -> bool:
+        return field.shape is not None and len(field.shape) == 1
+
+    def render(self, record, *, size=None) -> Raster:
+        strip = np.asarray(record[self.entry], dtype=np.float32).reshape(1, -1)
+        return Raster(data=strip, kind="values", low=float(strip.min()), high=float(strip.max()))
+```
+
+Once the class is imported, `views_for` offers it for every entry it draws — here a record's `embedding` of 16
+numbers: `{'embedding': [StripView], …}`. Its settings are its constructor parameters. A package that ships views
+names their module under the `confluid.configurables` entry-point group, as it does for its other classes, so a
+discovery service finds them without importing the package by hand.
+
+`draws` is asked of an entry's `Field`, never of the record: it reads a shape, a type, the classes — no pixel.
+
+## What cannot be drawn or described
 
 Every refusal is a `ViewError` — a `RecordstreamError` and a `ValueError` — naming the entry and why:
 
@@ -204,6 +290,16 @@ Every refusal is a `ViewError` — a `RecordstreamError` and a `ValueError` — 
 | text | `the entry 'file' (str) has no raster — a picture is drawn of an array of numbers with two dimensions, or three holding its planes` |
 | a vector | `the entry 'embedding' (ndarray, shape (16,), float32) has no raster — …` |
 | `size=0` | `size must be 1 or more, got 0` |
+
+`describe` refuses with a `DescribeError` — a `RecordstreamError` and a `TypeError`:
+
+| handed | the refusal |
+| --- | --- |
+| an iterator (`iter(source)`) | `describe reads a dataset's first record, and an iterator would lose the record read — hand it the source (a stream, a view, a list of records), not iter(source)` |
+| a source whose records are no dicts | `the first record is a tuple, not a record (a dict of entries) — describe reads what a source or a stream of records gives` |
+
+A class registered as a view that cannot say what it draws is refused by name when `views_for` is asked:
+`Lost is registered as a view and has no draws(field) — a drawing view says which entries it draws`.
 
 ## A view in a config
 

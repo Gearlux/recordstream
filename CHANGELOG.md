@@ -59,6 +59,14 @@ All notable changes to this project are documented here. The format follows
   `value_to_image` draws. An `Image` declaring `CHW` is read planes first, a plane larger than `size` is made
   smaller before it is coloured, and a value with no raster is refused with a `ViewError`
   (`recordstream.payloads`, `recordstream.views`; `docs/views.md`, `docs/architecture.md` §38).
+- **A dataset is described** — `describe(source)` answers a `DatasetSpec` from ONE record read: which dataset it is
+  (`identity`, its `dataset_uri`), how many records (`length`), the class names it carries, and each entry's `Field`.
+  It takes a source, a view of one, a stream (described as its ops leave its records) or a list of records; an
+  iterator is refused (`DescribeError`), and a dataset without records answers what its source declares.
+- **Which views a dataset allows** — a drawing view is a `View` registered under the new discovery category `view`
+  (`ImageView` is the first): `draws(field)` says which entries it draws, `render(record, size=)` answers a payload.
+  `views_for(fields)` lists, per entry, the views that draw it, a package's own among them; a discovery service
+  lists the category like any other (`docs/views.md`, `docs/architecture.md` §42).
 
 ## [0.1.0a4] — 2026-11-26
 

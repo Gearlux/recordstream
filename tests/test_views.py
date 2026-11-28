@@ -9,14 +9,16 @@ from typing import Any, Dict, Tuple
 import confluid
 import numpy as np
 import pytest
+from confluid import configurable
+from confluid.registry import get_registry
 from PIL import Image as PILImage
 
-from recordstream.describe import describe_record
+from recordstream.describe import Field, describe_record
 from recordstream.exceptions import RecordstreamError
 from recordstream.items import Boxes, Image, Mask, item_value
 from recordstream.ops.image import Colormap, ConvertToImage, value_to_image
 from recordstream.payloads import Axis, Raster
-from recordstream.views import ImageView, ViewError
+from recordstream.views import ImageView, View, ViewError, views_for
 
 RNG = np.random.default_rng(7)
 
@@ -355,3 +357,78 @@ class TestTheViewIsConfigured:
     def test_it_comes_back_from_yaml_with_its_settings(self) -> None:
         back = confluid.load(confluid.dump(ImageView(entry="crop", picture="spectrum")))
         assert isinstance(back, ImageView) and (back.entry, back.picture) == ("crop", "spectrum")
+
+
+@configurable(category="view")
+class StripView(View):
+    """A view a domain might ship: a vector drawn as a strip one cell high.
+
+    Args:
+        entry: The record entry to draw.
+    """
+
+    def __init__(self, entry: str = "") -> None:
+        super().__init__(entry=entry)
+
+    @classmethod
+    def draws(cls, field: Field) -> bool:
+        return field.shape is not None and len(field.shape) == 1
+
+    def render(self, record: Dict[str, Any], *, size: Any = None) -> Raster:
+        strip = np.asarray(record[self.entry], dtype=np.float32).reshape(1, -1)
+        return Raster(data=strip, kind="values", low=float(strip.min()), high=float(strip.max()))
+
+
+class TestWhichViewsADatasetAllows:
+    def _record(self) -> Dict[str, Any]:
+        return {
+            "image": Image(_pixels(8, 10, 3)),
+            "heat": _numbers(8, 10),
+            "boxes": Boxes(boxes=[[1, 2, 3, 4]], canvas=(8, 10)),
+            "embedding": _numbers(16),
+            "file": "a/1.png",
+        }
+
+    def test_each_entry_a_view_draws_names_its_views_and_the_rest_are_left_out(self) -> None:
+        allowed = views_for(describe_record(self._record()))
+        assert allowed == {"image": [ImageView], "heat": [ImageView], "embedding": [StripView]}
+
+    def test_a_view_named_for_an_entry_draws_it(self) -> None:
+        record = self._record()
+        for entry, views in views_for(describe_record(record)).items():
+            raster = views[0](entry=entry).render(record)
+            assert isinstance(raster, Raster), entry
+
+    def test_the_image_view_draws_what_has_a_raster(self) -> None:
+        assert ImageView.draws(Field(type="ndarray", shape=(8, 10), dtype="float32", raster=(8, 10)))
+        assert not ImageView.draws(Field(type="ndarray", shape=(16,), dtype="float32"))
+        assert not ImageView.draws(Field(type="str"))
+        assert not ImageView.draws(Field(type="Boxes", frame="image", canvas=(8, 10)))
+
+    def test_a_view_is_found_by_its_category(self) -> None:
+        registry = get_registry()
+        assert {"ImageView", "StripView"} <= registry.list_classes(category="view")
+        assert issubclass(ImageView, View) and getattr(ImageView, "__confluid_category__") == "view"
+
+    def test_a_view_that_draws_nothing_and_renders_nothing_says_so(self) -> None:
+        assert View.draws(Field(type="Image", raster=(8, 10))) is False
+        with pytest.raises(NotImplementedError, match="View draws nothing itself"):
+            View(entry="image").render(self._record())
+
+    def test_a_class_in_the_category_that_cannot_say_what_it_draws_is_refused_by_name(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        class Lost:
+            pass
+
+        registry = get_registry()
+        listed, found = registry.list_classes, registry.get_class
+
+        def with_lost(*args: Any, **kwargs: Any) -> Any:
+            names = listed(*args, **kwargs)
+            return names | {"Lost"} if kwargs.get("category") == "view" else names
+
+        monkeypatch.setattr(registry, "list_classes", with_lost)
+        monkeypatch.setattr(registry, "get_class", lambda name, **kw: Lost if name == "Lost" else found(name, **kw))
+        with pytest.raises(ViewError, match=r"Lost is registered as a view and has no draws\(field\)"):
+            views_for(describe_record(self._record()))

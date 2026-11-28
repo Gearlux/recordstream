@@ -1,19 +1,58 @@
-"""Describing a record and drawing it — the runnable twin of ``docs/views.md``.
+"""Describing a dataset and a record, and drawing a record — the runnable twin of ``docs/views.md``.
 
-Shows the four things a viewer asks of a record:
+Shows what a viewer asks of a dataset and of one of its records:
 
 1. ``describe_record`` — what each entry holds, and which picture a set of boxes lies on.
 2. ``ImageView.render`` — an entry as a ``Raster``: the pixels or values BEFORE any colour, their axes and range.
 3. ``Raster.rgb`` — the same raster coloured again under another colormap or range, without going back to the record.
 4. ``Raster.overlays`` — the boxes lying on the picture, placed in its pixels, each with its columns.
+5. ``describe`` — the same for a whole dataset, from ONE record read: which dataset, how many records, what each holds.
+6. ``views_for`` — which drawing views its entries allow, a view of your own among them.
 
 Runs end-to-end with no external data.
 """
 
-import numpy as np
+from typing import Optional
 
-from recordstream import Boxes, Image, ImageView, Label, ViewError, describe_record
+import numpy as np
+from confluid import configurable
+
+from recordstream import (
+    Boxes,
+    Field,
+    Image,
+    ImageView,
+    Label,
+    Raster,
+    Record,
+    Stream,
+    View,
+    ViewError,
+    describe,
+    describe_record,
+    views_for,
+)
 from recordstream.ops.image import value_to_image
+
+
+@configurable(category="view")
+class StripView(View):
+    """A view of one's own: a vector drawn as a strip one cell high.
+
+    Args:
+        entry: The record entry to draw.
+    """
+
+    def __init__(self, entry: str = "") -> None:
+        super().__init__(entry=entry)
+
+    @classmethod
+    def draws(cls, field: Field) -> bool:
+        return field.shape is not None and len(field.shape) == 1
+
+    def render(self, record: Record, *, size: Optional[int] = None) -> Raster:
+        strip = np.asarray(record[self.entry], dtype=np.float32).reshape(1, -1)
+        return Raster(data=strip, kind="values", low=float(strip.min()), high=float(strip.max()))
 
 
 def main() -> None:
@@ -78,6 +117,20 @@ def main() -> None:
         print(f"refused: {refusal}")
     else:
         raise AssertionError("an entry holding text was drawn")
+
+    # 5. A whole dataset: one record is read, the rest is what the source already says of itself.
+    records = [{**record, "embedding": rng.normal(size=16).astype(np.float32), "file": f"a/{n}.png"} for n in range(5)]
+    spec = describe(Stream(source=records, class_names=["cat", "dog"]))
+    print(f"dataset: {spec.length} records, classes {spec.class_names}, entries {list(spec.fields)}")
+    assert (spec.identity, spec.length, spec.class_names) == (None, 5, ["cat", "dog"])
+    assert spec.fields["boxes"].frame == "image" and spec.fields["embedding"].shape == (16,)
+
+    # 6. Which views its entries allow: the picture and the plane of values by ImageView, the vector by StripView.
+    allowed = views_for(spec.fields)
+    print({entry: [view.__name__ for view in views] for entry, views in allowed.items()})
+    assert allowed == {"image": [ImageView], "heat": [ImageView], "embedding": [StripView]}
+    strip = allowed["embedding"][0](entry="embedding").render(records[0])
+    assert strip.data.shape == (1, 16) and strip.rgb("gray").shape == (1, 16, 3)
 
 
 if __name__ == "__main__":

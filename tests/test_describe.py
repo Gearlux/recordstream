@@ -5,11 +5,15 @@ from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 import pytest
+from confluid import load
 
-from recordstream.describe import Field, default_picture, describe_record
+from recordstream import RangeSource, Stream
+from recordstream.describe import DatasetSpec, DescribeError, Field, default_picture, describe, describe_record
+from recordstream.exceptions import RecordstreamError
 from recordstream.frames import Frames
 from recordstream.items import Boxes, Image, Label, Mask, MultiLabel
 from recordstream.ops.image import value_to_image
+from recordstream.ops.structure import CopyField
 
 RNG = np.random.default_rng(0)
 
@@ -191,3 +195,124 @@ class TestWhichPictureASetOfBoxesLiesOn:
     def test_a_set_of_boxes_says_its_classes(self) -> None:
         field = describe_record(self._record(Boxes(boxes=[], classes=["cat", "dog"], canvas=(48, 64))))["boxes"]
         assert field == Field(type="Boxes", classes=["cat", "dog"], frame="image", canvas=(48, 64))
+
+
+class Listed:
+    """A dataset of records held in a list, counting every record it is asked for."""
+
+    def __init__(self, records: Any, **said: Any) -> None:
+        self.records = list(records)
+        self.read: list = []
+        for name, value in said.items():
+            setattr(self, name, value)
+
+    def __len__(self) -> int:
+        return len(self.records)
+
+    def __getitem__(self, index: int) -> Any:
+        self.read.append(index)
+        return self.records[index]
+
+    def __iter__(self) -> Any:
+        return (self[index] for index in range(len(self)))
+
+
+class Walked:
+    """A dataset that can only be walked, as often as asked: no length, no index."""
+
+    def __init__(self, records: Any) -> None:
+        self.records = list(records)
+        self.walks = 0
+
+    def __iter__(self) -> Any:
+        self.walks += 1
+        return iter(self.records)
+
+
+def _records(count: int = 3) -> list:
+    return [
+        {
+            "image": Image(_pixels(48, 64, 3)),
+            "boxes": Boxes(boxes=[[4, 6, 20, 30]], labels=[1], canvas=(48, 64), classes=["cat", "dog"]),
+            "class": Label(index % 2, classes=["cat", "dog"]),
+            "file": f"a/{index}.png",
+        }
+        for index in range(count)
+    ]
+
+
+class TestADataset:
+    def test_it_says_which_dataset_how_many_records_and_what_each_holds(self) -> None:
+        records = _records()
+        source = Listed(records, dataset_uri="file:///data/pets", class_names=["cat", "dog"])
+        spec = describe(source)
+        assert isinstance(spec, DatasetSpec)
+        assert (spec.identity, spec.length, spec.class_names) == ("file:///data/pets", 3, ["cat", "dog"])
+        assert spec.fields == describe_record(records[0])
+        assert spec.fields["boxes"] == Field(type="Boxes", classes=["cat", "dog"], frame="image", canvas=(48, 64))
+
+    def test_exactly_one_record_is_read(self) -> None:
+        source = Listed(_records(50))
+        describe(source)
+        assert source.read == [0]
+
+    def test_a_dataset_that_names_nothing_has_no_identity_and_no_classes(self) -> None:
+        spec = describe(Listed(_records()))
+        assert (spec.identity, spec.class_names, spec.length) == (None, None, 3)
+
+    def test_a_view_is_the_dataset_it_shows_at_its_own_length(self) -> None:
+        source = Listed(_records(5), dataset_uri="file:///data/pets", class_names=["cat", "dog"])
+        spec = describe(Stream(source=RangeSource(source=source, start=1, stop=3)))
+        assert (spec.identity, spec.length, spec.class_names) == ("file:///data/pets", 2, ["cat", "dog"])
+        assert spec.fields["file"] == Field(type="str") and source.read == [1]
+
+    def test_a_stream_is_described_as_its_ops_leave_its_records(self) -> None:
+        stream = Stream(source=Listed(_records()), ops=[CopyField(src="image", dst="copy")])
+        fields = describe(stream).fields
+        assert fields["copy"] == fields["image"] and list(fields)[-1] == "copy"
+
+    def test_the_classes_are_the_first_the_chain_carries(self) -> None:
+        source = Listed(_records(), class_names=["cat", "dog"])
+        assert describe(Stream(source=source)).class_names == ["cat", "dog"]
+        assert describe(Stream(source=source, class_names=["kitten", "puppy"])).class_names == ["kitten", "puppy"]
+
+    def test_a_dataset_that_can_only_be_walked_has_no_length_and_is_walked_once(self) -> None:
+        source = Walked(_records())
+        spec = describe(source)
+        assert spec.length is None and spec.fields == describe_record(source.records[0]) and source.walks == 1
+
+    def test_the_default_picture_may_be_another_entry(self) -> None:
+        record = {
+            "image": Image(_pixels(48, 64, 3)),
+            "small": Image(_pixels(24, 32, 3)),
+            "b": Boxes(boxes=[[0, 0, 1, 1]]),
+        }
+        assert describe(Listed([record])).fields["b"].frame == "image"
+        assert describe(Listed([record]), picture="small").fields["b"].frame == "small"
+
+    def test_an_iterator_is_refused_because_reading_it_would_lose_a_record(self) -> None:
+        with pytest.raises(DescribeError, match="an iterator would lose the record read"):
+            describe(iter(_records()))
+        assert issubclass(DescribeError, RecordstreamError) and issubclass(DescribeError, TypeError)
+
+    def test_a_first_record_that_is_no_record_is_refused(self) -> None:
+        with pytest.raises(DescribeError, match=r"the first record is a tuple, not a record \(a dict of entries\)"):
+            describe(Listed([(1, 2)]))
+
+    @pytest.mark.parametrize(
+        ("declared", "fields"),
+        [
+            ({"image": "Image", "class": "Label"}, {"image": Field(type="Image"), "class": Field(type="Label")}),
+            (("file", "group_size"), {"file": Field(type="*"), "group_size": Field(type="*")}),
+            (None, {}),
+        ],
+        ids=["entries with their types", "entries alone", "nothing declared"],
+    )
+    def test_a_dataset_without_records_answers_what_it_declares(self, declared: Any, fields: Any) -> None:
+        source = Listed([], dataset_uri="file:///data/empty") if declared is None else Listed([], produces=declared)
+        spec = describe(source)
+        assert spec.length == 0 and spec.fields == fields
+
+    def test_a_source_still_deferred_in_a_config_is_built_first(self) -> None:
+        document = load("source:\n  _target_: recordstream.sources.concat.ConcatSource\n  _partial_: true\n")
+        assert describe(document["source"]) == DatasetSpec(identity=None, length=0, fields={}, class_names=None)

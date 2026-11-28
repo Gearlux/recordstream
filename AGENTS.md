@@ -23,7 +23,7 @@ document); storage sinks write them. On top sits the runnable layer: `recordstre
 | storage | `storage/`: `hdf5`, `zarr`, `directory`, `query`, `cache`, `derived` |
 | batching | `collate.py`, `batch.py` (read-back), `keras.py`, `loaders.py` |
 | boundaries | `projection.py`, `uri.py`, `record_id.py`, `frames.py`, `labels.py`, `outputs.py`, `predictions.py` |
-| drawing | `describe.py` (`describe_record`), `payloads.py` (`Raster`, `Overlay`, `Axis`), `views.py` (`ImageView`) |
+| drawing | `describe.py` (`describe`, `describe_record`), `payloads.py` (`Raster`, `Overlay`, `Axis`), `views.py` (`View`, `ImageView`, `views_for`) |
 | runnables | `runnable.py`, `workflow.py`, `processing.py`, `cli.py`; `discovery.py` |
 
 Executed examples: `examples/*.py`; notebook: `notebooks/01 - cat_exploration.ipynb`.
@@ -130,7 +130,7 @@ Gotchas:
 
 - Categories name a role (§25, `tests/test_categories.py`): `engine`, `source` (views included),
   `op` (every canvas op; the palette is a positive allowlist, so an untagged op vanishes), `sink`
-  (storage sinks only), `value`, `contract`. A YAML-only class gets none (`FilterOp`, `WrappedOp`,
+  (storage sinks only), `value`, `contract`, `view` (a drawing view: `ImageView`; never in a canvas's palette). A YAML-only class gets none (`FilterOp`, `WrappedOp`,
   `LabelMap`, the storage sources, the draws, `RecordSequence`). Every op also gets a `group=`. A
   predictions sink is never `category="sink"`.
 - `__all__` is load-bearing in `sources`, `core` and `flow`: `scan_module` finds nothing in a
@@ -435,9 +435,20 @@ Usage: [`docs/views.md`](docs/views.md); reasons: §38.
   else the first `Image`) and every other `Image` — never a mask or a bare array of the same size. An `Overlay` keeps
   its boxes as the set states them; `placed()` maps them (`frames.map_boxes`).
   (`tests/test_describe.py::TestWhichPictureASetOfBoxesLiesOn`, `tests/test_views.py::TestTheBoxesOnAPicture`)
-- **"View" has two meanings; say which.** A view SOURCE shows part of a dataset (`sources/`); a DRAWING view
-  (`views.py`) shows one record. `ImageView` carries no discovery category yet, and there is no view registry: both
-  arrive with the dataset-level `describe` — do not add a `view` category or a `register_view` on their own.
+- **"View" has two meanings; say which.** A view SOURCE shows part of a dataset (`sources/`, category `source`); a
+  DRAWING view (`views.py`, category `view`) shows one record.
+- **A drawing view is found by its category, never by a registry of its own** (§42): a view is
+  `@configurable(category="view")` on a `View` — `draws(field)` says which entries it draws, asked of the entry's
+  `Field` and never of the record; `render(record, size=)` answers a payload; its settings are its constructor
+  parameters. `views_for(fields)` asks the classes registered under `view` so far, in the order of their names, and
+  refuses by name one that has no `draws`. A module holding views gets its own entry point (`recordstream-views`).
+  No `register_view`, no list of views kept anywhere. (`tests/test_views.py::TestWhichViewsADatasetAllows`,
+  `tests/test_categories.py::test_drawing_view_classes_tagged`)
+- **A dataset is described from ONE record** (`describe(source)` → `DatasetSpec`, §42): the first, by its index
+  where the source has one, else by walking to it — never a second record, never a walk of the source. Identity is
+  `dataset_uri`, the length `len()` (`None` for a dataset that can only be walked), the class names the first the
+  chain of `.source` carries; a dataset without records answers its `produces`, as types alone. An iterator is
+  refused (reading it would lose the record). (`tests/test_describe.py::TestADataset`)
 - The tracer's picture (`flow/picture.py`) keeps its own, stricter question — does this value have a picture a
   debugger may show without guessing — and still draws through `value_to_image`; it is not routed through
   `ImageView`.
