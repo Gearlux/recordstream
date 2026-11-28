@@ -19,7 +19,8 @@ All notable changes to this project are documented here. The format follows
 - `DatasetSplit.indices` — the selected view's source indices.
 - **`ModelPredict` writes what is inside the model** — `raw` names the entry the model's raw output is written
   under, and `taps` maps a record entry to the dotted path of a module inside a torch model, whose output for the
-  record is written under that entry.
+  record is written under that entry. A model that runs a tapped module on part of a batch (a call per picture
+  size) is refused for a batch, naming the tap; such a step runs one record at a time (`batch_size: 1`).
 - `ModelPredict.forward(batch, gradients=False)` — one forward on a batch in the model's own form: its output and
   the tapped modules' outputs as the model's tensors, the graph kept when asked; `loaded_model()` is the model as the
   op runs it.

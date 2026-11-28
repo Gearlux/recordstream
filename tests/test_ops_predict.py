@@ -429,3 +429,64 @@ class TestAModelThatResizesInsideItselfSaysWhere:
     def test_a_model_that_cannot_say_is_refused(self) -> None:
         with pytest.raises(ValueError, match="has no last_frames"):
             ModelPredict(model=_Classifier(), kind="classification", model_frame="model")({"image": np.zeros(2)})
+
+
+class TestATapGivesOneRowPerRecord:
+    """A tapped module's output is matched to the records by its rows."""
+
+    def _per_size(self, torch: Any) -> Any:
+        class PerSize(torch.nn.Module):  # type: ignore[name-defined,misc]
+            """Sends the pictures of each size to its network in a call of their own, as a detector that keeps each
+            picture's size does."""
+
+            def __init__(self) -> None:
+                super().__init__()
+                self.body = torch.nn.Identity()  # the tapped module: gives back what it is handed
+
+            def forward(self, pictures: Any) -> Any:
+                for size in sorted({tuple(picture.shape) for picture in pictures}):
+                    self.body(torch.stack([picture for picture in pictures if tuple(picture.shape) == size]))
+                empty = {"boxes": torch.zeros((0, 4)), "scores": torch.zeros(0), "labels": torch.zeros(0)}
+                return [dict(empty) for _ in pictures]
+
+        return PerSize()
+
+    def _records(self, torch: Any) -> "list[Dict[str, Any]]":
+        return [{"image": torch.full((1, side, side), value)} for value, side in ((1.0, 2), (3.0, 4), (4.0, 4))]
+
+    def test_a_module_run_on_part_of_the_batch_is_refused_naming_the_tap_and_the_way_out(self) -> None:
+        torch = pytest.importorskip("torch")
+        op = ModelPredict(model=self._per_size(torch), kind="detection", device="cpu", taps={"seen": "body"})
+        records = self._records(torch)
+        said = (
+            r"tap 'seen' \(body\) gave 2 row\(s\) for a batch of 3 record\(s\).*ran that module 2 times.*batch_size: 1"
+        )
+        with pytest.raises(ValueError, match=said):
+            op.predict_batch(records)
+        # Two sizes, one picture each: every call gave one row, and the first record would be handed the other's.
+        with pytest.raises(ValueError, match=r"gave 1 row\(s\) for a batch of 2 record\(s\)"):
+            op.predict_batch(records[:2])
+
+    def test_one_record_at_a_time_and_a_batch_of_one_size_are_read_as_they_were(self) -> None:
+        torch = pytest.importorskip("torch")
+        op = ModelPredict(model=self._per_size(torch), kind="detection", device="cpu", taps={"seen": "body"})
+        records = self._records(torch)
+        assert [float(op(record)["seen"].mean()) for record in records] == [1.0, 3.0, 4.0]
+        assert [float(record["seen"].mean()) for record in op.predict_batch(records[1:])] == [3.0, 4.0]
+
+    def test_a_module_run_twice_on_the_whole_batch_writes_its_last_output(self) -> None:
+        torch = pytest.importorskip("torch")
+
+        class Twice(torch.nn.Module):  # type: ignore[name-defined,misc]
+            """Applies one block twice, each time to the whole batch (a block shared by two levels of a network)."""
+
+            def __init__(self) -> None:
+                super().__init__()
+                self.block = torch.nn.Identity()
+
+            def forward(self, batch: Any) -> Any:
+                return self.block(self.block(batch) + 1.0).flatten(1)[:, :2]
+
+        op = ModelPredict(model=Twice(), kind="classification", device="cpu", taps={"seen": "block"})
+        records = [{"image": torch.full((2, 3), value)} for value in (0.0, 1.0)]
+        assert [float(record["seen"].mean()) for record in op.predict_batch(records)] == [1.0, 2.0]

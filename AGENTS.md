@@ -172,6 +172,10 @@ Gotchas:
 - `ModelPredict(raw=, taps=)` writes the model's raw output and the outputs of modules inside it as record entries; the
   hooks are set once, when the model is made ready, and found by `get_submodule` (duck-typed: no torch import). Its
   parameters are only ever APPENDED (`tests/test_ops_predict.py::TestTheRawOutputAndTheTaps`, `::test_frame_is_appended_last`).
+  A tap holds its module's LAST call, and a batch's rows are matched to its records: a module the model ran
+  several times for one batch, each on part of it (a call per picture size), is refused for that batch, naming
+  the tap and `batch_size: 1` — never a row guessed for a record. One call per batch, and several calls that each
+  see the whole batch, are read as before (`::TestATapGivesOneRowPerRecord`).
 - `ModelPredict.forward(batch, gradients=)` is the ONE place the model is called: `predict_batch` goes through it, so
   a prediction and an analysis's forward cannot drift. It converts nothing and sets the gradient mode itself
   (`torch.set_grad_enabled`), off unless asked (`::test_a_forward_alone_gives_the_models_tensors_and_keeps_its_graph_when_asked`).

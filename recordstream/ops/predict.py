@@ -71,6 +71,15 @@ def _first(out: Any) -> Any:
     return _nth(out, 0)
 
 
+def _rows(out: Any) -> Optional[int]:
+    """How many rows a batched output holds — a sequence's length, an array's first dimension — or ``None`` for
+    one that is read by name (a mapping) or has no rows at all."""
+    if isinstance(out, (list, tuple)):
+        return len(out)
+    shape = getattr(out, "shape", None)
+    return int(shape[0]) if shape is not None and len(shape) > 0 else None
+
+
 def _fields(out: Any, *names: str) -> Any:
     """``out[name]`` / ``out.name`` for the first name present."""
     for name in names:
@@ -142,6 +151,9 @@ class ModelPredict:
         taps: Record field -> the dotted path of a module INSIDE the model (``backbone.layer4``), whose output
             for the record is written under that field as an array. A torch model only (its
             ``get_submodule`` / ``register_forward_hook``); empty (default) taps nothing. Appended last.
+            A batch's rows are matched to its records, so a model that runs the module on PART of a batch (a
+            call per picture size) is refused for a batch, naming the tap: run such a step one record at a
+            time (``batch_size: 1``).
         model_frame: The name of the frame the NETWORK saw each picture in, for a model that resizes inside
             itself. When set, the model's ``last_frames()`` — one ``(sx, sy, ox, oy)`` per record of the forward
             just run, from the picture it was handed into the one its network saw — is written into the
@@ -178,6 +190,7 @@ class ModelPredict:
         self.taps: Dict[str, str] = dict(taps) if taps else {}
         self.model_frame = model_frame
         self._tapped: Dict[str, Any] = {}
+        self._tap_calls: Dict[str, int] = {}  # per tap, how often its module ran in the last forward
         self._ready: Any = None
         self._resolved_device: str = ""
 
@@ -239,6 +252,7 @@ class ModelPredict:
 
             def keep(_module: Any, _inputs: Any, output: Any, field: str = field) -> None:
                 self._tapped[field] = output
+                self._tap_calls[field] = self._tap_calls.get(field, 0) + 1
 
             module.register_forward_hook(keep)
 
@@ -277,7 +291,7 @@ class ModelPredict:
         Returns:
             ``(output, tapped)`` — the model's output, and record entry -> the tapped module's output.
         """
-        self._tapped = {}
+        self._tapped, self._tap_calls = {}, {}
         try:
             out = self._call(batch, gradients)
             tapped = dict(self._tapped)
@@ -311,6 +325,7 @@ class ModelPredict:
         # (FasterRCNN, DETR wrappers); everything else gets the stacked batch.
         batch = list(values) if self.kind == "detection" else self._stack(values)
         out, tapped_now = self.forward(batch)
+        self._refuse_taps_of_part_of_the_batch(tapped_now, len(records))
         steps = self._model_frames(len(records))
         stamped: "list[Dict[str, Any]]" = []
         for index, record in enumerate(records):
@@ -335,6 +350,20 @@ class ModelPredict:
                 one = add_step(one, self.model_frame, steps[index])
             stamped.append(one)
         return stamped
+
+    def _refuse_taps_of_part_of_the_batch(self, tapped: Dict[str, Any], count: int) -> None:
+        """A tapped output is matched to the records by its rows, and holds only the module's LAST call: when
+        the model ran the module several times for one batch, each on part of it, the rows belong to some of
+        the records and nothing says which. Refused here, before a record is handed another record's row."""
+        for field, output in tapped.items():
+            calls, rows = self._tap_calls.get(field, 1), _rows(output)
+            if calls > 1 and rows is not None and rows != count:
+                raise ValueError(
+                    f"ModelPredict: tap {field!r} ({self.taps[field]}) gave {rows} row(s) for a batch of {count} "
+                    f"record(s) — the model ran that module {calls} times for this batch, each on part of it, so "
+                    "its rows cannot be matched to the records. Run this step one record at a time "
+                    "(batch_size: 1)."
+                )
 
     def _model_frames(self, count: int) -> "Optional[list[tuple[float, float, float, float]]]":
         """What the model says of the forward just run: per record, the step into the frame its network saw."""
