@@ -202,6 +202,18 @@ class FilesSource:
                 keys.append(str(Path(path)))
         return keys
 
+    def record_ids(self) -> List[str]:
+        """Every record's id, in record order (:mod:`recordstream.record_id`): a file under a named root is
+        ``$NAME#<its path under the root>``, however this source lists it; any other file is named by this
+        source — the folder it reads (else its ``name``) and the file's key."""
+        from recordstream.record_id import dataset_part, rooted_ids
+
+        mine = dataset_part(self) + "#"
+        return [
+            rooted if rooted is not None else mine + key
+            for rooted, key in zip(rooted_ids(self.paths()), self.record_keys())
+        ]
+
     def __len__(self) -> int:
         return len(self._served)
 

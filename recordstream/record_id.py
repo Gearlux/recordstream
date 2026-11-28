@@ -13,6 +13,11 @@ An id has two parts, ``<dataset>#<key>``:
 * **the key** — the source's own name for the record (:class:`SupportsRecordKeys`: a file's path under its
   root), or the record's place in the ROOT source when the source has no name for it.
 
+A FILE under a named root is named by the root instead — ``$DATA_ROOT#captures/a/1.png`` (:func:`rooted_id`,
+:data:`ROOT_VARS`): the variable that names the root and the file's path under it. Whichever source lists the
+file — the folder, a folder inside it, a list of files — and wherever the root is on a machine, the file has that
+one id. A file under no set root keeps the id above.
+
 A view (a split, a range, a difference, a filter) keeps the ids of the source it reads: the walk follows
 ``.source`` through the view's ``indices`` (or ``matches``), so the same record has the same id in every view.
 A concatenation gives each member's ids, end to end.
@@ -29,11 +34,14 @@ Design notes
   do not change, and no longer.
 * **Ops change what the walk can know.** A stream WITH ops may drop or add records, so its records are counted
   as its own; put :class:`~recordstream.sources.IdentifiedSource` under the ops and the id rides in the record.
+* **A root is named by its variable, never by its place.** The folder a source happens to read is how the file
+  was reached, and a machine's absolute path is where the data lies today; neither is the file. A root is found
+  by resolving folders (a link is followed), never by reading a file, and each listed folder is resolved once.
 """
 
 import os
 from pathlib import Path
-from typing import Any, List, Optional, Protocol, Sequence, Tuple, runtime_checkable
+from typing import Any, Dict, List, Optional, Protocol, Sequence, Tuple, runtime_checkable
 
 from recordstream.items import Record
 
@@ -44,6 +52,10 @@ PARENT_ID = "parent_id"
 
 #: How many wrappers the walk follows before giving up (a cyclic ``source`` must not hang it).
 MAX_WRAPPER_DEPTH = 16
+
+#: Environment variables naming the machine-specific roots a dataset's files hang off. A file under one that is
+#: SET is named ``$NAME#<its path under the root>``: the same id on every machine that sets the variable.
+ROOT_VARS: Tuple[str, ...] = ("PROJECT_ROOT", "DATA_ROOT", "MODEL_ROOT")
 
 
 @runtime_checkable
@@ -67,7 +79,66 @@ def _materialize(node: Any) -> Any:
     return flow(node) if isinstance(node, Fluid) else node
 
 
-def _dataset_part(node: Any) -> str:
+def named_roots() -> List[Tuple[str, Path]]:
+    """The set roots as ``(variable name, resolved folder)``, the LONGEST path first.
+
+    Longest first is what makes a root inside another work: with ``MODEL_ROOT`` inside ``DATA_ROOT`` a model file
+    is named by the nearer of the two. An unset or blank variable names no root.
+    """
+    found = []
+    for name in ROOT_VARS:
+        value = os.environ.get(name, "").strip()
+        if value:
+            found.append((name, Path(os.path.expanduser(value)).resolve()))
+    return sorted(found, key=lambda item: len(str(item[1])), reverse=True)
+
+
+def _under(folder: Path, roots: Sequence[Tuple[str, Path]]) -> Optional[str]:
+    """What the id of a file in the RESOLVED ``folder`` starts with when the folder lies in a named root —
+    ``$NAME#<the folder's path under the root>/`` — else ``None``."""
+    for name, root in roots:
+        try:
+            inside = folder.relative_to(root).as_posix()
+        except ValueError:
+            continue
+        return f"${name}#" + ("" if inside == "." else inside + "/")
+    return None
+
+
+def rooted_ids(paths: Sequence[Any], roots: Optional[Sequence[Tuple[str, Path]]] = None) -> List[Optional[str]]:
+    """Each file's id under a named root, ``$NAME#<its path under the root>``, or ``None`` for a file under none.
+
+    Every folder is resolved once, so the files of one folder ask the disk once; no file is opened.
+
+    Args:
+        paths: File paths (``~`` and ``$VAR`` expanded).
+        roots: The roots to name by; ``None`` reads them from the environment (:func:`named_roots`).
+    """
+    known = named_roots() if roots is None else roots
+    if not known:
+        return [None for _ in paths]
+    starts: Dict[Path, Optional[str]] = {}
+    ids: List[Optional[str]] = []
+    for path in paths:
+        place = Path(os.path.expanduser(os.path.expandvars(str(path))))
+        if place.parent not in starts:
+            starts[place.parent] = _under(place.parent.resolve(), known)
+        start = starts[place.parent]
+        ids.append(None if start is None else start + place.name)
+    return ids
+
+
+def rooted_id(path: Any, roots: Optional[Sequence[Tuple[str, Path]]] = None) -> Optional[str]:
+    """The id of the file at ``path`` when it lies under a named root, else ``None`` (:func:`rooted_ids`).
+
+    Example::
+
+        rooted_id("/Volumes/store/data/captures/a/1.png")     # '$DATA_ROOT#captures/a/1.png', DATA_ROOT set there
+    """
+    return rooted_ids([path], roots)[0]
+
+
+def dataset_part(node: Any) -> str:
     """What names ``node``'s dataset in an id: its ``dataset_uri``, else the folder it reads (``root``), else its
     ``name``, else nothing. The folder comes before the name: two sources left at one default name read two
     datasets, and their records must not share ids."""
@@ -116,7 +187,7 @@ def _resolve(node: Any, depth: int = 0) -> Tuple[List[str], bool]:
             keyed = keyed and member_keyed
         return ids, keyed
 
-    prefix = _dataset_part(node) + "#"
+    prefix = dataset_part(node) + "#"
     if isinstance(node, SupportsRecordKeys):
         return [prefix + str(key) for key in node.record_keys()], True
     if not hasattr(node, "__len__"):
@@ -189,9 +260,14 @@ __all__ = [
     "MAX_WRAPPER_DEPTH",
     "PARENT_ID",
     "RECORD_ID",
+    "ROOT_VARS",
     "SupportsRecordKeys",
+    "dataset_part",
     "derive",
     "derived_id",
     "has_record_keys",
+    "named_roots",
     "record_ids",
+    "rooted_id",
+    "rooted_ids",
 ]

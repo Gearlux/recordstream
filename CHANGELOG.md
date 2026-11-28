@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **A file under a named root has one id, however it is read**: a file under `PROJECT_ROOT`, `DATA_ROOT` or
+  `MODEL_ROOT` (whichever is set; the nearest wins) is named `$NAME#<its path under the root>` by
+  `FilesSource` — the same id from its folder, from a folder inside it and from a list of files, and on every
+  machine that sets the variable. It was `<the folder read as a file:// URI>#<path under it>`, or
+  `<name>#<path>` for a list: three ids for one file, and others on the next machine. A file under no set root, and
+  every source that numbers its records by place, is named as before. Rows kept under a file's old id are not
+  found under the new one (`recordstream.record_id`: `ROOT_VARS`, `named_roots`, `rooted_id`, `rooted_ids`).
+
 ### Added
 - **A record has an id** — `record_ids(source)` names every record `<dataset>#<key>`, the same through any view of
   its dataset (a split, a range, a filter, a concatenation); `IdentifiedSource` writes it into each record under

@@ -2963,3 +2963,38 @@ sorted(first)          # ['box', 'latent', 'parent_id', 'record_id']
 
 **What you may change.** Give a set of boxes that carries ids of its own a setting that names them instead of the
 place. Not the spelling of a place (`<entry>.<place>`), and not a second op that names boxes another way.
+
+## 41. A file under a named root is named by the root, not by how it was read (`rooted_id`, 2026-11-28)
+
+**Context.** A record's id was `<dataset>#<key>`, the dataset being the folder the source reads. That names how a
+file was REACHED. Measured on one file, `captures/site_a/one.iq`, read three ways: from the folder
+(`file://…/captures#site_a/one.iq`), from the folder inside it (`file://…/captures/site_a#one.iq`) and from a list
+of files (`files#…/captures/site_a/one.iq`) — three ids, each holding the machine's absolute path, so three more on
+the next machine. Two applications that each kept rows by record id shared none unless both read the dataset the
+same way on the same machine.
+
+```python
+# DATA_ROOT=/Volumes/store/data, and on another machine DATA_ROOT=/mnt/data
+record_ids(FilesSource(root="$DATA_ROOT/captures", pattern="**/*.iq"))[0]     # '$DATA_ROOT#captures/site_a/one.iq'
+record_ids(FilesSource(root="$DATA_ROOT/captures/site_a"))[0]                 # '$DATA_ROOT#captures/site_a/one.iq'
+record_ids(FilesSource(files=[".../captures/site_a/one.iq"]))[0]              # '$DATA_ROOT#captures/site_a/one.iq'
+```
+
+**Decision.** A file under a set root variable (`ROOT_VARS`: `PROJECT_ROOT`, `DATA_ROOT`, `MODEL_ROOT`) is named
+`$NAME#<its path under the root>`; the longest root wins; a file under none keeps `<dataset>#<key>`. The variables
+and the `$NAME` spelling are the ones a run's manifest already writes a path with, so a manifest and a record id
+name a file the same way. The id holds the variable's name, never its value: that is what makes it the same on two
+machines, and it is why a machine that does not set the variable names the file by its folder again.
+
+**What was weighed.** The file's absolute path: one id however it is read, and another on the next machine or after
+a mount point changes. The file's content hash: the same wherever the file is and whatever it is called, but naming
+a record would read every file (the rule since §35 is that asking for ids reads no record), and two copies would be
+one record. A marker file in each dataset's folder: no variable to set, but every dataset has to be given one.
+
+**Cost.** Folders are resolved to follow a link, one `resolve()` per listed folder, never per file; no file is
+opened. Rows kept under a file's earlier id are not found under the new one.
+
+**What you may change.** Add a variable to `ROOT_VARS`. Give another source that names its records by file the
+same rule through `rooted_ids`. Not the spelling, not the value of a variable in an id, and not a root found by
+reading a file. Sources that number their records by place still name the dataset by the folder read; a rule for
+them is its own decision.

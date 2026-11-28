@@ -257,6 +257,13 @@ Gotchas:
   ROOT source. `record_ids` follows a view through its `indices` / `matches`, so a new view exposes `indices` and
   writes no id code. The id rides in the record as the plain entry `record_id` (`IdentifiedSource`), a derived record's
   parent as `parent_id`; an id is never parsed and never computed from a record's content.
+- A FILE under a named root is `$NAME#<its path under the root>` (§41; `record_id.ROOT_VARS`: `PROJECT_ROOT`,
+  `DATA_ROOT`, `MODEL_ROOT`, the longest path first) whichever source lists it — `FilesSource.record_ids()` asks
+  `rooted_ids`, and a new source that names records by file does the same, never an id built from the folder it
+  happens to read or from an absolute path. The id holds the variable's NAME, never its value; folders are resolved
+  (a link followed), each once, and no file is opened; a file under no set root keeps `<dataset>#<key>`. A test that
+  pins an id clears the variables (`tests/test_record_id.py::no_ambient_roots`).
+  (`tests/test_record_id.py::TestAFileUnderANamedRootHasOneId`)
 - A BOX is named `<its record's id>@<entry>.<place>` — the entry its set of boxes is under, a dot, its place in the
   set — everywhere: `BoxesToRecords` (`ops/structure.py`) writes it, and a consumer that names a box itself uses the
   same spelling, or one box gets two ids in one store. `BoxesToRecords` is the one-record-per-box step (an

@@ -889,6 +889,27 @@ An id is `<dataset>#<key>`:
 `has_record_keys(source)` says which: `False` means the ids are places, and hold only while the source's records
 and their order stay as they are. Asking for ids reads no record.
 
+### A file under a named root has one id
+
+The folder a source reads is how a file was reached, and its absolute path is where the data lies on one machine.
+Neither is the file: the same capture read from its folder, from a folder inside it and from a list of files would
+be three records, and three more on the next machine. So a file that lies under a **named root** is named by the
+root and its path under it, whichever source lists it:
+
+```python
+# DATA_ROOT=/Volumes/store/data
+record_ids(FilesSource(root="$DATA_ROOT/captures", pattern="**/*.iq"))   # ['$DATA_ROOT#captures/site_a/one.iq', …]
+record_ids(FilesSource(root="$DATA_ROOT/captures/site_a"))               # ['$DATA_ROOT#captures/site_a/one.iq', …]
+record_ids(FilesSource(files=["/Volumes/store/data/captures/site_a/one.iq"]))   # ['$DATA_ROOT#captures/site_a/one.iq']
+```
+
+The roots are the environment variables `PROJECT_ROOT`, `DATA_ROOT` and `MODEL_ROOT` (`recordstream.record_id.ROOT_VARS`),
+each naming a folder when it is set. A file under two of them is named by the nearer one (the longest path). The id
+holds the variable's NAME, never its value, so every machine that sets the variable gives the file the same id,
+wherever its data lies; a machine that does not set it names the file as above, by the folder read. A root given
+through a link is followed. A file under no set root keeps the id above. `rooted_id(path)` answers one file's id
+under a root, or `None`. Sources that number their records by place are not changed by a root.
+
 A view keeps the ids of what it reads: a `RangeSource`, a `DatasetSplit` and each of its views, a
 `DifferenceSource` and a `MetadataFilterSource` are followed through their indices; a `ConcatSource` gives each
 member's ids end to end; a `Stream` without ops is its source. A stream WITH ops may drop or add records, so the

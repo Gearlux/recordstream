@@ -21,6 +21,7 @@ from recordstream import (
     project,
     record_ids,
 )
+from recordstream.record_id import ROOT_VARS, named_roots, rooted_id
 from recordstream.sources import FilesSource
 from recordstream.storage.query import MetadataFilterSource
 
@@ -55,6 +56,13 @@ class _Drop:
         return record if record["value"] % 2 else None
 
 
+@pytest.fixture(autouse=True)
+def no_ambient_roots(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No root variable of the machine the suite runs on: an id here is what the test's own settings give."""
+    for name in ROOT_VARS:
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture
 def folder(tmp_path: Path) -> Path:
     (tmp_path / "a").mkdir()
@@ -82,6 +90,87 @@ class TestAnIdNamesTheDatasetAndTheRecord:
         first, second = FilesSource(root=str(folder)), FilesSource(root=str(other))
         assert first.name == second.name and not set(record_ids(first)) & set(record_ids(second))
 
+
+class TestAFileUnderANamedRootHasOneId:
+    """One file, however it is listed and wherever the root is on this machine."""
+
+    def test_a_file_read_three_ways_has_one_id(self, folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("DATA_ROOT", str(folder))
+        whole = FilesSource(root=str(folder), pattern="**/*.txt")
+        part = FilesSource(root=str(folder / "a"), pattern="*.txt")
+        listed = FilesSource(files=[str(folder / "b.txt"), str(folder / "a" / "1.txt")], name="dropped")
+        assert record_ids(whole) == ["$DATA_ROOT#a/1.txt", "$DATA_ROOT#a/2.txt", "$DATA_ROOT#b.txt"]
+        assert record_ids(part) == ["$DATA_ROOT#a/1.txt", "$DATA_ROOT#a/2.txt"]
+        assert record_ids(listed) == ["$DATA_ROOT#b.txt", "$DATA_ROOT#a/1.txt"]
+        assert has_record_keys(whole) and has_record_keys(part) and has_record_keys(listed)
+
+    def test_the_id_does_not_say_where_the_root_is(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        ids = []
+        for machine in ("here", "there"):
+            root = tmp_path / machine / "data"
+            (root / "captures").mkdir(parents=True)
+            (root / "captures" / "one.txt").write_text("x")
+            monkeypatch.setenv("DATA_ROOT", str(root))
+            ids.append(record_ids(FilesSource(root=str(root / "captures"))))
+        assert ids[0] == ids[1] == ["$DATA_ROOT#captures/one.txt"]
+
+    def test_a_root_inside_another_names_its_own_files(self, folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("DATA_ROOT", str(folder))
+        monkeypatch.setenv("MODEL_ROOT", str(folder / "a"))
+        assert [name for name, _ in named_roots()] == ["MODEL_ROOT", "DATA_ROOT"]  # the longest path first
+        source = FilesSource(root=str(folder), pattern="**/*.txt")
+        assert record_ids(source) == ["$MODEL_ROOT#1.txt", "$MODEL_ROOT#2.txt", "$DATA_ROOT#b.txt"]
+
+    def test_a_file_outside_every_root_is_named_as_before(
+        self, folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        monkeypatch.setenv("DATA_ROOT", str(elsewhere))
+        there = folder.resolve().as_uri()
+        source = FilesSource(root=str(folder), pattern="**/*.txt")
+        assert record_ids(source) == [f"{there}#a/1.txt", f"{there}#a/2.txt", f"{there}#b.txt"]
+
+    def test_a_list_holding_files_inside_and_outside_a_root_names_each_by_its_own_rule(
+        self, folder: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("DATA_ROOT", str(folder / "a"))
+        files = [str(folder / "b.txt"), str(folder / "a" / "1.txt")]
+        assert record_ids(FilesSource(files=files, name="dropped")) == [f"dropped#{files[0]}", "$DATA_ROOT#1.txt"]
+
+    def test_a_folder_whose_name_only_starts_like_the_root_is_not_under_it(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (tmp_path / "data").mkdir()
+        (tmp_path / "database").mkdir()
+        (tmp_path / "database" / "one.txt").write_text("x")
+        monkeypatch.setenv("DATA_ROOT", str(tmp_path / "data"))
+        roots = named_roots()
+        assert rooted_id(tmp_path / "database" / "one.txt", roots) is None
+        assert rooted_id(tmp_path / "data", roots) is None  # the root itself is no file under it
+        assert rooted_id(tmp_path / "data" / "x" / "one.txt", roots) == "$DATA_ROOT#x/one.txt"
+
+    def test_a_root_given_through_a_link_names_the_files_listed_by_their_real_place(
+        self, folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        link = tmp_path / "link-to-data"
+        link.symlink_to(folder, target_is_directory=True)
+        monkeypatch.setenv("DATA_ROOT", str(link))
+        assert record_ids(FilesSource(root=str(folder / "a"))) == ["$DATA_ROOT#a/1.txt", "$DATA_ROOT#a/2.txt"]
+        assert record_ids(FilesSource(root=str(link / "a"))) == ["$DATA_ROOT#a/1.txt", "$DATA_ROOT#a/2.txt"]
+
+    def test_a_view_keeps_the_ids_of_the_files_it_reads(self, folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("DATA_ROOT", str(folder))
+        source = FilesSource(root=str(folder), pattern="**/*.txt")
+        assert record_ids(RangeSource(source, start=1)) == ["$DATA_ROOT#a/2.txt", "$DATA_ROOT#b.txt"]
+        assert [record[RECORD_ID] for record in IdentifiedSource(source)][0] == "$DATA_ROOT#a/1.txt"
+
+    def test_an_empty_or_unset_variable_names_no_root(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("DATA_ROOT", "  ")
+        assert named_roots() == []
+
+
+class TestOtherSourcesAreNamedAsBefore:
     def test_a_dataset_uri_comes_before_a_name(self) -> None:
         source = _Keyed(size=2, uri="hf://datasets/some/set?split=train")
         source.name = "ignored"  # type: ignore[attr-defined]
