@@ -43,6 +43,7 @@ from recordstream.core import (
 )
 
 # --- the record data model + transforms + item codec ----------------------------------------
+from recordstream.describe import Field, default_picture, describe_record
 from recordstream.dispatch import dispatch, register_kernel, registered_kernels
 from recordstream.exceptions import RecordstreamError
 from recordstream.flow import FlowGraph
@@ -87,6 +88,7 @@ from recordstream.outputs import (
     restoration_output,
     segmentation_output,
 )
+from recordstream.payloads import Axis, Overlay, Raster
 from recordstream.predictions import ClassificationPredictionsSink, PredictionsSink
 from recordstream.processing import DatasetProcessor
 from recordstream.projection import (
@@ -128,6 +130,7 @@ from recordstream.sources import (
 )
 from recordstream.transform import FunctionTransform, Pipeline, Transform, as_transform
 from recordstream.uri import SupportsDatasetIdentity, dataset_uri, dataset_uris, dataset_url
+from recordstream.views import ImageView, ViewError
 from recordstream.workflow import AllOf, AnyOf, Conditional, Not, PathExists, Sequence, Switch
 
 try:
@@ -245,6 +248,15 @@ __all__ = [
     "derived_id",
     "has_record_keys",
     "record_ids",
+    # ---- describing a record, and drawing it as a payload ----
+    "Field",
+    "default_picture",
+    "describe_record",
+    "Axis",
+    "Overlay",
+    "Raster",
+    "ImageView",
+    "ViewError",
     # ---- projection ----
     "SupportsProjection",
     "first_value",

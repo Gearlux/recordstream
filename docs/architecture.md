@@ -2815,3 +2815,75 @@ writes its step only when asked (`frame`), so no existing record gains an entry.
 
 **What you may change.** Have another geometry op write its step. Not a matrix form for the sake of rotations
 no op here performs, and not a mapping derived from two rasters' sizes.
+
+## 38. A record is drawn in two steps: a payload, then its colours (`recordstream.payloads`, `ImageView`, 2026-11-28)
+
+**Context.** `value_to_image` (`ops/image.py`) takes a value to coloured pixels in one call. An
+application that wanted another colour range, the numbers under the pointer, or the boxes on the picture had to
+write the first half of that call again, and three places did — this package's tracer and two applications built on
+it — each with its own answer to the same questions. Measured on 2026-11-28 with the same records through all
+three:
+
+| question | the three answers |
+| --- | --- |
+| is `Image(layout="CHW")` of shape (3, 8, 3) 8 high or 3 high | 8 high, 3 high, 8 high |
+| is a bare array of shape (4, 8, 10) 8 high or 4 high | no picture, 8 high, 4 high |
+| where do boxes stating `canvas=(96, 128)` lie when no picture is that size | not drawn; stretched over the default picture; flipped by 96 and not scaled |
+| where do boxes stating no canvas lie | not drawn; the default picture; the default picture |
+| is a plane of float32 a picture or values | (not asked); values; values — the two that asked agreed on all nine kinds tried |
+
+One of them also kept two orders at once: its stored preview was coloured and then made smaller, and the same
+picture under another colour range was made smaller and then coloured.
+
+**Decision.** Split the call. A drawing view (`ImageView.render`) answers a PAYLOAD — a `Raster`: the pixels or the
+measured values before any colour, the two axes its cells lie on, the plane's range, and the sets of boxes lying on
+it as `Overlay`s — and the payload is coloured afterwards (`Raster.rgb(colormap, low, high)`). `describe_record`
+answers, per entry, what both steps and every viewer need: the raster's size, the classes a value carries, and the
+picture a set of boxes lies on.
+
+The pixels stay the one renderer's. `render(record).rgb(colormap)` is byte for byte
+`value_to_image(value, colormap=colormap, max_size=0)`, with three differences taken on purpose:
+
+1. an `Image` declaring `CHW` is read planes first — a declaration beats a reading of the shape;
+2. a plane larger than the asked size is made smaller BEFORE it is coloured, and its range stays the whole plane's —
+   values are averaged as values, and a thumbnail, a preview and another range then share one scale;
+3. a value with no raster is refused (`ViewError`) — a card showing a `repr` is not a picture of the record.
+
+Where a set of boxes lies is one rule: a stated `canvas` → the first picture of that size; a canvas of no picture →
+the default picture, stretched (`Overlay.into`, a `FrameMap` of §37); no canvas → the default picture, pixel for
+pixel. An overlay keeps its boxes as the set states them and maps them when asked (`placed()`), so a table of the
+boxes and a drawing of them read one object.
+
+**Consequences.** Held against the two applications' own functions on 2026-11-28 — 20 small test pictures, the 29
+pictures of a public detection set's test split (CPPE-5) with their boxes, 200 MNIST digits and 40 generated planes
+of values up to 1400 px with boxes, 329 pictures in all, bounded at 512 px: 294 came out byte for byte; the 35 that
+did not were every plane larger than the bound and nothing else (difference 2 above; on planes of noise at most 85
+of 255 in a pixel, 1.6 to 4.4 on average per picture); "picture or values" agreed on all 329; the rows and the frame of all 69 sets of boxes
+were identical. One further difference showed: a plane within the bound that holds a NaN keeps it in `Raster.data`,
+where the application folded it to the plane's minimum before keeping it — the drawing is the same, a statistic
+over the data must skip what is not finite.
+
+Which way an array's planes run is now asked in two places that must agree: `ops.image._render_rgb` (the pixels)
+and `describe.raster_size` / `raster_of` (the shape, and the array before colouring). They are held equal by tests
+over every kind of value, not by sharing code: the renderer's branch cannot answer for a shape alone, and
+describing must read no pixel.
+
+`ImageView` is a configurable class with two settings and no discovery category; there is no registry of views and
+no dataset-level `describe` yet. The tracer's picture (`flow/picture.py`) is left as it is: its question is
+stricter — may a debugger show this value without guessing — and it draws through `value_to_image` already.
+
+**Example.**
+
+```python
+from recordstream import ImageView, describe_record
+
+describe_record(record)["boxes"].frame            # 'image' — the picture this set of boxes lies on
+raster = ImageView().render(record, size=512)     # rendered once
+raster.rgb("viridis")                             # coloured over the plane's own range
+raster.rgb("viridis", low=-90.0, high=-40.0)      # coloured again over another, nothing rendered
+[overlay.rows() for overlay in raster.overlays]   # each set's boxes, a row per box
+```
+
+**What you may change.** Add a payload when a view needs one (a series, a table), another view beside `ImageView`,
+a setting on a view. Not a colormap or a range on a view (that is the second step), not a second colormap table or
+quantizer, and not a fourth reading of an array's planes: change the renderer's and `describe.py`'s together.

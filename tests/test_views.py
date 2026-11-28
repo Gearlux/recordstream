@@ -1,0 +1,357 @@
+"""A record's picture as a payload: rendered once, coloured as often as asked, with the boxes that lie on it.
+
+The pixels are the one renderer's (``recordstream.ops.image.value_to_image``): every test that says "as the one
+renderer draws it" compares byte for byte.
+"""
+
+from typing import Any, Dict, Tuple
+
+import confluid
+import numpy as np
+import pytest
+from PIL import Image as PILImage
+
+from recordstream.describe import describe_record
+from recordstream.exceptions import RecordstreamError
+from recordstream.items import Boxes, Image, Mask, item_value
+from recordstream.ops.image import Colormap, ConvertToImage, value_to_image
+from recordstream.payloads import Axis, Raster
+from recordstream.views import ImageView, ViewError
+
+RNG = np.random.default_rng(7)
+
+
+def _pixels(*shape: int) -> np.ndarray:
+    return RNG.integers(0, 255, shape, dtype=np.uint8)
+
+
+def _numbers(*shape: int) -> np.ndarray:
+    return RNG.normal(size=shape).astype(np.float32)
+
+
+def _holed() -> np.ndarray:
+    plane = _numbers(20, 30)
+    plane[0, 0], plane[1, 1], plane[2, 2] = np.nan, np.inf, -np.inf
+    return plane
+
+
+def _drawn(value: Any, size: Any = None) -> Raster:
+    return ImageView(entry="v").render({"v": value}, size=size)
+
+
+#: A value and what its raster is: a picture (uint8, bool or colour) or values (one plane of measured numbers).
+VALUES: Dict[str, Tuple[Any, str]] = {
+    "uint8 colour": (Image(_pixels(20, 30, 3)), "picture"),
+    "uint8 plane": (Image(_pixels(20, 30)), "picture"),
+    "float plane": (Image(_numbers(20, 30)), "values"),
+    "float plane with holes": (_holed(), "values"),
+    "int16 plane": (Image(RNG.integers(-500, 500, (20, 30)).astype(np.int16)), "values"),
+    "float64 plane": (RNG.normal(size=(20, 30)), "values"),
+    "bool mask": (Mask(RNG.random((20, 30)) > 0.5), "picture"),
+    "class mask": (Mask(RNG.integers(0, 4, (20, 30))), "values"),
+    "one plane last": (Image(_numbers(20, 30, 1)), "values"),
+    "one plane first, bare": (_numbers(1, 20, 30), "values"),
+    "planes first, bare": (_pixels(3, 20, 30), "picture"),
+    "four planes first, bare": (_pixels(4, 20, 30), "picture"),
+    "RGBA": (Image(_pixels(20, 30, 4)), "picture"),
+    "two planes": (Image(_pixels(20, 30, 2)), "picture"),
+    "nine planes": (_numbers(20, 30, 9), "picture"),
+    "float colour": (Image(RNG.random((20, 30, 3)).astype(np.float32)), "picture"),
+    "uint16 colour": (Image(RNG.integers(0, 4000, (20, 30, 3)).astype(np.uint16)), "picture"),
+    "constant plane": (np.zeros((20, 30), dtype=np.float32), "values"),
+}
+
+
+class TestTheTwoStepsDrawWhatTheOneRendererDraws:
+    @pytest.mark.parametrize("colormap", ["viridis", "gray"])
+    @pytest.mark.parametrize("name", list(VALUES))
+    def test_rendered_then_coloured_byte_for_byte(self, name: str, colormap: Colormap) -> None:
+        value, _ = VALUES[name]
+        expected = value_to_image(item_value(value), colormap=colormap, max_size=0)
+        assert np.array_equal(_drawn(value).rgb(colormap), expected)
+
+    @pytest.mark.parametrize("name", list(VALUES))
+    def test_the_record_is_described_with_the_size_that_is_drawn(self, name: str) -> None:
+        value, _ = VALUES[name]
+        assert describe_record({"v": value})["v"].raster == _drawn(value).data.shape[:2]
+
+    @pytest.mark.parametrize("mode", ["RGB", "L", "RGBA"])
+    def test_a_pil_picture(self, mode: str) -> None:
+        picture = PILImage.fromarray(_pixels(20, 30, 3)).convert(mode)
+        raster = _drawn(picture)
+        assert raster.kind == "picture" and raster.data.shape == (20, 30, 3)
+        assert np.array_equal(raster.rgb(), value_to_image(picture, max_size=0))
+        described = describe_record({"v": picture})["v"]
+        assert described.raster == (20, 30) and described.type != "Image"  # PIL's class is named like the item
+
+    def test_a_tensor(self) -> None:
+        torch = pytest.importorskip("torch")
+        planes = torch.rand((3, 20, 30))
+        heat = torch.randn((20, 30))
+        assert np.array_equal(_drawn(planes).rgb(), value_to_image(planes, max_size=0))
+        assert np.array_equal(_drawn(heat).rgb("magma"), value_to_image(heat, colormap="magma", max_size=0))
+        assert _drawn(heat).kind == "values"
+
+
+class TestPictureOrValues:
+    @pytest.mark.parametrize("name", list(VALUES))
+    def test_values_are_one_plane_of_numbers_that_are_neither_uint8_nor_yes_or_no(self, name: str) -> None:
+        value, kind = VALUES[name]
+        raster = _drawn(value)
+        assert raster.kind == kind
+        if kind == "values":
+            assert raster.data.dtype == np.float32 and raster.data.ndim == 2
+        else:
+            assert raster.data.dtype == np.uint8
+
+    def test_a_plane_keeps_its_range_and_a_colour_picture_has_none(self) -> None:
+        plane = _holed()
+        raster = _drawn(plane)
+        finite = plane[np.isfinite(plane)]
+        assert (raster.low, raster.high) == (float(finite.min()), float(finite.max()))
+        grey = _drawn(Image(np.array([[3, 9], [200, 40]], dtype=np.uint8)))
+        assert (grey.low, grey.high) == (3.0, 200.0)
+        colour = _drawn(Image(_pixels(4, 4, 3)))
+        assert colour.low is None and colour.high is None
+
+    def test_values_are_kept_as_they_were_measured(self) -> None:
+        plane = _holed()
+        assert np.array_equal(_drawn(plane).data, plane, equal_nan=True)
+
+
+class TestAnImageDeclaringPlanesFirstIsReadAsDeclared:
+    def test_where_the_shape_alone_says_the_same_nothing_changes(self) -> None:
+        declared = Image(_pixels(3, 20, 30), layout="CHW")
+        assert np.array_equal(_drawn(declared).rgb(), value_to_image(item_value(declared), max_size=0))
+
+    def test_three_planes_three_wide(self) -> None:
+        planes = _pixels(3, 8, 3)
+        raster = _drawn(Image(planes, layout="CHW"))
+        assert np.array_equal(raster.data, np.transpose(planes, (1, 2, 0)))
+        assert value_to_image(planes, max_size=0).shape[:2] == (3, 8)  # read by its shape alone: 3 high, 8 wide
+
+    def test_two_planes_show_the_first(self) -> None:
+        planes = _pixels(2, 8, 10)
+        raster = _drawn(Image(planes, layout="CHW"))
+        assert raster.data.shape == (8, 10, 3)
+        assert all(np.array_equal(raster.data[..., plane], planes[0]) for plane in range(3))
+
+    def test_five_planes_three_high_show_the_first_three(self) -> None:
+        planes = _pixels(5, 3, 7)
+        raster = _drawn(Image(planes, layout="CHW"))
+        assert np.array_equal(raster.data, np.transpose(planes, (1, 2, 0))[..., :3])
+
+    def test_one_plane_is_a_plane(self) -> None:
+        plane = _numbers(1, 8, 10)
+        raster = _drawn(Image(plane, layout="CHW"))
+        assert raster.kind == "values" and np.array_equal(raster.data, plane[0])
+
+    @pytest.mark.parametrize("shape", [(3, 20, 30), (3, 8, 3), (2, 8, 10), (5, 3, 7), (1, 8, 10), (4, 4, 4)])
+    def test_the_record_is_described_with_the_size_that_is_drawn(self, shape: Tuple[int, ...]) -> None:
+        declared = Image(_pixels(*shape), layout="CHW")
+        assert describe_record({"v": declared})["v"].raster == _drawn(declared).data.shape[:2] == shape[1:]
+
+
+class TestAtMostASize:
+    @pytest.mark.parametrize("size", [7, 16, 30, 64])
+    @pytest.mark.parametrize("name", ["uint8 colour", "RGBA", "planes first, bare", "float colour", "two planes"])
+    def test_a_colour_picture_is_the_one_renderers_at_that_size(self, name: str, size: int) -> None:
+        value, _ = VALUES[name]
+        expected = value_to_image(item_value(value), max_size=size)
+        assert np.array_equal(_drawn(value, size).rgb(), expected)
+
+    @pytest.mark.parametrize("name", ["uint8 plane", "float plane with holes", "int16 plane", "bool mask"])
+    def test_a_plane_within_the_size_is_the_one_renderers(self, name: str) -> None:
+        value, _ = VALUES[name]
+        expected = value_to_image(item_value(value), colormap="magma", max_size=30)
+        assert np.array_equal(_drawn(value, 30).rgb("magma"), expected)
+
+    @pytest.mark.parametrize("size", [7, 16, 29])
+    def test_values_are_resized_before_they_are_coloured_and_keep_the_whole_pictures_range(self, size: int) -> None:
+        plane = _holed()
+        raster = _drawn(plane, size)
+        finite = plane[np.isfinite(plane)]
+        low, high = float(finite.min()), float(finite.max())
+        height, width = value_to_image(plane, max_size=size).shape[:2]
+        folded = np.nan_to_num(plane, nan=low, posinf=high, neginf=low)
+        resized = np.asarray(
+            PILImage.fromarray(folded).resize((width, height), PILImage.Resampling.BILINEAR), dtype=np.float32
+        )
+        assert raster.kind == "values" and (raster.low, raster.high) == (low, high)
+        assert np.array_equal(raster.data, resized)
+        paint = ConvertToImage(colormap="viridis", vmin=low, vmax=high, width=None, height=None, field="v", output="o")
+        assert np.array_equal(raster.rgb("viridis"), np.asarray(paint({"v": resized})["o"]))
+
+    def test_a_grey_picture_is_resized_as_grey(self) -> None:
+        grey = _pixels(20, 30)
+        raster = _drawn(Image(grey), 15)
+        expected = np.asarray(PILImage.fromarray(grey).resize((15, 10), PILImage.Resampling.BILINEAR))
+        assert raster.kind == "picture" and np.array_equal(raster.data, expected)
+        assert (raster.low, raster.high) == (float(grey.min()), float(grey.max()))
+
+    def test_a_picture_is_never_enlarged(self) -> None:
+        assert _drawn(Image(_pixels(20, 30, 3)), 512).data.shape == (20, 30, 3)
+
+    def test_the_axes_say_where_a_cell_lies_in_the_stored_picture(self) -> None:
+        whole = _drawn(Image(_pixels(20, 30, 3)))
+        assert whole.x == Axis(label="x", unit="px", start=0.0, step=1.0)
+        assert whole.y == Axis(label="y", unit="px", start=0.0, step=1.0)
+        small = _drawn(Image(_pixels(20, 30, 3)), 7)
+        assert small.data.shape[:2] == (4, 7)
+        assert small.x == Axis(label="x", unit="px", start=0.0, step=30 / 7)
+        assert small.y == Axis(label="y", unit="px", start=0.0, step=5.0)
+
+    @pytest.mark.parametrize("size", [0, -3])
+    def test_a_size_under_one_is_refused(self, size: int) -> None:
+        with pytest.raises(ViewError, match=f"size must be 1 or more, got {size}"):
+            _drawn(Image(_pixels(4, 4, 3)), size)
+
+
+class TestWhichEntryIsDrawn:
+    def _record(self) -> Dict[str, Any]:
+        return {"crop": Image(_pixels(4, 6, 3)), "image": Image(_pixels(8, 10, 3)), "file": "a/1.png"}
+
+    def test_the_default_picture_when_none_is_named(self) -> None:
+        record = self._record()
+        assert np.array_equal(ImageView().render(record).data, np.asarray(record["image"]))
+
+    def test_the_entry_named(self) -> None:
+        record = self._record()
+        assert np.array_equal(ImageView(entry="crop").render(record).data, np.asarray(record["crop"]))
+
+    def test_the_default_picture_may_be_another_entry(self) -> None:
+        record = self._record()
+        assert np.array_equal(ImageView(picture="crop").render(record).data, np.asarray(record["crop"]))
+
+    def test_without_an_image_entry_the_first_image(self) -> None:
+        record = {"heat": _numbers(4, 4), "input": Image(_pixels(4, 6, 3))}
+        assert np.array_equal(ImageView().render(record).data, np.asarray(record["input"]))
+
+    def test_any_entry_with_a_raster_can_be_named(self) -> None:
+        record = {"image": Image(_pixels(4, 6, 3)), "heat": _numbers(4, 4)}
+        assert ImageView(entry="heat").render(record).kind == "values"
+
+    def test_the_record_is_left_as_it_was(self) -> None:
+        record = self._record()
+        before = {key: (id(value), np.array(value, copy=True)) for key, value in record.items()}
+        ImageView().render(record, size=4)
+        assert list(record) == list(before)
+        assert all(
+            id(record[key]) == held and np.array_equal(record[key], copy) for key, (held, copy) in before.items()
+        )
+
+
+class TestWhatCannotBeDrawnIsRefused:
+    def test_it_is_a_recordstream_error_and_a_value_error(self) -> None:
+        assert issubclass(ViewError, RecordstreamError) and issubclass(ViewError, ValueError)
+
+    def test_an_entry_the_record_lacks(self) -> None:
+        with pytest.raises(ViewError, match=r"the record has no entry 'nope' — it has: image, file"):
+            ImageView(entry="nope").render({"image": Image(_pixels(4, 4, 3)), "file": "a.png"})
+
+    def test_a_record_without_a_picture(self) -> None:
+        with pytest.raises(
+            ViewError, match=r"the record holds no picture: no entry 'image' with a raster and no Image — it has: file"
+        ):
+            ImageView().render({"file": "a.png"})
+
+    def test_text(self) -> None:
+        with pytest.raises(ViewError, match=r"the entry 'file' \(str\) has no raster — a picture is drawn of"):
+            ImageView(entry="file").render({"file": "a/1.png"})
+
+    def test_an_array_of_another_shape_names_its_shape(self) -> None:
+        with pytest.raises(ViewError, match=r"the entry 'embedding' \(ndarray, shape \(16,\), float32\) has no raster"):
+            ImageView(entry="embedding").render({"embedding": _numbers(16)})
+
+    def test_complex_numbers(self) -> None:
+        with pytest.raises(ViewError, match=r"the entry 'iq' \(ndarray, shape \(4, 4\), complex64\) has no raster"):
+            ImageView(entry="iq").render({"iq": np.zeros((4, 4), dtype=np.complex64)})
+
+
+class TestTheBoxesOnAPicture:
+    def _record(self) -> Dict[str, Any]:
+        return {
+            "image": Image(_pixels(48, 64, 3)),
+            "model_input": Image(_pixels(24, 32, 3)),
+            "boxes": Boxes(boxes=[[4, 6, 20, 30]], labels=[1], canvas=(48, 64), classes=["cat", "dog"]),
+            "detections": Boxes(boxes=[[2, 3, 10, 15]], labels=[0], scores=[0.9], canvas=(24, 32)),
+            "far": Boxes(boxes=[[8, 12, 40, 60]], canvas=(96, 128)),
+            "loose": Boxes(boxes=[[1, 2, 3, 4]]),
+        }
+
+    def test_each_picture_gets_the_sets_lying_on_it_in_the_records_order(self) -> None:
+        record = self._record()
+        assert [overlay.name for overlay in ImageView().render(record).overlays] == ["boxes", "far", "loose"]
+        assert [overlay.name for overlay in ImageView(entry="model_input").render(record).overlays] == ["detections"]
+
+    def test_a_set_is_placed_in_the_pictures_pixels(self) -> None:
+        on = {overlay.name: overlay for overlay in ImageView().render(self._record()).overlays}
+        assert on["boxes"].canvas == (48, 64) and on["boxes"].placed().tolist() == [[4.0, 6.0, 20.0, 30.0]]
+        assert on["far"].canvas == (96, 128) and on["far"].into == (0.5, 0.5, 0.0, 0.0)
+        assert on["far"].placed().tolist() == [[4.0, 6.0, 20.0, 30.0]]
+        assert on["loose"].canvas == (48, 64) and on["loose"].placed().tolist() == [[1.0, 2.0, 3.0, 4.0]]
+
+    def test_a_smaller_raster_keeps_the_boxes_where_they_are_stated(self) -> None:
+        raster = ImageView().render(self._record(), size=32)
+        placed = raster.overlays[0].placed()
+        assert raster.data.shape[:2] == (24, 32) and placed.tolist() == [[4.0, 6.0, 20.0, 30.0]]
+        assert raster.x.cell(placed[:, [0, 2]]).tolist() == [[2.0, 10.0]]
+        assert raster.y.cell(placed[:, [1, 3]]).tolist() == [[3.0, 15.0]]
+
+    def test_a_row_per_box_with_its_columns(self) -> None:
+        boxes = Boxes(
+            boxes=np.array([[4, 6, 20, 30], [1, 2, 3, 4]], dtype=np.float32),
+            labels=np.array([1, 0]),
+            scores=np.array([0.875, 0.25], dtype=np.float32),
+            canvas=(48, 64),
+            extras={"snr_db": np.array([12.5, -3.0]), "note": "of the whole set", "pair": (1, 2), "three": [1, 2, 3]},
+            classes=["cat", "dog"],
+        )
+        overlay = ImageView().render({"image": Image(_pixels(48, 64, 3)), "found": boxes}).overlays[0]
+        assert overlay.rows() == [
+            {"box": [4.0, 6.0, 20.0, 30.0], "label": "dog", "score": 0.875, "snr_db": 12.5},
+            {"box": [1.0, 2.0, 3.0, 4.0], "label": "cat", "score": 0.25, "snr_db": -3.0},
+        ]
+
+    def test_a_label_is_named_only_by_classes_that_reach_it(self) -> None:
+        def labels(**given: Any) -> Any:
+            boxes = Boxes(boxes=[[0, 0, 1, 1], [0, 0, 2, 2], [0, 0, 3, 3]], canvas=(8, 8), **given)
+            return ImageView().render({"image": Image(_pixels(8, 8, 3)), "b": boxes}).overlays[0].columns.get("label")
+
+        assert labels(labels=[1, 0, 5], classes=["cat", "dog"]) == ["dog", "cat", 5]
+        assert labels(labels=[1, 0, 5]) == [1, 0, 5]
+        assert labels(labels=["dog", "cat", "bird"], classes=["cat", "dog"]) == ["dog", "cat", "bird"]
+        assert labels(labels=[True, False, True], classes=["cat", "dog"]) == [True, False, True]
+        assert labels() is None
+
+    def test_a_set_without_boxes_is_still_on_its_picture(self) -> None:
+        record = {"image": Image(_pixels(8, 8, 3)), "none": Boxes(boxes=[], labels=[], canvas=(8, 8))}
+        overlay = ImageView().render(record).overlays[0]
+        assert overlay.boxes.shape == (0, 4) and overlay.rows() == []
+
+    def test_boxes_held_as_tensors(self) -> None:
+        torch = pytest.importorskip("torch")
+        boxes = Boxes(
+            boxes=torch.tensor([[4.0, 6.0, 20.0, 30.0]]),
+            labels=torch.tensor([1]),
+            scores=torch.tensor([0.5]),
+            canvas=(48, 64),
+            classes=["cat", "dog"],
+        )
+        overlay = ImageView().render({"image": Image(_pixels(48, 64, 3)), "found": boxes}).overlays[0]
+        assert overlay.rows() == [{"box": [4.0, 6.0, 20.0, 30.0], "label": "dog", "score": 0.5}]
+
+    def test_a_picture_of_values_holds_boxes_too(self) -> None:
+        record = {"image": Image(_numbers(48, 64)), "boxes": Boxes(boxes=[[4, 6, 20, 30]], canvas=(48, 64))}
+        raster = ImageView().render(record)
+        assert raster.kind == "values" and raster.overlays[0].placed().tolist() == [[4.0, 6.0, 20.0, 30.0]]
+
+
+class TestTheViewIsConfigured:
+    def test_it_builds_with_no_argument(self) -> None:
+        view = ImageView()
+        assert (view.entry, view.picture) == ("", "image")
+
+    def test_it_comes_back_from_yaml_with_its_settings(self) -> None:
+        back = confluid.load(confluid.dump(ImageView(entry="crop", picture="spectrum")))
+        assert isinstance(back, ImageView) and (back.entry, back.picture) == ("crop", "spectrum")

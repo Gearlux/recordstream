@@ -23,6 +23,7 @@ document); storage sinks write them. On top sits the runnable layer: `recordstre
 | storage | `storage/`: `hdf5`, `zarr`, `directory`, `query`, `cache`, `derived` |
 | batching | `collate.py`, `batch.py` (read-back), `keras.py`, `loaders.py` |
 | boundaries | `projection.py`, `uri.py`, `record_id.py`, `frames.py`, `labels.py`, `outputs.py`, `predictions.py` |
+| drawing | `describe.py` (`describe_record`), `payloads.py` (`Raster`, `Overlay`, `Axis`), `views.py` (`ImageView`) |
 | runnables | `runnable.py`, `workflow.py`, `processing.py`, `cli.py`; `discovery.py` |
 
 Executed examples: `examples/*.py`; notebook: `notebooks/01 - cat_exploration.ipynb`.
@@ -385,6 +386,40 @@ Gotchas:
 - A sink whose `open()` replaces what it holds answers `planned_changes()` with one `delete …` line per thing gone
   (`HDF5Sink`, `ZarrBatchSink` under `overwrite`), sized by `storage.base.size_text`; the condition is the same one
   `open()` reads, and asking touches nothing (`tests/test_storage_planned_changes.py`).
+
+## Describing and drawing a record
+
+Usage: [`docs/views.md`](docs/views.md); reasons: §38.
+
+- **A record is drawn in two steps** (§38): a drawing view answers a payload (`ImageView.render` → `Raster`: the
+  pixels or values BEFORE any colour, their axes, the plane's range, its `Overlay`s) and the payload is coloured
+  afterwards (`Raster.rgb`). A view never takes a colormap or a range, and a payload never goes back to the record.
+- **The pixels are the one renderer's.** `render(record).rgb(colormap)` is byte for byte
+  `value_to_image(value, colormap=colormap, max_size=0)`; the colours come from `normalize_to_uint8` and
+  `ops.image`'s colormap table, never a second quantizer or table. Exactly three things differ, each on purpose: an
+  `Image` declaring `CHW` is read planes first; a plane larger than `size` is made smaller before it is coloured (its
+  `low`/`high` stay the whole plane's); a value with no raster is a `ViewError`, never its `repr` drawn as text.
+  (`tests/test_views.py::TestTheTwoStepsDrawWhatTheOneRendererDraws`, `::TestAtMostASize`,
+  `::TestAnImageDeclaringPlanesFirstIsReadAsDeclared`, `::TestWhatCannotBeDrawnIsRefused`)
+- **Which way an array's planes run is asked in `describe.py` alone** (`raster_size` for a shape, `raster_of` for the
+  array): a declared `CHW`, else the one renderer's own reading of the shape. A change to `ops.image._render_rgb`'s
+  reading is a change to both; the size described, the size drawn and the renderer's are held equal for every kind
+  of value (`tests/test_describe.py::TestWhichValuesHaveARaster`,
+  `tests/test_views.py::test_the_record_is_described_with_the_size_that_is_drawn`). Never a new guess beside it.
+- **Describing reads no pixel**: `describe_record` answers from shapes, types and attributes; a tensor is never
+  copied to be described (`tests/test_describe.py::TestARecordsFields::test_describing_reads_no_pixel`).
+- **Where a set of boxes lies is one rule** (`describe_record`'s `frame` / `canvas`): a stated `canvas` → the first
+  picture of that size; a canvas of no picture → the default picture, stretched (`Overlay.into`); no canvas → the
+  default picture, pixel for pixel. The pictures are the default one (the entry named, `image`, when it has a raster,
+  else the first `Image`) and every other `Image` — never a mask or a bare array of the same size. An `Overlay` keeps
+  its boxes as the set states them; `placed()` maps them (`frames.map_boxes`).
+  (`tests/test_describe.py::TestWhichPictureASetOfBoxesLiesOn`, `tests/test_views.py::TestTheBoxesOnAPicture`)
+- **"View" has two meanings; say which.** A view SOURCE shows part of a dataset (`sources/`); a DRAWING view
+  (`views.py`) shows one record. `ImageView` carries no discovery category yet, and there is no view registry: both
+  arrive with the dataset-level `describe` — do not add a `view` category or a `register_view` on their own.
+- The tracer's picture (`flow/picture.py`) keeps its own, stricter question — does this value have a picture a
+  debugger may show without guessing — and still draws through `value_to_image`; it is not routed through
+  `ImageView`.
 
 ## Errors
 

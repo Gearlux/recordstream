@@ -31,6 +31,17 @@ All notable changes to this project are documented here. The format follows
 - **A model that resizes inside itself says where** — `ModelPredict(model_frame=)` writes the model's
   `last_frames()` (per record, the step from the picture it was handed to the one its network saw) into the
   record's frames.
+- **A record is described** — `describe_record(record)` answers a `Field` per entry: its type, an array's shape
+  and element type, the `(H, W)` of the picture drawn of it, the class names it carries, and for a set of boxes the
+  picture it lies on (`frame`) and the raster its boxes are stated in (`canvas`). It reads no pixel
+  (`recordstream.describe`).
+- **A record's picture is a payload** — `ImageView(entry=).render(record, size=)` answers a `Raster`: the pixels or
+  values before any colour, their axes in the stored picture's pixels, the plane's range, and the sets of boxes
+  lying on the picture as `Overlay`s (each box with its columns, placed in the picture's pixels).
+  `Raster.rgb(colormap, low=, high=)` colours it, as often as asked; rendered then coloured is byte for byte what
+  `value_to_image` draws. An `Image` declaring `CHW` is read planes first, a plane larger than `size` is made
+  smaller before it is coloured, and a value with no raster is refused with a `ViewError`
+  (`recordstream.payloads`, `recordstream.views`; `docs/views.md`, `docs/architecture.md` §38).
 
 ## [0.1.0a4] — 2026-11-26
 

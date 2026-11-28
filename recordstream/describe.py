@@ -1,0 +1,247 @@
+"""Describing a record — what each entry holds, and what a viewer needs to draw it.
+
+A record is a plain dict of typed values, and a value's type is its class. That says an entry is an ``Image`` or a
+``Boxes``; it does not say how large the picture is, which way its planes run, which classes a label names, or
+which picture a set of boxes is stated on. Every viewer needs those answers, and each one written on its own
+answers a little differently. :func:`describe_record` gives them once, per entry, as a :class:`Field`:
+
+* **the raster** — the ``(H, W)`` of the picture drawn of the value, when it has one: an array of numbers with two
+  dimensions, or three holding its planes (:func:`raster_size`, :func:`raster_of`);
+* **the classes** the value carries (a ``Label``'s, a ``Boxes``', a ``Mask``'s);
+* **the frame** of a set of boxes — the picture it lies on — and the canvas its boxes are stated in.
+
+Three rules live here and nowhere else:
+
+1. **Planes first or last.** An ``Image`` that declares ``CHW`` is read planes first. Every other array of three
+   dimensions is read as the one renderer reads it (``recordstream.ops.image.value_to_image``): planes first when
+   it leads with 1, 3 or 4 and does not end with them, else planes last.
+2. **The record's pictures.** Its default picture — the entry named (``image``), else its first ``Image`` — then
+   every other ``Image``, in the record's order.
+3. **Where a set of boxes lies.** A set stating a ``canvas`` lies on the first picture of that size; one stating
+   the size of no picture lies on the default picture, stretched over it; one stating none lies on the default
+   picture, pixel for pixel.
+
+Describing reads no pixel: every answer comes from a shape, a type or an attribute.
+"""
+
+from dataclasses import dataclass, replace
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+
+from recordstream._compat import is_torch_tensor
+from recordstream.items import Boxes, Image, Record, is_item, item_type_names
+from recordstream.ops.image import normalize_to_uint8
+
+#: The entry holding a record's default picture, unless a caller names another.
+DEFAULT_PICTURE = "image"
+
+#: The plane counts an array read by its shape alone leads with to be read planes first — the one renderer's rule
+#: (``recordstream.ops.image._render_rgb``), stated here for the shape and held to the renderer's pixels by
+#: ``tests/test_describe.py`` and ``tests/test_views.py``.
+_PLANES = (1, 3, 4)
+
+
+@dataclass(frozen=True)
+class Field:
+    """One entry of a record, described.
+
+    Attributes:
+        type: The value's class name — an item type's (``Image``, ``Boxes``, ``Label``), else the Python type's
+            (``ndarray``, ``str``). A class that is no item but is named like one is given with its module.
+        shape: An array's shape as stored.
+        dtype: An array's element type (``uint8``, ``float32``).
+        layout: ``HWC`` or ``CHW`` for an ``Image`` of three dimensions.
+        raster: The ``(H, W)`` of the picture drawn of the value; ``None`` for a value that has none.
+        classes: The class names the value carries.
+        frame: For a set of boxes: the entry of the picture it lies on.
+        canvas: For a set of boxes: the ``(H, W)`` its boxes are stated in.
+    """
+
+    type: str
+    shape: Optional[Tuple[int, ...]] = None
+    dtype: Optional[str] = None
+    layout: Optional[str] = None
+    raster: Optional[Tuple[int, int]] = None
+    classes: Optional[List[Any]] = None  # class names are text for most sets, any hashable for some
+    frame: Optional[str] = None
+    canvas: Optional[Tuple[int, int]] = None
+
+
+def _planes_lead(sides: Tuple[int, ...]) -> bool:
+    """Whether an array of these three sides, read by its shape alone, holds its planes first (rule 1)."""
+    return sides[0] in _PLANES and sides[2] not in _PLANES
+
+
+def raster_size(shape: Tuple[int, ...], *, planes_first: bool = False) -> Optional[Tuple[int, int]]:
+    """The ``(H, W)`` of the picture drawn of an array of ``shape`` — ``None`` for a shape that is no raster.
+
+    Args:
+        shape: The array's shape as stored.
+        planes_first: The array DECLARES its planes first (an ``Image`` saying ``CHW``); otherwise its shape decides.
+    """
+    if 0 in shape:
+        return None
+    declared = planes_first and len(shape) == 3
+    if declared:
+        shape = (shape[1], shape[2], shape[0])
+    sides = tuple(int(side) for side in shape if side != 1)
+    if len(sides) == 2:
+        return sides[0], sides[1]
+    if len(sides) == 3:
+        return (sides[1], sides[2]) if not declared and _planes_lead(sides) else (sides[0], sides[1])
+    return None
+
+
+def _numbers(dtype: np.dtype) -> bool:
+    """Whether an array of ``dtype`` can be drawn: yes/no cells or real numbers."""
+    return bool(dtype == np.bool_ or (np.issubdtype(dtype, np.number) and not np.issubdtype(dtype, np.complexfloating)))
+
+
+def _array_form(value: Any) -> Optional[Tuple[Tuple[int, ...], Optional[np.dtype]]]:  # any record value
+    """The shape and element type of an array-like value, without reading it; ``None`` for anything else. The
+    element type is ``None`` for one numpy has no name for."""
+    if isinstance(value, np.ndarray):
+        return tuple(value.shape), value.dtype
+    if is_torch_tensor(value):
+        try:
+            dtype: Optional[np.dtype] = np.dtype(str(value.dtype).rpartition(".")[2])
+        except TypeError:
+            dtype = None
+        return tuple(int(side) for side in value.shape), dtype
+    if hasattr(value, "convert") and hasattr(value, "size"):  # a PIL picture, drawn as RGB; its size is (W, H)
+        width, height = value.size
+        return (int(height), int(width), 3), np.dtype(np.uint8)
+    return None
+
+
+def _declares_planes_first(value: Any, shape: Tuple[int, ...]) -> bool:  # any record value
+    return isinstance(value, Image) and len(shape) == 3 and getattr(value, "layout", "HWC") == "CHW"
+
+
+def raster_of(value: Any) -> Optional[np.ndarray]:  # any record value
+    """The array a picture of ``value`` is drawn from: one ``(H, W)`` plane, or ``(H, W, 3)`` uint8 colour —
+    ``None`` for a value that has no raster.
+
+    The steps are the one renderer's, in its order, up to the colouring: a PIL picture as RGB, a tensor as its
+    array, sides of one cell dropped, yes/no cells as 0 and 255, the planes put last (rule 1) and brought to three
+    (four and more: the first three; two: the first, three times), and colour that is not uint8 stretched over its
+    own range. A plane is left as it is — colouring it is the caller's second step.
+    """
+    form = _array_form(value)
+    if form is None or form[1] is None or not _numbers(form[1]) or 0 in form[0]:
+        return None
+    declared = _declares_planes_first(value, form[0])
+    if isinstance(value, np.ndarray):
+        array = np.asarray(value)
+    elif is_torch_tensor(value):
+        array = value.detach().cpu().numpy()
+    else:
+        array = np.array(value.convert("RGB"))
+    if declared:
+        array = np.transpose(array, (1, 2, 0))
+    array = np.squeeze(array)
+    if array.dtype == np.bool_:
+        array = array.astype(np.uint8) * 255
+    if array.ndim == 2:
+        return array
+    if array.ndim != 3:
+        return None
+    if not declared and _planes_lead(array.shape):
+        array = np.transpose(array, (1, 2, 0))
+    planes = array.shape[2]
+    if planes >= 4:
+        array = array[..., :3]
+    elif planes != 3:
+        array = np.repeat(array[..., :1], 3, axis=2)
+    return array if array.dtype == np.uint8 else normalize_to_uint8(array)
+
+
+def _type_name(value: Any) -> str:  # any record value
+    """The value's class name; with its module for a class that is no item but is named like one (PIL's ``Image``)."""
+    cls = type(value)
+    if not is_item(value) and cls.__name__ in item_type_names():
+        return f"{cls.__module__}.{cls.__name__}"
+    return cls.__name__
+
+
+def _canvas(boxes: Boxes) -> Optional[Tuple[int, int]]:
+    """The ``(H, W)`` a set of boxes states — ``None`` for one stating none, or none of two positive sizes."""
+    try:
+        height, width = (int(side) for side in boxes.canvas)  # type: ignore[union-attr]
+    except (TypeError, ValueError):
+        return None
+    return (height, width) if height > 0 and width > 0 else None
+
+
+def _own(value: Any) -> Field:  # any record value
+    """``value`` described by itself: everything but a set of boxes' frame, which the record's pictures decide."""
+    classes = getattr(value, "classes", None) if is_item(value) else None
+    named = None if classes is None else list(classes)
+    if isinstance(value, Boxes):
+        return Field(type=_type_name(value), classes=named, canvas=_canvas(value))
+    form = _array_form(value)
+    if form is None:
+        return Field(type=_type_name(value), classes=named)
+    shape, dtype = form
+    declared = _declares_planes_first(value, shape)
+    drawable = dtype is not None and _numbers(dtype)
+    return Field(
+        type=_type_name(value),
+        shape=shape,
+        dtype=None if dtype is None else dtype.name,
+        layout=getattr(value, "layout", None) if isinstance(value, Image) and len(shape) == 3 else None,
+        raster=raster_size(shape, planes_first=declared) if drawable else None,
+        classes=named,
+    )
+
+
+def _pictures(record: Record, fields: Dict[str, Field], picture: str) -> List[str]:
+    """The record's pictures (rule 2): the default one first, then every other ``Image``, in the record's order."""
+    images = [key for key, value in record.items() if isinstance(value, Image) and fields[key].raster is not None]
+    if picture in fields and fields[picture].raster is not None:
+        return [picture] + [key for key in images if key != picture]
+    return images
+
+
+def default_picture(record: Record, picture: str = DEFAULT_PICTURE) -> Optional[str]:
+    """The entry holding the record's default picture: ``picture`` when the record holds it and it has a raster,
+    else the record's first ``Image`` — ``None`` for a record without a picture.
+
+    Args:
+        record: The record.
+        picture: The entry a record's default picture is expected under.
+    """
+    pictures = _pictures(record, {key: _own(value) for key, value in record.items()}, picture)
+    return pictures[0] if pictures else None
+
+
+def describe_record(record: Record, *, picture: str = DEFAULT_PICTURE) -> Dict[str, Field]:
+    """Every entry of ``record`` described, in the record's order.
+
+    Args:
+        record: The record.
+        picture: The entry holding the record's default picture — where a set of boxes stating no picture's size
+            lies. A record without it takes its first ``Image``.
+
+    Example::
+
+        fields = describe_record(record)
+        fields["image"].raster                             # (480, 640)
+        fields["boxes"].frame, fields["boxes"].canvas      # ("image", (480, 640))
+    """
+    fields = {key: _own(value) for key, value in record.items()}
+    pictures = _pictures(record, fields, picture)
+    for key, value in record.items():
+        if not isinstance(value, Boxes) or not pictures:
+            continue
+        stated = fields[key].canvas
+        if stated is None:  # rule 3: no canvas — the default picture, pixel for pixel
+            fields[key] = replace(fields[key], frame=pictures[0], canvas=fields[pictures[0]].raster)
+            continue
+        lying_on = next((name for name in pictures if fields[name].raster == stated), pictures[0])
+        fields[key] = replace(fields[key], frame=lying_on)
+    return fields
+
+
+__all__ = ["DEFAULT_PICTURE", "Field", "default_picture", "describe_record", "raster_of", "raster_size"]
