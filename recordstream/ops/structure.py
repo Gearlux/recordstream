@@ -1,20 +1,23 @@
 """Structure ops — reshape a record dict's entries.
 
 Plumbing over the plain-dict carrier: RENAME, COPY, DROP, or SELECT named entries. Each op
-is a thin copy-on-write dict expression — no payload is touched.
+is a thin copy-on-write dict expression — no payload is touched. ``BoxesToRecords`` reshapes one level up:
+a record holding several boxes becomes a record per box.
 
 All ops are lazy / zero-arg constructible (config validated in ``__call__``) and
 ``@configurable(category="op", group="structure")`` so they surface as canvas nodes.
 """
 
 import random
-from typing import Any, List, Optional
+from dataclasses import replace
+from typing import Any, Dict, List, Optional
 
 from confluid import configurable, output
 
-from recordstream.items import Label, Record
+from recordstream.items import Boxes, Label, Record
+from recordstream.record_id import derive
 
-__all__ = ["RenameField", "DropField", "CopyField", "SelectFields"]
+__all__ = ["RenameField", "DropField", "CopyField", "SelectFields", "BoxesToRecords"]
 
 
 @configurable(category="op", group="structure")
@@ -173,3 +176,91 @@ class SelectFields:
         if missing:
             raise KeyError(f"SelectFields: unknown keys {missing} (keys: {list(record)})")
         return {k: record[k] for k in self.keys}
+
+
+def _row_count(value: Any) -> Optional[int]:
+    """How many rows ``value`` holds — a sequence's length, an array's first dimension — or ``None`` for a value
+    with no rows (a text, a number, a mapping)."""
+    if isinstance(value, (list, tuple)):
+        return len(value)
+    shape = getattr(value, "shape", None)
+    return int(shape[0]) if shape is not None and len(shape) > 0 else None
+
+
+@configurable(category="op", group="structure")
+class BoxesToRecords:
+    """One record per box: a record holding N boxes becomes N records, each a box and what belongs to it.
+
+    A record that carries a set of boxes — a picture's labelled objects, a detector's answer — is one record per
+    PICTURE; an analysis of the objects themselves needs one per box. Each record made here is DERIVED from its
+    picture's (:mod:`recordstream.record_id`): its id is ``<the picture's id>@<boxes>.<place>`` — the entry the
+    boxes are under and the box's place in it — and it carries the picture's id as ``parent_id``. So a box is an
+    ordinary record with a way back to where it came from, and two sets of boxes of one picture never share an id.
+    The id holds while the picture's boxes and their order stay as they are.
+
+    A box's record holds its box (a one-row ``Boxes`` with its label, its score and its row of every per-box
+    ``extras`` value; ``canvas`` and ``classes`` kept), its row of each entry named in ``rows``, each entry named
+    in ``keep`` as the picture has it, and the two ids — nothing else of the picture.
+
+    An EXPANDING op: the steps after it run once per box, and a pipeline holding it can only be iterated. A record
+    without boxes gives no record. The record must carry its id (read the dataset through ``IdentifiedSource``).
+
+    Args:
+        boxes: The record entry holding the boxes (a ``Boxes``).
+        rows: Record entry -> the name its row is written under in a box's record, for an entry holding one row
+            per box (``{box_latent: latent}``). Empty (default) = the box alone.
+        keep: Entries of the record every box's record is handed unchanged (the picture's ``file``). Empty = none.
+        output: The entry a box's record holds its box under.
+
+    Example::
+
+        - !class:matrainer.model_stages.PoolBoxes {features: feature_map, boxes: target, stride: 32}
+        - !class:recordstream.ops.structure.BoxesToRecords {boxes: target, rows: {box_latent: latent}}
+    """
+
+    EXPANDS = True
+
+    def __init__(
+        self,
+        boxes: str = "target",
+        rows: Optional[Dict[str, str]] = None,
+        keep: Optional[List[str]] = None,
+        output: str = "box",
+    ) -> None:
+        self.boxes = boxes
+        self.rows: Dict[str, str] = dict(rows) if rows else {}
+        self.keep: List[str] = list(keep) if keep else []
+        self.output = output
+
+    def __call__(self, record: Record) -> List[Record]:
+        for entry in (self.boxes, *self.rows, *self.keep):
+            if entry not in record:
+                raise ValueError(f"BoxesToRecords: record has no field {entry!r} (fields: {sorted(record)})")
+        found = record[self.boxes]
+        if not isinstance(found, Boxes):
+            raise ValueError(f"BoxesToRecords: {self.boxes!r} holds a {type(found).__name__}, not a Boxes")
+        count = _row_count(found.boxes) or 0
+        for entry in self.rows:
+            held = _row_count(record[entry])
+            if held != count:
+                raise ValueError(
+                    f"BoxesToRecords: {entry!r} holds {held} row(s) for the {count} box(es) of {self.boxes!r} — an "
+                    "entry named in `rows` holds one row per box"
+                )
+        made: List[Record] = []
+        for place in range(count):
+            one = slice(place, place + 1)
+            box = replace(
+                found,
+                boxes=found.boxes[one],
+                labels=None if found.labels is None else found.labels[one],
+                scores=None if found.scores is None else found.scores[one],
+                extras={
+                    name: (value[one] if _row_count(value) == count else value) for name, value in found.extras.items()
+                },
+            )
+            entries: Record = {self.output: box}
+            entries.update({name: record[entry][place] for entry, name in self.rows.items()})
+            entries.update({name: record[name] for name in self.keep})
+            made.append(derive(record, f"{self.boxes}.{place}", entries))
+        return made

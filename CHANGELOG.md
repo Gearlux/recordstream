@@ -12,6 +12,10 @@ All notable changes to this project are documented here. The format follows
   `record_id`. A source with its own name for a record answers `record_keys()` (`FilesSource`: the file's path under
   its root); otherwise the id is the record's place, and `has_record_keys` says so. `derive(record, region)` names a
   record made from another and keeps its parent's id (`recordstream.record_id`).
+- **A record per box** — `BoxesToRecords` (`recordstream.ops.structure`) turns a record holding N boxes into N
+  derived records: each holds its box, its row of every entry named in `rows`, the entries named in `keep`, the id
+  `<the record's id>@<entry>.<place>` and its parent's id
+  ([`docs/sources.md`](https://github.com/Gearlux/recordstream/blob/main/docs/sources.md)).
 - **What ops compute is kept by record id** — `DerivedStore` (`recordstream.storage.derived`) keeps values by
   producer, output name and record id, the producer a hash of the ops, their settings and the files they read
   (`producer_hash`). The `Derive` op wraps ops whose outputs are kept: they run once per record and are read from the

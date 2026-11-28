@@ -4,7 +4,16 @@ import numpy as np
 import pytest
 
 from recordstream import Boxes, Image, Label, Record
-from recordstream.ops.structure import CopyField, DropField, PutField, RandomNumber, RenameField, SelectFields
+from recordstream.core.stream import Stream
+from recordstream.ops.structure import (
+    BoxesToRecords,
+    CopyField,
+    DropField,
+    PutField,
+    RandomNumber,
+    RenameField,
+    SelectFields,
+)
 
 
 def _record() -> Record:
@@ -143,3 +152,90 @@ class TestPutField:
 
     def test_zero_arg_construction_is_legal(self) -> None:
         assert PutField().key == ""
+
+
+class TestBoxesToRecordsMakesARecordPerBox:
+    _PICTURE = "file:///data/pictures#a/1.png"
+
+    def _picture(self, **more: object) -> Record:
+        found = Boxes(
+            boxes=[[0.0, 0.0, 32.0, 16.0], [16.0, 32.0, 64.0, 64.0]],
+            labels=[3, 5],
+            scores=[0.9, 0.4],
+            canvas=(64, 64),
+            classes=["a", "b"],
+        )
+        vectors = np.array([[0.5, 0.0], [2.0, 2.5]])
+        return {"record_id": self._PICTURE, "image": 1, "target": found, "box_latent": vectors, **more}
+
+    def test_each_box_becomes_a_record_named_by_its_picture_and_its_place(self) -> None:
+        first, second = BoxesToRecords(boxes="target", rows={"box_latent": "latent"})(self._picture())
+        assert first["record_id"] == f"{self._PICTURE}@target.0" and second["record_id"] == f"{self._PICTURE}@target.1"
+        assert first["parent_id"] == second["parent_id"] == self._PICTURE
+        assert sorted(first) == ["box", "latent", "parent_id", "record_id"]  # nothing else of the picture
+        assert first["box"] == Boxes(
+            boxes=[[0.0, 0.0, 32.0, 16.0]], labels=[3], scores=[0.9], canvas=(64, 64), classes=["a", "b"]
+        )
+        assert second["box"].boxes == [[16.0, 32.0, 64.0, 64.0]] and second["box"].labels == [5]
+        assert first["latent"].tolist() == [0.5, 0.0] and second["latent"].tolist() == [2.0, 2.5]
+
+    def test_the_box_alone_and_what_is_kept_of_the_picture(self) -> None:
+        (alone, _) = BoxesToRecords()(self._picture())
+        assert sorted(alone) == ["box", "parent_id", "record_id"]
+        (kept, _) = BoxesToRecords(keep=["image"], output="object")(self._picture())
+        assert kept["image"] == 1 and kept["object"].labels == [3] and "box" not in kept
+
+    def test_what_is_kept_beside_each_box_follows_it(self) -> None:
+        picture = self._picture()
+        picture["target"].extras.update({"area": [512.0, 1536.0], "level": np.array([0, 1]), "note": "abc"})
+        _, second = BoxesToRecords()(picture)
+        assert second["box"].extras["area"] == [1536.0] and second["box"].extras["level"].tolist() == [1]
+        assert second["box"].extras["note"] == "abc"
+
+    def test_arrays_stay_arrays(self) -> None:
+        picture = self._picture()
+        picture["target"] = Boxes(boxes=np.array([[0.0, 0.0, 2.0, 2.0], [1.0, 1.0, 3.0, 3.0]]), labels=np.array([3, 5]))
+        _, second = BoxesToRecords()(picture)
+        assert isinstance(second["box"].boxes, np.ndarray) and second["box"].boxes.tolist() == [[1.0, 1.0, 3.0, 3.0]]
+        assert second["box"].labels.tolist() == [5] and second["box"].scores is None
+
+    def test_two_sets_of_boxes_of_one_picture_never_share_an_id(self) -> None:
+        picture = self._picture(predictions=Boxes(boxes=[[1.0, 1.0, 2.0, 2.0]]))
+        labelled = [record["record_id"] for record in BoxesToRecords(boxes="target")(picture)]
+        found = [record["record_id"] for record in BoxesToRecords(boxes="predictions")(picture)]
+        assert found == [f"{self._PICTURE}@predictions.0"] and not set(found) & set(labelled)
+
+    def test_a_picture_without_boxes_gives_no_record(self) -> None:
+        picture = self._picture(target=Boxes(boxes=[], canvas=(64, 64)), box_latent=np.zeros((0, 2)))
+        assert BoxesToRecords(rows={"box_latent": "latent"})(picture) == []
+
+    def test_the_steps_after_it_run_once_per_box(self) -> None:
+        other = {**self._picture(), "record_id": "file:///data/pictures#a/2.png"}
+        other["target"] = Boxes(boxes=[[40.0, 40.0, 41.0, 41.0]])
+        other["box_latent"] = np.array([[2.0, 2.0]])
+        ops = [BoxesToRecords(rows={"box_latent": "latent"}), PutField(key="seen", value=1)]
+        stream = Stream(source=[self._picture(), other], ops=ops)
+        records = list(stream)
+        assert [record["record_id"] for record in records] == [
+            f"{self._PICTURE}@target.0",
+            f"{self._PICTURE}@target.1",
+            "file:///data/pictures#a/2.png@target.0",
+        ]
+        assert all(record["seen"].value == 1 for record in records)
+        with pytest.raises(TypeError, match="expanding op 'BoxesToRecords'"):
+            len(stream)
+
+    def test_what_cannot_be_made_a_record_is_refused(self) -> None:
+        picture = self._picture()
+        with pytest.raises(KeyError, match="carries no 'record_id' entry"):
+            BoxesToRecords()({key: value for key, value in picture.items() if key != "record_id"})
+        with pytest.raises(ValueError, match=r"record has no field 'boxes' \(fields: "):
+            BoxesToRecords(boxes="boxes")(picture)
+        with pytest.raises(ValueError, match="'image' holds a int, not a Boxes"):
+            BoxesToRecords(boxes="image")(picture)
+        with pytest.raises(ValueError, match=r"record has no field 'absent' \(fields: "):
+            BoxesToRecords(rows={"absent": "latent"})(picture)
+        with pytest.raises(ValueError, match=r"'box_latent' holds 3 row\(s\) for the 2 box\(es\) of 'target'"):
+            BoxesToRecords(rows={"box_latent": "latent"})({**picture, "box_latent": np.zeros((3, 2))})
+        with pytest.raises(ValueError, match=r"record has no field 'file' \(fields: "):
+            BoxesToRecords(keep=["file"])(picture)

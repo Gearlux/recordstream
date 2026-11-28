@@ -913,3 +913,34 @@ from recordstream import derive
 crop = derive(record, "box3", {"image": pixels})
 # {'image': …, 'record_id': 'file:///data/captures#a/1.png@box3', 'parent_id': 'file:///data/captures#a/1.png'}
 ```
+
+### A record per box (`BoxesToRecords`)
+
+A record that carries a set of boxes — a picture's labelled objects, a detector's answer — is one record per
+picture. `recordstream.ops.structure.BoxesToRecords` makes one per box, each derived from its picture's:
+
+```yaml
+ops:
+  - !class:recordstream.ops.structure.BoxesToRecords
+    boxes: target                  # the entry holding the Boxes
+    rows: {box_latent: latent}     # an entry holding one row per box -> its name in a box's record
+    keep: [file]                   # entries of the picture every box's record is handed as they are
+```
+
+A picture `file:///data/captures#a/1.png` with two boxes under `target` gives two records:
+
+```
+{'box': Boxes(1 row), 'latent': …, 'file': …, 'record_id': 'file:///data/captures#a/1.png@target.0', 'parent_id': 'file:///data/captures#a/1.png'}
+{'box': Boxes(1 row), 'latent': …, 'file': …, 'record_id': 'file:///data/captures#a/1.png@target.1', 'parent_id': 'file:///data/captures#a/1.png'}
+```
+
+- **A box is named `<its record's id>@<entry>.<place>`**: the entry its set of boxes is under and its place in
+  that set. Two sets of one picture (`target`, `predictions`) therefore never share an id. The id holds while
+  the picture's boxes and their order stay as they are.
+- A box's record holds its box under `box` (`output` renames it) — a one-row `Boxes` with its label, its score
+  and its row of every per-box `extras` value — its row of each `rows` entry, each `keep` entry, and the two
+  ids. Nothing else of the picture comes along: the picture is reached through `parent_id`.
+- A picture without boxes gives no record. A record without a `record_id`, an entry that is not a `Boxes`, and
+  a `rows` entry that does not hold one row per box are refused, each naming the entry.
+- It is a step that makes several records from one: the steps after it run once per box, and a pipeline
+  holding it can only be iterated (it has no length and no index).

@@ -257,6 +257,12 @@ Gotchas:
   ROOT source. `record_ids` follows a view through its `indices` / `matches`, so a new view exposes `indices` and
   writes no id code. The id rides in the record as the plain entry `record_id` (`IdentifiedSource`), a derived record's
   parent as `parent_id`; an id is never parsed and never computed from a record's content.
+- A BOX is named `<its record's id>@<entry>.<place>` — the entry its set of boxes is under, a dot, its place in the
+  set — everywhere: `BoxesToRecords` (`ops/structure.py`) writes it, and a consumer that names a box itself uses the
+  same spelling, or one box gets two ids in one store. `BoxesToRecords` is the one-record-per-box step (an
+  `EXPANDS` op built on `derive`): a box's record holds its one-row `Boxes`, its row of each `rows` entry, each
+  `keep` entry and the two ids, nothing else of its parent; no boxes = no record; it never copies the parent's
+  payload into every child unasked (`tests/test_structure_ops.py::TestBoxesToRecordsMakesARecordPerBox`).
 - A number a graph's setting takes WITH its unit is a `Quantity` node wired into it (`recordstream.quantity`, user
   request 2026-10-09): a `float` subclass reading `parse_quantity`, `kind` (`rate`/`frequency`/`time`/`any`) refusing
   another kind's unit — the unit itself stays in the value (the `Grid` ruling below); never a unit reading inside a step, never a confluid spelling for it, never a builder

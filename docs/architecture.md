@@ -2929,3 +2929,37 @@ outputs: cut
 **What you may change.** Add another reading of "enough" (a threshold per class) as a setting of this op, or another
 postprocessing step beside it. Not a cut inside `ModelPredict`, and not a step that rewrites what the model's step
 wrote (its raw answer, its taps): those are the model's, and a later step may only add to the record.
+
+---
+
+## 40. A box is a derived record, and its id has one spelling (`BoxesToRecords`, 2026-11-28)
+
+**Context.** Records are one per picture, and an analysis of the objects in them needs one row per box. Before this,
+the many lived as an `[N, C]` array on the picture's record, and whoever wanted a row per box named the boxes itself.
+One consumer already did, and kept vectors in a derived store under `<record id>@<set>.<index>`; a second naming
+written elsewhere would have given one box two ids in one store.
+
+**Decision.** `BoxesToRecords` is the step that makes a record per box, on `derive`: a box's record holds its one-row
+`Boxes`, its row of each entry named in `rows`, the entries named in `keep` and the two ids. The id is
+`<the record's id>@<entry>.<place>` — the spelling already in use — and it is stated once, in `docs/sources.md`. It is
+an `EXPANDS` op, so the kernel runs the steps after it once per box; nothing new in the engine.
+
+**Consequences.** A box is an ordinary record with a parent, so the level of an analysis is whatever the chain of
+parents says. The picture's payload does not ride in every box's record: a box reaches it through `parent_id`, and a
+config that wants an entry beside the box names it in `keep`. A pipeline holding the step can only be iterated. The
+id is a place in the set: it holds while the picture's boxes and their order do. Measured on 2026-11-28 on three
+pictures holding 2, 1 and 0 boxes: three records, none for the empty picture.
+
+**Example.**
+
+```python
+from recordstream.ops.structure import BoxesToRecords
+
+first, second = BoxesToRecords(boxes="target", rows={"box_latent": "latent"})(picture)
+first["record_id"]     # 'file:///data/pictures#a/1.png@target.0'
+second["parent_id"]    # 'file:///data/pictures#a/1.png'
+sorted(first)          # ['box', 'latent', 'parent_id', 'record_id']
+```
+
+**What you may change.** Give a set of boxes that carries ids of its own a setting that names them instead of the
+place. Not the spelling of a place (`<entry>.<place>`), and not a second op that names boxes another way.
