@@ -176,6 +176,10 @@ Gotchas:
   several times for one batch, each on part of it (a call per picture size), is refused for that batch, naming
   the tap and `batch_size: 1` — never a row guessed for a record. One call per batch, and several calls that each
   see the whole batch, are read as before (`::TestATapGivesOneRowPerRecord`).
+- `CutScores` (`ops/predict.py`) is the score cut as a step AFTER the model's: it keeps the rows of a `Boxes` that
+  score at least `threshold` (boxes, labels, scores, every `extras` value with one row per box), each in the form it
+  came in, and leaves the prediction handed in untouched. It is not a `ModelPredict` setting on purpose: a setting of
+  the model's step is part of everything that step writes (`tests/test_ops_predict.py::TestCutScoresKeepsTheBoxesThatScoreEnough`).
 - `ModelPredict.forward(batch, gradients=)` is the ONE place the model is called: `predict_batch` goes through it, so
   a prediction and an analysis's forward cannot drift. It converts nothing and sets the gradient mode itself
   (`torch.set_grad_enabled`), off unless asked (`::test_a_forward_alone_gives_the_models_tensors_and_keeps_its_graph_when_asked`).

@@ -8,9 +8,11 @@ The op lives here (not in a viewer or a project package) because it is fully gen
 the model is any callable ``model(batch)``, duck-typed — no torch import of its own.
 """
 
-from typing import Any, Dict, Literal, Optional, get_args
+from dataclasses import replace
+from typing import Annotated, Any, Dict, Literal, Optional, get_args
 
 import numpy as np
+from annotated_types import Interval
 from confluid import configurable
 from loggair import get_logger
 
@@ -465,4 +467,69 @@ def _has(out: Any, name: str) -> bool:
     return (isinstance(out, dict) and name in out) or hasattr(out, name)
 
 
-__all__ = ["DeviceName", "ModelPredict", "PredictKind", "available_devices"]
+def _kept(values: Any, keep: np.ndarray) -> Any:
+    """The rows of a per-box value that ``keep`` marks, in the form the value came in: a list stays a list, an
+    array (or a tensor) what it was."""
+    if isinstance(values, (list, tuple)):
+        return [value for value, kept in zip(values, keep) if kept]
+    return values[keep]
+
+
+@configurable(category="op", group="model")
+class CutScores:
+    """Keep the boxes of a prediction that score at least a threshold — the score cut, as a step of its own.
+
+    A detector's own cut is a setting of the step that runs the detector, so everything that step writes depends
+    on it: the prediction, the raw output, a feature map tapped inside the model. Placed AFTER that step, this op
+    cuts the prediction alone — the model answers everything it finds, and another threshold changes nothing the
+    model's step wrote.
+
+    The entry is replaced by a ``Boxes`` of the kept rows: boxes, labels, scores and every ``extras`` value that
+    holds one row per box, each in the form it came in (a list stays a list, an array an array). Its ``canvas``,
+    its ``classes`` and what ``extras`` says of the whole set stay. The prediction handed in is left as it was.
+
+    Args:
+        field: The record entry holding the prediction: a ``Boxes`` with scores (a detection step's ``output``).
+        threshold: A box scoring under this is dropped; a box scoring exactly this is kept.
+
+    Example::
+
+        flow:
+          detect:
+            op: !class:recordstream.ops.predict.ModelPredict {model: ..., kind: detection, output: predictions}
+          cut:
+            op: !class:recordstream.ops.predict.CutScores {field: predictions, threshold: 0.5}
+            from: detect
+    """
+
+    def __init__(self, field: str = "predict", threshold: Annotated[float, Interval(ge=0.0, le=1.0)] = 0.5) -> None:
+        self.field = field
+        self.threshold = float(threshold)
+
+    def __call__(self, record: Dict[str, Any]) -> Dict[str, Any]:
+        if self.field not in record:
+            raise ValueError(f"CutScores: record has no field {self.field!r} (fields: {sorted(record)})")
+        found = record[self.field]
+        if not isinstance(found, Boxes):
+            raise ValueError(
+                f"CutScores: {self.field!r} holds a {type(found).__name__}, not the Boxes a detection step writes"
+            )
+        if found.scores is None:
+            raise ValueError(
+                f"CutScores: the boxes under {self.field!r} carry no scores, so there is nothing to cut them by"
+            )
+        keep = _to_numpy(found.scores).reshape(-1) >= self.threshold
+        extras = {
+            name: (_kept(value, keep) if _rows(value) == len(keep) else value) for name, value in found.extras.items()
+        }
+        kept = replace(
+            found,
+            boxes=_kept(found.boxes, keep),
+            labels=None if found.labels is None else _kept(found.labels, keep),
+            scores=_kept(found.scores, keep),
+            extras=extras,
+        )
+        return {**record, self.field: kept}
+
+
+__all__ = ["CutScores", "DeviceName", "ModelPredict", "PredictKind", "available_devices"]

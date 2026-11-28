@@ -121,6 +121,16 @@ runs anywhere. `cpu` is always present, so it never moves to a GPU.
 A viewer reads the stamped `predict*` fields back as layers; `recordstream run` executes
 the same document offline.
 
+A detection's score cut can be a step of its own, after the model's: `recordstream.ops.predict.CutScores`
+keeps the boxes of a prediction that score at least `threshold` (`field` names the entry, `predict` by
+default). The model then answers every box it finds, and another cut changes the prediction without
+changing anything the model's step wrote:
+
+```yaml
+    - !class:recordstream.ops.predict.ModelPredict {model: !class:<your detector> {}, kind: detection}
+    - !class:recordstream.ops.predict.CutScores {threshold: 0.5}
+```
+
 ### Stating a pipeline's interface (`RecordContract`)
 
 `recordstream.ops.contract.RecordContract` is a pass-through op that asserts what each

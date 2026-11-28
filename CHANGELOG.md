@@ -21,6 +21,9 @@ All notable changes to this project are documented here. The format follows
   under, and `taps` maps a record entry to the dotted path of a module inside a torch model, whose output for the
   record is written under that entry. A model that runs a tapped module on part of a batch (a call per picture
   size) is refused for a batch, naming the tap; such a step runs one record at a time (`batch_size: 1`).
+- **`CutScores`** (`recordstream.ops.predict`) — the score cut as a step of its own: keeps the boxes of a
+  prediction that score at least `threshold`, with their labels, scores and per-box `extras`. Placed after the
+  model's step, it changes the prediction and nothing that step wrote.
 - `ModelPredict.forward(batch, gradients=False)` — one forward on a batch in the model's own form: its output and
   the tapped modules' outputs as the model's tensors, the graph kept when asked; `loaded_model()` is the model as the
   op runs it.

@@ -2887,3 +2887,45 @@ raster.rgb("viridis", low=-90.0, high=-40.0)      # coloured again over another,
 **What you may change.** Add a payload when a view needs one (a series, a table), another view beside `ImageView`,
 a setting on a view. Not a colormap or a range on a view (that is the second step), not a second colormap table or
 quantizer, and not a fourth reading of an array's planes: change the renderer's and `describe.py`'s together.
+
+---
+
+## 39. A score cut is a step after the model's, not a setting of it (`CutScores`, 2026-11-28)
+
+**Context.** A detector's wrapper cuts its own answer at a score threshold, so the threshold is a setting of the step
+that runs the model. Everything that step writes then depends on it — the prediction, but also the raw answer and a
+feature map tapped inside the model — and whoever names data by the steps that made it (a derived store's producer,
+a model package's stage) names two cuts as two different feature maps holding the same numbers. Measured on a
+packaged torchvision detector on 2026-11-28, at two thresholds: two ids for the feature map and two for the raw
+answer.
+
+**Decision.** The cut is a step of its own, placed after the model's: `CutScores(field, threshold)` keeps the rows of
+a `Boxes` that score at least the threshold — boxes, labels, scores and every `extras` value with one row per box,
+each in the form it came in — and leaves the prediction handed in untouched. The model's step answers every box it
+finds.
+
+**Consequences.** Another cut changes the prediction and nothing before it: on that package the feature map's and
+the raw answer's ids are equal at both cuts and the prediction is the same boxes as the wrapper's own cut gave. The
+raw answer holds every box, not the kept ones. The scores are compared as they are stored (64-bit), a wrapper
+compares in its tensor's precision: a score equal to the threshold's 32-bit rounding can land on the other side.
+`ModelPredict` gains no parameter for it — one more setting of that step would be the same defect.
+
+**Example.**
+
+```yaml
+flow:
+  detect:
+    op: !class:recordstream.ops.predict.ModelPredict
+      model: !class:mypackage.Detector {score_threshold: 0.0}     # every box the detector gives
+      kind: detection
+      output: predictions
+      taps: {feature_map: backbone.layer4}
+  cut:
+    op: !class:recordstream.ops.predict.CutScores {field: predictions, threshold: 0.5}
+    from: detect
+outputs: cut
+```
+
+**What you may change.** Add another reading of "enough" (a threshold per class) as a setting of this op, or another
+postprocessing step beside it. Not a cut inside `ModelPredict`, and not a step that rewrites what the model's step
+wrote (its raw answer, its taps): those are the model's, and a later step may only add to the record.
