@@ -143,7 +143,7 @@ heat.rgb("magma")                             # (48, 64, 3) uint8, coloured over
 | `kind` | `picture`, or `values`: one plane of numbers that are neither `uint8` nor yes/no |
 | `x`, `y` | an `Axis` each: `label`, `unit`, `start`, `step` — in the stored picture's pixels |
 | `low`, `high` | the lowest and highest finite value of the whole plane; `None` for a picture in colour |
-| `overlays` | the sets of boxes lying on the picture |
+| `overlays` | what lies on the picture: sets of boxes and masks, in the record's order |
 
 `ImageView` has two settings:
 
@@ -193,6 +193,30 @@ Values are made smaller as values, and coloured afterwards — so a thumbnail, a
 record share one colour scale, and another range still applies to each. A cell that is not finite is read as the
 nearest end of the range before the picture is made smaller.
 
+### A part of a picture (`extent`)
+
+A viewer that pans and zooms asks for a part of the picture at the size of its window:
+
+```python
+tile = ImageView().render(record, extent=(16, 12, 48, 36), size=(256, 192))
+tile.data.shape            # (192, 256, 3) — exactly the size asked
+tile.x                     # Axis(label='x', unit='px', start=16.0, step=0.125)
+tile.y                     # Axis(label='y', unit='px', start=12.0, step=0.125)
+```
+
+- `extent` is `(x0, y0, x1, y1)` in the stored picture's pixels, x rightward and y downward, as a `Boxes` states
+  its boxes. It may lie between pixels.
+- `size` as a pair `(width, height)` gives exactly that many cells, whatever the part's shape — larger than the
+  part's pixels too. As a number it bounds the part's longest side and never enlarges it; left out, a part is cut
+  out at its own pixels.
+- The part is the WHOLE picture resampled over it, so the cells at its edge read the pixels beyond it and two
+  neighbouring parts meet without a seam.
+- A part of values keeps the whole picture's `low` and `high`: every part of one picture is on one colour scale.
+- The axes say which part the cells cover, so `x.cell()` and `y.cell()` find a box in it as on any smaller raster.
+
+An extent with no area, or reaching outside the picture, is refused; the picture's size is the `raster` of its
+field (`describe_record`).
+
 ### The boxes on a picture
 
 ```python
@@ -202,7 +226,7 @@ for overlay in picture.overlays:
 # ('far',   (96, 128), [[4.0, 6.0, 20.0, 30.0]], [{'box': [8.0, 12.0, 40.0, 60.0], 'label': 'cat'}])
 ```
 
-An `Overlay` is one set of `Boxes` lying on the picture drawn:
+An `Overlay` of `kind` `boxes` is one set of `Boxes` lying on the picture drawn:
 
 | member | what it holds |
 | --- | --- |
@@ -226,6 +250,42 @@ x0, y0, x1, y1 = small.overlays[0].placed()[0]         # 4.0, 6.0, 20.0, 30.0 in
 small.x.cell(x0), small.y.cell(y0)                     # 2.0, 3.0
 small.x.cell(x1), small.y.cell(y1)                     # 10.0, 15.0
 ```
+
+### A mask on a picture
+
+A record's `Mask` of class ids lies on a picture as a set of boxes does: on the first picture of the mask's own
+size, else on the default picture, stretched over it. It is an `Overlay` of `kind` `mask`:
+
+```python
+from recordstream import Mask
+
+ids = np.full((48, 64), -1)                  # a negative id is background
+ids[0:24, 0:32] = 0
+ids[24:48, 32:48] = 2
+masked = {"image": record["image"], "mask": Mask(ids, classes=["road", "kerb", "car"])}
+
+raster = ImageView().render(masked, size=32)          # 24 x 32 cells
+(overlay,) = raster.overlays
+overlay.kind                 # 'mask'
+overlay.cells.shape          # (24, 32) — the raster's own grid, a class id per cell
+overlay.classes              # ['road', 'kerb', 'car']
+overlay.rows()               # [{'value': 0, 'label': 'road', 'share': 0.25}, {'value': 2, 'label': 'car', 'share': 0.125}]
+```
+
+| member | what it holds |
+| --- | --- |
+| `cells` | a class id per cell of the raster drawn — the same shape as `raster.data`, at any `size` and `extent` |
+| `classes` | the names the mask gives its ids; `None` for a mask that names none |
+| `canvas`, `into` | the mask's own size, and the mapping from its cells into the picture's pixels |
+| `rows()` | a row per class the WHOLE mask holds: `value` (the id), `label` (its name, the id itself when unnamed) and `share` of the mask's cells |
+
+Each cell of the raster takes the mask cell under its centre — the nearest one, never a mix of two ids — so a
+smaller raster, a part and an enlarged part all line up with the picture cell for cell. The rows describe the
+whole mask whatever part is drawn: they are the legend.
+
+A mask is laid over a picture when it is one plane of class ids — whole numbers, or yes/no cells (the classes 0
+and 1). A mask of several planes, or of numbers that are no ids, is not; a mask drawn as the picture itself
+(`ImageView(entry="mask")`) is not laid over itself.
 
 ## Which views a dataset allows (`views_for`)
 
@@ -290,6 +350,9 @@ Every refusal is a `ViewError` — a `RecordstreamError` and a `ValueError` — 
 | text | `the entry 'file' (str) has no raster — a picture is drawn of an array of numbers with two dimensions, or three holding its planes` |
 | a vector | `the entry 'embedding' (ndarray, shape (16,), float32) has no raster — …` |
 | `size=0` | `size must be 1 or more, got 0` |
+| `size=(0, 5)` | `size is the longest side (a number) or (width, height), each 1 or more — got (0, 5)` |
+| an extent with no area | `the extent (20, 10, 20, 40) has no area — x1 lies right of x0 and y1 below y0` |
+| an extent reaching outside | `the extent (0, 0, 97, 60) reaches outside the picture, which is 96 wide and 60 high — ask for the part inside (0, 0, 96, 60)` |
 
 `describe` refuses with a `DescribeError` — a `RecordstreamError` and a `TypeError`:
 

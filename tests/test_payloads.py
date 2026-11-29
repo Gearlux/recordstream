@@ -98,3 +98,29 @@ class TestAnOverlay:
     def test_a_set_without_boxes_has_no_rows(self) -> None:
         empty = Overlay(name="b", boxes=np.zeros((0, 4)), canvas=(8, 8), columns={"label": []})
         assert empty.rows() == [] and empty.placed().shape == (0, 4)
+
+
+class TestAMaskAsAnOverlay:
+    def _overlay(self) -> Overlay:
+        return Overlay(
+            name="mask",
+            boxes=np.zeros((0, 4)),
+            canvas=(4, 4),
+            kind="mask",
+            cells=np.array([[0, 0], [2, -1]]),
+            classes=["a", "b", "c"],
+            columns={"value": [0, 2], "label": ["a", "c"], "share": [0.5, 0.25]},
+        )
+
+    def test_a_row_per_class_it_holds_and_no_box(self) -> None:
+        assert self._overlay().rows() == [
+            {"value": 0, "label": "a", "share": 0.5},
+            {"value": 2, "label": "c", "share": 0.25},
+        ]
+
+    def test_it_places_no_boxes(self) -> None:
+        assert self._overlay().placed().shape == (0, 4)
+
+    def test_a_set_of_boxes_is_the_kind_an_overlay_is_unless_told(self) -> None:
+        boxes = Overlay(name="b", boxes=np.array([[0.0, 0.0, 1.0, 1.0]]), canvas=(4, 4))
+        assert boxes.kind == "boxes" and boxes.cells is None and boxes.classes is None

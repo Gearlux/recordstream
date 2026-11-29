@@ -38,7 +38,13 @@ class TestARecordsFields:
         assert list(fields) == list(record)
         assert fields["image"] == Field(type="Image", shape=(48, 64, 3), dtype="uint8", layout="HWC", raster=(48, 64))
         assert fields["mask"] == Field(
-            type="Mask", shape=(48, 64), dtype="int64", raster=(48, 64), classes=["a", "b", "c"]
+            type="Mask",
+            shape=(48, 64),
+            dtype="int64",
+            raster=(48, 64),
+            classes=["a", "b", "c"],
+            frame="image",
+            canvas=(48, 64),
         )
         assert fields["embedding"] == Field(type="ndarray", shape=(16,), dtype="float32")
         assert fields["class"] == Field(type="Label", classes=["cat", "dog"])
@@ -316,3 +322,39 @@ class TestADataset:
     def test_a_source_still_deferred_in_a_config_is_built_first(self) -> None:
         document = load("source:\n  _target_: recordstream.sources.concat.ConcatSource\n  _partial_: true\n")
         assert describe(document["source"]) == DatasetSpec(identity=None, length=0, fields={}, class_names=None)
+
+
+class TestWhichPictureAMaskLiesOn:
+    def _mask(self, *shape: int) -> Mask:
+        return Mask(RNG.integers(-1, 3, shape), classes=["a", "b", "c"])
+
+    def test_the_picture_of_its_own_size(self) -> None:
+        record = {"image": Image(_pixels(48, 64, 3)), "small": Image(_pixels(24, 32, 3)), "mask": self._mask(24, 32)}
+        field = describe_record(record)["mask"]
+        assert (field.frame, field.canvas) == ("small", (24, 32))
+
+    def test_the_default_picture_stretched_when_none_is_its_size(self) -> None:
+        record = {"image": Image(_pixels(48, 64, 3)), "mask": self._mask(12, 16)}
+        field = describe_record(record)["mask"]
+        assert (field.frame, field.canvas) == ("image", (12, 16))
+
+    def test_none_in_a_record_without_a_picture(self) -> None:
+        field = describe_record({"mask": self._mask(12, 16)})["mask"]
+        assert (field.frame, field.canvas) == (None, None)
+
+    def test_a_mask_that_is_the_picture_lies_on_nothing(self) -> None:
+        field = describe_record({"image": self._mask(12, 16)})["image"]
+        assert field.raster == (12, 16) and (field.frame, field.canvas) == (None, None)
+
+    @pytest.mark.parametrize(
+        "held",
+        [Mask(RNG.random((48, 64)).astype(np.float32)), Mask(RNG.integers(0, 3, (2, 48, 64)))],
+        ids=["numbers that are no class ids", "several planes"],
+    )
+    def test_only_one_plane_of_class_ids_is_laid_over_a_picture(self, held: Mask) -> None:
+        field = describe_record({"image": Image(_pixels(48, 64, 3)), "mask": held})["mask"]
+        assert (field.frame, field.canvas) == (None, None)
+
+    def test_yes_or_no_cells_are_class_ids_too(self) -> None:
+        record = {"image": Image(_pixels(48, 64, 3)), "mask": Mask(RNG.random((48, 64)) > 0.5)}
+        assert describe_record(record)["mask"].frame == "image"

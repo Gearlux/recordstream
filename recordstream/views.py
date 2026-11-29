@@ -18,7 +18,7 @@ The pixels are the one renderer's. ``render(record).rgb(colormap)`` is byte for 
 """
 
 from dataclasses import fields as dataclass_fields
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
 
 import numpy as np
 from confluid import configurable
@@ -29,13 +29,19 @@ from recordstream._compat import is_torch_tensor
 from recordstream.describe import DEFAULT_PICTURE, Field, default_picture, describe_record, raster_of
 from recordstream.exceptions import RecordstreamError
 from recordstream.frames import IDENTITY, FrameMap
-from recordstream.items import Boxes, Record, is_class_id
+from recordstream.items import Boxes, Mask, Record, is_class_id
 from recordstream.payloads import Axis, Overlay, Raster, RasterKind
 
 #: A set of boxes' per-box lists, named for ONE box (``Boxes`` names its lists in the plural).
 _ONE_BOX = {"labels": "label", "scores": "score"}
 #: The fields of a set of boxes that say something of the whole set, or are the geometry itself: never a column.
 _NOT_A_COLUMN = ("boxes", "canvas", "extras", "classes")
+
+
+#: A part of a picture: ``(x0, y0, x1, y1)`` in the stored picture's pixels, x rightward, y downward.
+Extent = Tuple[float, float, float, float]
+#: How large a raster may be: its longest side (a number), or exactly ``(width, height)`` cells.
+Size = Union[int, Tuple[int, int]]
 
 
 class ViewError(RecordstreamError, ValueError):
@@ -95,8 +101,113 @@ def _overlay(name: str, boxes: Boxes, canvas: Tuple[int, int], size: Tuple[int, 
 
 def _extremes(plane: np.ndarray) -> Tuple[float, float]:
     """The lowest and highest finite value of ``plane`` — ``(0.0, 0.0)`` for one holding none."""
-    finite = plane[np.isfinite(plane)] if plane.dtype.kind == "f" else plane
+    finite = plane
+    if plane.dtype.kind == "f":
+        known = np.isfinite(plane)
+        if not known.all():  # the usual plane is finite throughout: it is read where it lies, never copied
+            finite = plane[known]
     return (float(finite.min()), float(finite.max())) if finite.size else (0.0, 0.0)
+
+
+def _whole(size: Any) -> bool:  # whatever a caller handed in as a size
+    return isinstance(size, (int, np.integer)) and not isinstance(size, bool)
+
+
+def _checked_size(size: Any) -> Optional[Size]:  # whatever a caller handed in as a size
+    """``size`` as the longest side or ``(width, height)`` — refused in words when it is neither."""
+    if size is None:
+        return None
+    if _whole(size):
+        if size < 1:
+            raise ViewError(f"size must be 1 or more, got {size}")
+        return int(size)
+    if isinstance(size, (tuple, list)) and len(size) == 2 and all(_whole(side) and side >= 1 for side in size):
+        return int(size[0]), int(size[1])
+    raise ViewError(f"size is the longest side (a number) or (width, height), each 1 or more — got {size!r}")
+
+
+def _checked_extent(extent: Any, stored: Tuple[int, int]) -> Extent:  # whatever a caller handed in as an extent
+    """``extent`` as four numbers inside a picture of ``stored`` (H, W) — refused in words otherwise."""
+    said = tuple(extent) if isinstance(extent, (tuple, list)) else extent
+    try:
+        x0, y0, x1, y1 = (float(edge) for edge in extent)
+    except (TypeError, ValueError):
+        raise ViewError(f"an extent is (x0, y0, x1, y1) in the picture's pixels, got {said!r}") from None
+    if not all(np.isfinite(edge) for edge in (x0, y0, x1, y1)):
+        raise ViewError(f"an extent is (x0, y0, x1, y1) in the picture's pixels, got {said!r}")
+    if x1 <= x0 or y1 <= y0:
+        raise ViewError(f"the extent {said!r} has no area — x1 lies right of x0 and y1 below y0")
+    height, width = stored
+    if x0 < 0 or y0 < 0 or x1 > width or y1 > height:
+        raise ViewError(
+            f"the extent {said!r} reaches outside the picture, which is {width} wide and {height} high — ask for "
+            f"the part inside (0, 0, {width}, {height})"
+        )
+    return x0, y0, x1, y1
+
+
+def _cells_of(extent: Extent, size: Optional[Size]) -> Tuple[int, int]:
+    """How many cells, ``(width, height)``, the part ``extent`` is drawn in: exactly ``size`` when it is a pair;
+    else the part's own pixels, its longest side brought down to ``size`` when it is longer — never enlarged."""
+    if isinstance(size, tuple):
+        return size
+    x0, y0, x1, y1 = extent
+    wide, high = x1 - x0, y1 - y0
+    own = (max(1, round(wide)), max(1, round(high)))
+    if size is None or max(own) <= size:
+        return own
+    if wide >= high:
+        return size, max(1, int(high * size / wide))
+    return max(1, int(wide * size / high)), size
+
+
+def _part(data: np.ndarray, extent: Extent, cells: Tuple[int, int], ends: Optional[Tuple[float, float]]) -> np.ndarray:
+    """The part ``extent`` of ``data`` in ``cells`` (width, height): the WHOLE picture resampled over that part, in
+    one resize, so the cells at a part's edge read the pixels beyond it and neighbouring parts meet without a seam.
+    Values (``ends``: their range) are resampled as values, a cell that is not finite read as the nearest end. A
+    part on whole pixels asked at its own size is cut out as it is."""
+    x0, y0, x1, y1 = extent
+    on_pixels = all(float(edge).is_integer() for edge in extent)
+    if on_pixels and cells == (int(x1 - x0), int(y1 - y0)):
+        return data[int(y0) : int(y1), int(x0) : int(x1)]
+    source = data
+    if ends is not None and not np.isfinite(data).all():
+        source = np.nan_to_num(data, nan=ends[0], posinf=ends[1], neginf=ends[0])
+    made = PILImage.fromarray(np.ascontiguousarray(source)).resize(cells, PILImage.Resampling.BILINEAR, box=extent)
+    return np.asarray(made, dtype=data.dtype)
+
+
+def _mask_overlay(name: str, mask: Mask, stored: Tuple[int, int], extent: Extent, grid: Tuple[int, int]) -> Overlay:
+    """The mask ``mask`` (entry ``name``) lying on a picture of ``stored`` (H, W), as the cells under a raster of
+    ``grid`` (H, W) cells covering ``extent``: each raster cell takes the mask cell under its CENTRE — nearest
+    neighbour, never a mix of two class ids. Its rows are the classes the WHOLE mask holds, with their share."""
+    ids = np.asarray(mask).astype(np.int64, copy=False)
+    rows, cols = ids.shape
+    x0, y0, x1, y1 = extent
+    xs = x0 + (np.arange(grid[1]) + 0.5) * (x1 - x0) / grid[1]
+    ys = y0 + (np.arange(grid[0]) + 0.5) * (y1 - y0) / grid[0]
+    col = np.clip(np.floor(xs / stored[1] * cols).astype(np.int64), 0, cols - 1)
+    row = np.clip(np.floor(ys / stored[0] * rows).astype(np.int64), 0, rows - 1)
+    classes = None if mask.classes is None else list(mask.classes)
+    held = np.bincount(ids[ids >= 0].ravel())
+    values = [int(value) for value in np.flatnonzero(held)]
+    columns: Dict[str, List[Any]] = {
+        "value": values,
+        "label": [value if classes is None else _named(value, classes) for value in values],
+        "share": [float(held[value]) / float(ids.size) for value in values],
+    }
+    canvas = (int(rows), int(cols))
+    into: FrameMap = IDENTITY if canvas == stored else (stored[1] / cols, stored[0] / rows, 0.0, 0.0)
+    return Overlay(
+        name=name,
+        boxes=np.zeros((0, 4), dtype=np.float64),
+        canvas=canvas,
+        into=into,
+        columns=columns,
+        kind="mask",
+        cells=ids[row[:, None], col[None, :]],
+        classes=classes,
+    )
 
 
 def _bounded(data: np.ndarray, size: int, ends: Optional[Tuple[float, float]]) -> np.ndarray:
@@ -178,16 +289,18 @@ class ImageView(View):
         """Every entry that has a raster: an array of numbers with two dimensions, or three holding its planes."""
         return field.raster is not None
 
-    def render(self, record: Record, *, size: Optional[int] = None) -> Raster:
-        """The picture of ``record``: its raster before it is coloured, and its overlays.
+    def render(self, record: Record, *, size: Optional[Size] = None, extent: Optional[Extent] = None) -> Raster:
+        """The picture of ``record``, or a part of it: its raster before it is coloured, and its overlays.
 
         Args:
             record: The record; it is left as it is, and the raster may share its memory.
-            size: The longest side the raster may have, in cells: a larger picture is made smaller, its shape
-                kept; a smaller one is never enlarged. ``None`` keeps every pixel.
+            size: A number: the longest side the raster may have, in cells — a larger picture (or part) is made
+                smaller, its shape kept; a smaller one is never enlarged. A pair ``(width, height)``: exactly that
+                many cells, whatever the picture's size (a tile). ``None`` keeps every pixel.
+            extent: The part to draw, ``(x0, y0, x1, y1)`` in the stored picture's pixels, x rightward, y
+                downward; ``None`` draws the whole picture. A part reaching outside the picture is refused.
         """
-        if size is not None and size < 1:
-            raise ViewError(f"size must be 1 or more, got {size}")
+        size = _checked_size(size)
         entries = ", ".join(str(key) for key in record)
         name = self.entry or default_picture(record, self.picture)
         if name is None:
@@ -210,19 +323,28 @@ class ImageView(View):
             if array.dtype != np.uint8:  # measured numbers: kept as numbers
                 kind, data = "values", array.astype(np.float32, copy=False)
             ends = _extremes(data)
-        if size is not None:
+        part: Extent = (0.0, 0.0, float(stored[1]), float(stored[0]))
+        if extent is not None:
+            part = _checked_extent(extent, stored)
+        if extent is not None or isinstance(size, tuple):  # a part, or an exact number of cells: a tile
+            data = _part(data, part, _cells_of(part, size), ends if kind == "values" else None)
+        elif size is not None:
             data = _bounded(data, size, ends if kind == "values" else None)
+        grid = (int(data.shape[0]), int(data.shape[1]))
         fields = describe_record(record, picture=self.picture)
-        overlays = [
-            _overlay(key, value, fields[key].canvas or stored, stored)
-            for key, value in record.items()
-            if isinstance(value, Boxes) and fields[key].frame == name
-        ]
+        overlays: List[Overlay] = []
+        for key, value in record.items():
+            if fields[key].frame != name:
+                continue
+            if isinstance(value, Boxes):
+                overlays.append(_overlay(key, value, fields[key].canvas or stored, stored))
+            elif isinstance(value, Mask):
+                overlays.append(_mask_overlay(key, value, stored, part, grid))
         return Raster(
             data=data,
             kind=kind,
-            x=Axis(label="x", unit="px", start=0.0, step=stored[1] / data.shape[1]),
-            y=Axis(label="y", unit="px", start=0.0, step=stored[0] / data.shape[0]),
+            x=Axis(label="x", unit="px", start=part[0], step=(part[2] - part[0]) / grid[1]),
+            y=Axis(label="y", unit="px", start=part[1], step=(part[3] - part[1]) / grid[0]),
             low=None if ends is None else ends[0],
             high=None if ends is None else ends[1],
             overlays=overlays,

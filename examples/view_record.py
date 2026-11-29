@@ -8,6 +8,8 @@ Shows what a viewer asks of a dataset and of one of its records:
 4. ``Raster.overlays`` — the boxes lying on the picture, placed in its pixels, each with its columns.
 5. ``describe`` — the same for a whole dataset, from ONE record read: which dataset, how many records, what each holds.
 6. ``views_for`` — which drawing views its entries allow, a view of your own among them.
+7. ``render(extent=, size=(w, h))`` — a part of a picture at an exact size (a tile), on the whole picture's scale.
+8. A ``Mask`` on its picture — an ``Overlay`` of class ids on the raster's own grid, with the legend as its rows.
 
 Runs end-to-end with no external data.
 """
@@ -23,6 +25,7 @@ from recordstream import (
     Image,
     ImageView,
     Label,
+    Mask,
     Raster,
     Record,
     Stream,
@@ -131,6 +134,28 @@ def main() -> None:
     assert allowed == {"image": [ImageView], "heat": [ImageView], "embedding": [StripView]}
     strip = allowed["embedding"][0](entry="embedding").render(records[0])
     assert strip.data.shape == (1, 16) and strip.rgb("gray").shape == (1, 16, 3)
+
+    # 7. A part of a picture at an exact size. Every part of the plane of values is on the WHOLE picture's scale.
+    tile = ImageView(entry="heat").render(record, extent=(16, 12, 48, 36), size=(256, 192))
+    print(f"tile: {tile.data.shape}, from x = {tile.x.start:g} px in steps of {tile.x.step:g} px")
+    assert tile.data.shape == (192, 256) and (tile.low, tile.high) == (heat.low, heat.high)
+    assert (tile.x.start, tile.x.step, tile.y.start, tile.y.step) == (16.0, 0.125, 12.0, 0.125)
+    cut = ImageView().render(record, extent=(16, 12, 48, 36))  # no size: the part cut out as it is
+    assert np.array_equal(cut.data, np.asarray(record["image"])[12:36, 16:48])
+
+    # 8. A mask of class ids on its picture: an overlay on the raster's own grid, its rows the legend.
+    ids = np.full((48, 64), -1)
+    ids[0:24, 0:32] = 0
+    ids[24:48, 32:48] = 2
+    masked = {"image": record["image"], "mask": Mask(ids, classes=["road", "kerb", "car"])}
+    (overlay,) = ImageView().render(masked, size=32).overlays
+    assert overlay.kind == "mask" and overlay.cells is not None and overlay.cells.shape == (24, 32)
+    print(f"mask: {overlay.kind}, cells {overlay.cells.shape}, {overlay.rows()}")
+    assert np.array_equal(overlay.cells, ids[1::2, 1::2])  # each cell takes the mask cell under its centre
+    assert overlay.rows() == [
+        {"value": 0, "label": "road", "share": 0.25},
+        {"value": 2, "label": "car", "share": 0.125},
+    ]
 
 
 if __name__ == "__main__":

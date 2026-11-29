@@ -6,7 +6,7 @@ step (:meth:`Raster.rgb`), so another colormap or another range draws the same p
 to the record:
 
 * :class:`Axis` — where a raster's cells lie along one direction;
-* :class:`Overlay` — a set of boxes lying on a raster, each box with its columns;
+* :class:`Overlay` — what lies on a raster: a set of boxes, each box with its columns, or a mask of class ids;
 * :class:`Raster` — the pixels or values, their two axes, their range and their overlays.
 
 The colours are the one renderer's: :func:`recordstream.ops.image.normalize_to_uint8` quantizes and the colormap
@@ -57,33 +57,52 @@ class Axis:
         return float(cells) if cells.ndim == 0 else cells
 
 
+#: What an overlay holds: a set of ``boxes``, or a ``mask`` of class ids.
+OverlayKind = Literal["boxes", "mask"]
+
+
 @dataclass(eq=False)
 class Overlay:
-    """A set of boxes lying on a raster.
+    """What lies on a raster: a set of boxes, or a mask of class ids.
 
     Attributes:
-        name: The record entry holding the set.
-        boxes: The boxes as the set states them: ``[N, 4]`` rows of ``[x0, y0, x1, y1]``, x rightward, y downward.
-        canvas: The ``(H, W)`` raster the boxes are stated in.
-        into: The mapping from that canvas into the raster's axes (``recordstream.frames``): the identity for a
-            set stated in the raster's own pixels.
-        columns: What each box carries, one value per box under a name for ONE box: ``label`` (a class name
-            where the set's classes reach it), ``score``, and each of the set's per-box extras.
+        name: The record entry holding the set or the mask.
+        boxes: A set's boxes as it states them: ``[N, 4]`` rows of ``[x0, y0, x1, y1]``, x rightward, y downward.
+            A mask has none.
+        canvas: The ``(H, W)`` raster the boxes are stated in; a mask's own size.
+        into: The mapping from that canvas into the raster's axes (``recordstream.frames``): the identity for
+            an overlay stated in the raster's own pixels.
+        columns: One value per ROW under a name for one row. A set of boxes: per box ``label`` (a class name
+            where the set's classes reach it), ``score`` and each of its per-box extras. A mask: per class the
+            WHOLE mask holds, ``value`` (the id), ``label`` (its name where the mask names it) and ``share`` (of
+            the mask's cells).
+        kind: ``boxes`` or ``mask`` (:data:`OverlayKind`).
+        cells: A mask's class id per cell of the RASTER it lies on — the raster's own grid, taken from the mask
+            by nearest neighbour, never mixed; a negative id is background. ``None`` for a set of boxes.
+        classes: The class names a mask gives its ids (``classes[id]``); ``None`` for one that names none, and
+            for a set of boxes (whose labels are named in ``columns``).
     """
 
     name: str
     boxes: np.ndarray
     canvas: Tuple[int, int]
     into: FrameMap = IDENTITY
-    # per-box values of any kind: a name, a number, a vector
+    # per-row values of any kind: a name, a number, a vector
     columns: Dict[str, List[Any]] = field(default_factory=dict)
+    kind: OverlayKind = "boxes"
+    cells: Optional[np.ndarray] = None
+    classes: Optional[List[Any]] = None  # class names are text for most masks, any hashable for some
 
     def placed(self) -> np.ndarray:
-        """The boxes in the raster's axes — where a drawing puts them."""
+        """The boxes in the raster's axes — where a drawing puts them; none for a mask."""
         return map_boxes(self.boxes, self.into)
 
-    def rows(self) -> List[Dict[str, Any]]:  # one mapping per box: its geometry and every column's value
-        """A row per box: ``box`` as the set states it, then every column."""
+    def rows(self) -> List[Dict[str, Any]]:  # one mapping per row: every column's value, a box's geometry first
+        """A row per box — ``box`` as the set states it, then every column — or, for a mask, a row per class it
+        holds."""
+        if self.kind == "mask":
+            count = len(next(iter(self.columns.values()), []))
+            return [{name: column[index] for name, column in self.columns.items()} for index in range(count)]
         stated = np.asarray(self.boxes, dtype=np.float64).reshape(-1, 4).tolist()
         return [
             {"box": box, **{name: column[index] for name, column in self.columns.items()}}
@@ -104,7 +123,7 @@ class Raster:
         low: The lowest finite value of the WHOLE plane the raster was drawn from — also when ``data`` is a
             smaller copy of it. ``None`` for a picture in colour.
         high: The highest finite value, as ``low``.
-        overlays: The sets of boxes lying on the raster.
+        overlays: What lies on the raster: sets of boxes and masks, in the record's order.
     """
 
     data: np.ndarray
@@ -136,4 +155,4 @@ class Raster:
         return np.array(_apply_colormap(normalize_to_uint8(self.data, bottom, top), colormap))
 
 
-__all__ = ["Axis", "Overlay", "Raster", "RasterKind"]
+__all__ = ["Axis", "Overlay", "OverlayKind", "Raster", "RasterKind"]

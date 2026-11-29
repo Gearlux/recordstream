@@ -437,6 +437,20 @@ Usage: [`docs/views.md`](docs/views.md); reasons: §38.
   (`tests/test_describe.py::TestWhichPictureASetOfBoxesLiesOn`, `tests/test_views.py::TestTheBoxesOnAPicture`)
 - **"View" has two meanings; say which.** A view SOURCE shows part of a dataset (`sources/`, category `source`); a
   DRAWING view (`views.py`, category `view`) shows one record.
+- **A part of a picture is the WHOLE picture resampled over it** (§44; `ImageView.render(extent=, size=)`): one
+  resize of the whole array with the part as its box, so a part's edge cells read the pixels beyond it and two
+  neighbouring parts meet without a seam — never a crop resized. `extent` is `(x0, y0, x1, y1)` in the stored
+  picture's pixels, y downward (as `Boxes`); `size` a number (the longest side, never enlarged) or `(width, height)`
+  (exactly that many cells); an extent with no area or reaching outside the picture is a `ViewError`. A part of
+  values keeps the WHOLE plane's `low` / `high`. `render(record)` and `render(record, size=<number>)` keep their own
+  path (`_bounded`), byte for byte. (`tests/test_views.py::TestAPartOfAPicture`)
+- **A mask lies on a picture as a set of boxes does, and its cells are the raster's** (§44): one plane of class ids
+  (whole numbers or yes/no cells; never several planes, never numbers that are no ids) gets `frame` / `canvas` from
+  `describe_record` by the boxes' rule, and is an `Overlay(kind="mask")` whose `cells` have the raster's own shape —
+  each raster cell takes the mask cell under its CENTRE, nearest, a centre on a boundary the cell starting there;
+  never interpolated. Its `rows()` are the classes the WHOLE mask holds with their share, whatever part is drawn. A
+  mask drawn as the picture is not laid over itself. (`tests/test_views.py::TestAMaskOnAPicture`,
+  `tests/test_describe.py::TestWhichPictureAMaskLiesOn`)
 - **A drawing view is found by its category, never by a registry of its own** (§42): a view is
   `@configurable(category="view")` on a `View` — `draws(field)` says which entries it draws, asked of the entry's
   `Field` and never of the record; `render(record, size=)` answers a payload; its settings are its constructor

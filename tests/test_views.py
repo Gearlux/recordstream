@@ -432,3 +432,189 @@ class TestWhichViewsADatasetAllows:
         monkeypatch.setattr(registry, "get_class", lambda name, **kw: Lost if name == "Lost" else found(name, **kw))
         with pytest.raises(ViewError, match=r"Lost is registered as a view and has no draws\(field\)"):
             views_for(describe_record(self._record()))
+
+
+def _part(array: np.ndarray, extent: Tuple[float, float, float, float], size: Tuple[int, int]) -> np.ndarray:
+    """The part ``extent`` of the WHOLE ``array`` at ``size`` (width, height), as PIL makes it in one call."""
+    made = PILImage.fromarray(array).resize(size, PILImage.Resampling.BILINEAR, box=extent)
+    return np.asarray(made, dtype=array.dtype)
+
+
+#: Parts of a picture 60 high and 96 wide: all of it, an inner part, one between pixels, each corner and edge.
+EXTENTS = [
+    (0, 0, 96, 60),
+    (20, 10, 68, 40),
+    (10.5, 20.25, 70.75, 50.5),
+    (0, 0, 12, 9),
+    (84, 51, 96, 60),
+    (0, 30, 96, 31),
+    (40, 0, 41, 60),
+]
+SIZES = [(64, 40), (256, 256), (7, 5), (96, 60)]
+
+
+class TestAPartOfAPicture:
+    @pytest.mark.parametrize("size", SIZES)
+    @pytest.mark.parametrize("extent", EXTENTS)
+    def test_a_part_in_colour_is_the_whole_picture_resampled_over_that_part(
+        self, extent: Tuple[float, float, float, float], size: Tuple[int, int]
+    ) -> None:
+        pixels = _pixels(60, 96, 3)
+        tile = ImageView().render({"image": Image(pixels)}, extent=extent, size=size)
+        assert tile.kind == "picture" and tile.data.shape == (size[1], size[0], 3)
+        assert np.array_equal(tile.data, _part(pixels, extent, size))
+
+    @pytest.mark.parametrize("size", SIZES)
+    @pytest.mark.parametrize("extent", EXTENTS)
+    def test_a_part_of_values_is_the_whole_plane_resampled_and_keeps_the_whole_range(
+        self, extent: Tuple[float, float, float, float], size: Tuple[int, int]
+    ) -> None:
+        plane = _numbers(60, 96)
+        tile = ImageView().render({"image": plane}, extent=extent, size=size)
+        assert tile.kind == "values" and (tile.low, tile.high) == (float(plane.min()), float(plane.max()))
+        assert np.array_equal(tile.data, _part(plane, extent, size))
+
+    def test_a_part_of_a_grey_picture(self) -> None:
+        grey = _pixels(60, 96)
+        tile = ImageView().render({"image": Image(grey)}, extent=(20, 10, 68, 40), size=(64, 40))
+        assert tile.kind == "picture" and np.array_equal(tile.data, _part(grey, (20, 10, 68, 40), (64, 40)))
+
+    def test_a_cell_that_is_not_finite_is_read_as_the_low_end_before_the_part_is_made(self) -> None:
+        plane = _numbers(60, 96)
+        plane[25, 40] = np.nan
+        finite = plane[np.isfinite(plane)]
+        folded = np.nan_to_num(plane, nan=float(finite.min()))
+        tile = ImageView().render({"image": plane}, extent=(20, 10, 68, 40), size=(64, 40))
+        assert np.isfinite(tile.data).all() and np.array_equal(tile.data, _part(folded, (20, 10, 68, 40), (64, 40)))
+
+    def test_a_part_without_a_size_is_cut_out_as_it_is(self) -> None:
+        pixels, plane = _pixels(60, 96, 3), _numbers(60, 96)
+        assert np.array_equal(
+            ImageView().render({"image": Image(pixels)}, extent=(20, 10, 68, 40)).data, pixels[10:40, 20:68]
+        )
+        assert np.array_equal(ImageView().render({"image": plane}, extent=(20, 10, 68, 40)).data, plane[10:40, 20:68])
+
+    def test_a_number_as_the_size_bounds_the_longest_side_of_the_part_and_never_enlarges_it(self) -> None:
+        pixels = _pixels(60, 96, 3)
+        small = ImageView().render({"image": Image(pixels)}, extent=(20, 10, 68, 40), size=16)
+        assert small.data.shape == (10, 16, 3) and np.array_equal(small.data, _part(pixels, (20, 10, 68, 40), (16, 10)))
+        kept = ImageView().render({"image": Image(pixels)}, extent=(20, 10, 68, 40), size=512)
+        assert np.array_equal(kept.data, pixels[10:40, 20:68])
+
+    def test_a_pair_as_the_size_gives_exactly_that_many_cells_of_the_whole_picture(self) -> None:
+        pixels = _pixels(60, 96, 3)
+        whole = ImageView().render({"image": Image(pixels)}, size=(200, 50))
+        assert whole.data.shape == (50, 200, 3) and np.array_equal(whole.data, _part(pixels, (0, 0, 96, 60), (200, 50)))
+
+    def test_the_axes_say_which_part_the_cells_cover(self) -> None:
+        tile = ImageView().render({"image": Image(_pixels(60, 96, 3))}, extent=(20, 10, 68, 40), size=(96, 15))
+        assert tile.x == Axis(label="x", unit="px", start=20.0, step=0.5)
+        assert tile.y == Axis(label="y", unit="px", start=10.0, step=2.0)
+
+    def test_the_boxes_stay_where_they_are_stated_and_the_axes_find_them_in_the_part(self) -> None:
+        record = {"image": Image(_pixels(60, 96, 3)), "boxes": Boxes(boxes=[[30, 20, 50, 30]], canvas=(60, 96))}
+        tile = ImageView().render(record, extent=(20, 10, 68, 40), size=(96, 15))
+        placed = tile.overlays[0].placed()
+        assert placed.tolist() == [[30.0, 20.0, 50.0, 30.0]]
+        assert tile.x.cell(placed[:, [0, 2]]).tolist() == [[20.0, 60.0]]
+        assert tile.y.cell(placed[:, [1, 3]]).tolist() == [[5.0, 10.0]]
+
+    @pytest.mark.parametrize(
+        ("extent", "said"),
+        [
+            ((20, 10, 20, 40), r"the extent \(20, 10, 20, 40\) has no area"),
+            ((20, 40, 68, 10), r"the extent \(20, 40, 68, 10\) has no area"),
+            (
+                (-1, 0, 50, 50),
+                r"the extent \(-1, 0, 50, 50\) reaches outside the picture, which is 96 wide and 60 high",
+            ),
+            ((0, 0, 97, 60), r"the extent \(0, 0, 97, 60\) reaches outside the picture, which is 96 wide and 60 high"),
+            ((0, 0, 50), r"an extent is \(x0, y0, x1, y1\) in the picture's pixels, got \(0, 0, 50\)"),
+            ((0, 0, float("nan"), 5), r"an extent is \(x0, y0, x1, y1\) in the picture's pixels"),
+        ],
+        ids=["no width", "upside down", "left of the picture", "right of it", "three numbers", "not a number"],
+    )
+    def test_a_part_that_is_no_part_of_the_picture_is_refused(self, extent: Any, said: str) -> None:
+        with pytest.raises(ViewError, match=said):
+            ImageView().render({"image": Image(_pixels(60, 96, 3))}, extent=extent, size=(8, 8))
+
+    @pytest.mark.parametrize(
+        "size", [(0, 5), (5, -1), (5,), (1.5, 2)], ids=["no width", "under one", "one number", "a half"]
+    )
+    def test_a_size_that_is_no_number_of_cells_is_refused(self, size: Any) -> None:
+        with pytest.raises(
+            ViewError, match=r"size is the longest side \(a number\) or \(width, height\), each 1 or more"
+        ):
+            ImageView().render({"image": Image(_pixels(60, 96, 3))}, size=size)
+
+
+class TestAMaskOnAPicture:
+    def _record(self) -> Dict[str, Any]:
+        mask = np.full((8, 8), -1, dtype=np.int64)
+        mask[0:4, 0:4] = 0  # the top left quarter
+        mask[4:8, 4:6] = 2  # an eighth, lower right
+        return {"image": Image(_pixels(8, 8, 3)), "mask": Mask(mask, classes=["a", "b", "c"])}
+
+    def test_it_is_an_overlay_of_cells_on_the_rasters_own_grid(self) -> None:
+        record = self._record()
+        (overlay,) = ImageView().render(record).overlays
+        assert (overlay.name, overlay.kind, overlay.canvas, overlay.classes) == (
+            "mask",
+            "mask",
+            (8, 8),
+            ["a", "b", "c"],
+        )
+        assert overlay.cells is not None and np.array_equal(overlay.cells, np.asarray(record["mask"]))
+
+    def test_its_rows_are_the_classes_the_whole_mask_holds_with_their_share(self) -> None:
+        (overlay,) = ImageView().render(self._record(), extent=(0, 0, 2, 2), size=(4, 4)).overlays
+        assert overlay.rows() == [{"value": 0, "label": "a", "share": 0.25}, {"value": 2, "label": "c", "share": 0.125}]
+
+    def test_a_smaller_raster_takes_the_cell_under_each_of_its_cells_centre(self) -> None:
+        record = self._record()
+        raster = ImageView().render(record, size=4)
+        cells = raster.overlays[0].cells
+        assert cells is not None and raster.data.shape[:2] == cells.shape == (4, 4)
+        assert np.array_equal(cells, np.asarray(record["mask"])[1::2, 1::2])  # never a mix of two class ids
+
+    def test_a_part_of_the_picture_takes_that_part_of_the_mask(self) -> None:
+        record = self._record()
+        cells = ImageView().render(record, extent=(2, 2, 6, 8)).overlays[0].cells
+        assert cells is not None and np.array_equal(cells, np.asarray(record["mask"])[2:8, 2:6])
+        zoomed = ImageView().render(record, extent=(2, 2, 6, 8), size=(8, 12)).overlays[0].cells
+        assert zoomed is not None
+        assert np.array_equal(zoomed, np.repeat(np.repeat(np.asarray(record["mask"])[2:8, 2:6], 2, axis=0), 2, axis=1))
+
+    def test_a_mask_of_another_size_is_stretched_over_the_picture(self) -> None:
+        coarse = np.array([[0, 1], [2, -1]])
+        record = {"image": Image(_pixels(8, 8, 3)), "mask": Mask(coarse)}
+        (overlay,) = ImageView().render(record).overlays
+        assert overlay.canvas == (2, 2) and overlay.into == (4.0, 4.0, 0.0, 0.0)
+        assert overlay.cells is not None
+        assert np.array_equal(overlay.cells, np.repeat(np.repeat(coarse, 4, axis=0), 4, axis=1))
+        assert overlay.rows() == [
+            {"value": 0, "label": 0, "share": 0.25},
+            {"value": 1, "label": 1, "share": 0.25},
+            {"value": 2, "label": 2, "share": 0.25},
+        ]
+
+    def test_yes_or_no_cells_are_the_classes_none_and_one(self) -> None:
+        held = np.zeros((8, 8), dtype=bool)
+        held[0:2, :] = True
+        (overlay,) = ImageView().render({"image": Image(_pixels(8, 8, 3)), "mask": Mask(held)}).overlays
+        assert overlay.cells is not None and overlay.cells.dtype == np.int64
+        assert overlay.rows() == [{"value": 0, "label": 0, "share": 0.75}, {"value": 1, "label": 1, "share": 0.25}]
+
+    def test_boxes_and_masks_come_in_the_records_order(self) -> None:
+        record = {
+            "image": Image(_pixels(8, 8, 3)),
+            "found": Boxes(boxes=[[1, 1, 3, 3]], canvas=(8, 8)),
+            "mask": Mask(np.zeros((8, 8), dtype=np.int64)),
+            "truth": Boxes(boxes=[[2, 2, 4, 4]], canvas=(8, 8)),
+        }
+        overlays = ImageView().render(record).overlays
+        assert [(o.name, o.kind) for o in overlays] == [("found", "boxes"), ("mask", "mask"), ("truth", "boxes")]
+
+    def test_a_mask_drawn_as_the_picture_is_not_laid_over_itself(self) -> None:
+        record = {"image": Image(_pixels(8, 8, 3)), "mask": Mask(np.zeros((8, 8), dtype=np.int64))}
+        assert ImageView(entry="mask").render(record).overlays == []

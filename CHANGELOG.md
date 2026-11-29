@@ -67,6 +67,14 @@ All notable changes to this project are documented here. The format follows
   (`ImageView` is the first): `draws(field)` says which entries it draws, `render(record, size=)` answers a payload.
   `views_for(fields)` lists, per entry, the views that draw it, a package's own among them; a discovery service
   lists the category like any other (`docs/views.md`, `docs/architecture.md` §42).
+- **A part of a picture, at an exact size** — `ImageView.render(record, extent=(x0, y0, x1, y1), size=(width,
+  height))` draws a part of the picture in exactly that many cells: the whole picture resampled over the part, so
+  neighbouring parts meet without a seam, a part of values on the whole picture's colour scale. `size` stays a number
+  too (the longest side). An extent with no area, or reaching outside the picture, is refused.
+- **A mask on its picture** — a record's `Mask` of class ids is an `Overlay` of `kind` `mask` on the picture it lies
+  on (`describe_record` gives it a `frame` and a `canvas`, by the boxes' rule): `cells` on the raster's own grid at
+  any size and extent, taken by nearest neighbour, `classes`, and `rows()` — the classes the whole mask holds with
+  their share (`docs/views.md`, `docs/architecture.md` §44).
 
 ## [0.1.0a4] — 2026-11-26
 

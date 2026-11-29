@@ -19,7 +19,7 @@ Three rules live here and nowhere else:
    every other ``Image``, in the record's order.
 3. **Where a set of boxes lies.** A set stating a ``canvas`` lies on the first picture of that size; one stating
    the size of no picture lies on the default picture, stretched over it; one stating none lies on the default
-   picture, pixel for pixel.
+   picture, pixel for pixel. A mask of class ids lies the same way, its own size its canvas.
 
 Describing reads no pixel: every answer comes from a shape, a type or an attribute.
 """
@@ -32,7 +32,7 @@ import numpy as np
 
 from recordstream._compat import is_torch_tensor
 from recordstream.exceptions import RecordstreamError
-from recordstream.items import Boxes, Image, Record, is_item, item_type_names
+from recordstream.items import Boxes, Image, Mask, Record, is_item, item_type_names
 from recordstream.ops.image import normalize_to_uint8
 from recordstream.projection import class_names
 from recordstream.uri import MAX_WRAPPER_DEPTH, dataset_uri
@@ -58,8 +58,8 @@ class Field:
         layout: ``HWC`` or ``CHW`` for an ``Image`` of three dimensions.
         raster: The ``(H, W)`` of the picture drawn of the value; ``None`` for a value that has none.
         classes: The class names the value carries.
-        frame: For a set of boxes: the entry of the picture it lies on.
-        canvas: For a set of boxes: the ``(H, W)`` its boxes are stated in.
+        frame: For a set of boxes and a mask of class ids: the entry of the picture it lies on.
+        canvas: For a set of boxes: the ``(H, W)`` its boxes are stated in; for such a mask: its own size.
     """
 
     type: str
@@ -245,7 +245,24 @@ def describe_record(record: Record, *, picture: str = DEFAULT_PICTURE) -> Dict[s
             continue
         lying_on = next((name for name in pictures if fields[name].raster == stated), pictures[0])
         fields[key] = replace(fields[key], frame=lying_on)
+    for key, value in record.items():
+        if not pictures or key in pictures or not _class_ids(value, fields[key]):
+            continue
+        own = fields[key].raster  # a mask states its cells in its own grid
+        lying_on = next((name for name in pictures if fields[name].raster == own), pictures[0])
+        fields[key] = replace(fields[key], frame=lying_on, canvas=own)
     return fields
+
+
+def _class_ids(value: Any, described: Field) -> bool:  # any record value
+    """Whether ``value`` is a mask laid over a picture: ONE plane of class ids — whole numbers or yes/no cells."""
+    return (
+        isinstance(value, Mask)
+        and described.shape is not None
+        and len(described.shape) == 2
+        and described.raster is not None
+        and np.dtype(described.dtype or "O").kind in "iub"
+    )
 
 
 class DescribeError(RecordstreamError, TypeError):
