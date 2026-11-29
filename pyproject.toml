@@ -24,11 +24,11 @@ classifiers = [
 # confluid 0.5.0 / loggair 0.3.0 the suite passed (2153); at the previous floors (liquifai 0.2.0,
 # confluid 0.4.1) 26 tests of `recordstream run` failed (its dry run, default command, forwarded
 # flags and undeclared scopes). liquifai 0.4.0 requires confluid 0.5.0.
-# confluid 0.6.0 (2026-11-29): `Derive` asks its ops through `confluid.dump_key`, which 0.6.0 adds; 0.5.0 has
-# no such name, so the first record through a `Derive` failed on the import. Measured with the 0.6.0 checkout,
+# confluid 0.5.1 (2026-11-29): `Derive` asks its ops through `confluid.dump_key`, which 0.5.1 adds; 0.5.0 has
+# no such name, so the first record through a `Derive` failed on the import. Measured with the 0.5.1 checkout,
 # before its release: the suite passed (2584).
 dependencies = [
-    "confluid>=0.6.0",
+    "confluid>=0.5.1",
     "loggair>=0.3.0",
     "numpy",
     "Pillow",
