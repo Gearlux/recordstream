@@ -412,9 +412,12 @@ Gotchas:
   ended (measured: 44 of 300 rows never written), and no caller is asked to. A pending file is only appended to; an
   entry cut short ends its reading; it is removed only after the shard and the index hold its values.
   (`tests/test_derived_store.py::TestAValuePutIsOnDiskAtOnce`)
-- **`Derive` asks its ops what they are before EVERY record** (`_named`: `producer_text`, the name made again only
-  when the text changed): a setting changed on a built op is another producer from the next record on, never rows of
-  two settings under one name. Never cache the producer for the op's life to save the dump. Holds for a
+- **`Derive` asks its ops what they are before EVERY record** (`_named`: the key of their document,
+  `confluid.dump_key`; `producer_text` is written only when that key changed, the name made again only when the text
+  did): a setting changed on a built op is another producer from the next record on, never rows of two settings
+  under one name. Never cache the producer for the op's life to save the question, and never ask with a walk of the
+  ops' attributes instead of the key (it misses what only the dump knows: a registered spelling, one value in two
+  slots). (`…::test_the_ops_are_written_as_text_only_when_they_changed`) Holds for a
   `@configurable` op ONLY: a plain class built from a config is written as the arguments it was built with (measured
   2026-11-29: `channel` 1 → 2 on the built op, the name unchanged), so an op whose settings change after it is built
   must be `@configurable`.

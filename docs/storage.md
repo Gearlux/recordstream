@@ -197,9 +197,11 @@ different settings would be kept under one name.
 
 `Derive` asks its ops what they are before every record. A setting changed on a built op between two records of one
 run is therefore noticed at the next record: its values are computed and kept under the new settings' name, and the
-values of the earlier settings stay where they are, read again when the setting is put back. Asking costs the time
-to write the ops as a document — measured at 0.08 ms for one small op and 0.3 ms for a model step holding a detector
-— on every record, also one whose values are read from the store.
+values of the earlier settings stay where they are, read again when the setting is put back. The question is asked
+through the key of the ops' document (`confluid.dump_key`: what their text is written from, so two equal keys mean
+the same text), and the text is written only when that key changed. Asking costs on every record, also one whose
+values are read from the store — measured on 2026-11-29: a kept record was read in 24 µs with one small op wrapped
+and in 56 µs with five, and the question took 71 µs for a model step holding a detector.
 
 That holds for an op whose class is `@configurable`: it is written from what it is now. An op of a plain class
 built from a config (`!class:`) is written as the arguments it was built with, whatever its attributes are now, so

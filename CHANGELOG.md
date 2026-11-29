@@ -14,6 +14,10 @@ All notable changes to this project are documented here. The format follows
   `<name>#<path>` for a list: three ids for one file, and others on the next machine. A file under no set root, and
   every source that numbers its records by place, is named as before. Rows kept under a file's old id are not
   found under the new one (`recordstream.record_id`: `ROOT_VARS`, `named_roots`, `rooted_id`, `rooted_ids`).
+- **`Derive` asks its ops what they are without writing them as text**: before every record it compares the key of
+  their document (`confluid.dump_key`, what the text is written from) and writes the text only when that key
+  changed. Measured: a kept record is read in 24 µs where it took 77 µs with one small op wrapped, and in 56 µs
+  where it took 245 µs with five. The names kept under are the same. Needs a confluid that has `dump_key`.
 
 ### Fixed
 - **A kept value no longer waits for a flush**: `DerivedStore` wrote a table's values every 256 or on `close()`, and

@@ -3065,8 +3065,8 @@ DerivedStore(root=same).table(producer, "embedding").get("d#1")     # another pr
 
 **Decision.** A value is appended to the writer's own pending file when it is put; every `FLUSH_EVERY` pending
 values, and on `flush()`, they are packed into a shard as before and the file is removed, together with what
-earlier writers left pending. `Derive` writes its ops as a document before every record and makes the producer's
-name again when that text changed.
+earlier writers left pending. `Derive` asks its ops what they are before every record and makes the producer's name
+again when their text changed.
 
 **What was weighed.** Telling ops that a run ended: the engine has no such signal, a stream read by index has no
 end, and a worker process would need its own; the store would still lose rows to a kill. Flushing on every put
@@ -3075,8 +3075,13 @@ signal says a run began), or a cheaper fingerprint of the ops' attributes (it mi
 object, and rows of two settings under one name are wrong data, not slow data).
 
 **Cost, measured.** An append: 16 µs for a number, 26 µs for 1,024 floats, 0.4 ms for a 0.8 MB feature map. Asking
-the ops: 0.08 ms for one small op, 0.3 ms for a model step holding a detector — on every record, so a record read
-from the store went from 1.5 µs to that. A pass over 10,000 kept records takes 1 to 3 s where it took 15 ms.
+the ops, on every record: writing them as text took 0.08 ms for one small op and 0.3 ms for a model step holding a
+detector, nearly all of it in the YAML writer. So the question is asked through the key of their document
+(`confluid.dump_key`, amended 2026-11-29): the document the text is written from, one step before it is written.
+Two equal keys mean the same text, and the text is written — and compared, as before — only when the key changed.
+With that a kept record is read in 24 µs with one small op wrapped and in 56 µs with five, and the question for the
+model step takes 71 µs; a read took 1.5 µs before `Derive` asked at all. A pass over 10,000 kept records takes 0.2
+to 0.8 s where it took 15 ms.
 
 **Limit, measured 2026-11-29.** The question is answered by the document confluid writes for an op. For a
 `@configurable` class that is its attributes as they are now. For a plain class built from a config (`!class:`) it
@@ -3087,7 +3092,9 @@ under channel 1's name. `Derive` does not detect that. An op whose settings chan
 
 **What you may change.** How often pending values are packed (`FLUSH_EVERY`). Not the order — a pending file is
 removed only after the shard and the index hold its values — and not the per-record question, unless a signal that
-settings changed exists and is proven to miss nothing. A file replaced under the same name while a process runs is
+settings changed exists and is proven to miss nothing. The key is the same question in a cheaper form, not such a
+signal; a walk of the ops' attributes is neither (it missed one list held in two slots, and a class whose text a
+registered spelling writes). A file replaced under the same name while a process runs is
 still not noticed (`files` are hashed when the name is made), and two processes writing one table at once are not
 supported; both are their own decisions.
 

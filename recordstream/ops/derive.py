@@ -71,18 +71,26 @@ class Derive:
         self.key = key
         self._producer: Optional[str] = None
         self._text: Optional[str] = None
+        self._key: Any = None  # the document's key the text was last written for
         self._tables: Optional[Dict[str, Any]] = None
 
     def _named(self) -> str:
-        """What the ops are NOW, as text. The producer's name is made again — and the tables of the earlier
-        settings let go — only when that text changed since the last record."""
+        """What the ops are NOW, as text. They are asked through the key of their document (``confluid.dump_key``:
+        what the text is written from, so equal keys mean the same text); the text is written and compared only
+        when that key changed. The producer's name is made again — and the tables of the earlier settings let go —
+        only when the text changed."""
+        from confluid import dump_key
+
         from recordstream.storage.derived import producer_hash, producer_text
 
         if not self.ops:
             raise ValueError("Derive requires a non-empty 'ops' list.")
-        text = producer_text(self.ops)
+        if self._text is not None and dump_key(self.ops, qualified=True) == self._key:
+            return self._text
+        text = producer_text(self.ops)  # first: it refuses an op that cannot be written as a document
         if self._producer is None or text != self._text:
             self._producer, self._text, self._tables = producer_hash(self.ops, self.files), text, None
+        self._key = dump_key(self.ops, qualified=True)
         return text
 
     @property

@@ -314,6 +314,40 @@ class TestDeriveRunsItsOpsOncePerRecord:
             names.add(op.producer)
         assert names == {producer_hash([_Embed(scale=3.0)])} and CALLS == ["d#1", "d#2"]
 
+    def test_the_ops_are_written_as_text_only_when_they_changed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        written: List[Any] = []
+        real = derived.producer_text
+
+        def counted(producer: Any) -> str:
+            written.append(producer)
+            return real(producer)
+
+        monkeypatch.setattr(derived, "producer_text", counted)
+        op = _op(tmp_path)
+        op({RECORD_ID: "d#0"})
+        naming = len(written)  # the first record names the producer, from the text
+        for number in range(1, 100):
+            op({RECORD_ID: f"d#{number}"})  # computed and kept
+        for number in range(100):
+            op({RECORD_ID: f"d#{number}"})  # read from the store
+        assert naming >= 1 and len(written) == naming, "199 more records asked the ops and wrote no text"
+        assert len(CALLS) == 100
+        op.ops[0].scale = 2.0
+        op({RECORD_ID: "d#0"})
+        assert len(written) > naming, "a changed setting is written, to name the producer again"
+
+    def test_a_setting_equal_in_value_and_different_in_type_is_another_producer(self, tmp_path: Path) -> None:
+        op = _op(tmp_path)  # scale: 1.0
+        op({RECORD_ID: "d#1"})
+        names = [op.producer]
+        for scale in (1, True):  # 1.0 == 1 == True in Python; the document writes 1.0, 1 and true
+            op.ops[0].scale = scale
+            op({RECORD_ID: "d#1"})
+            names.append(op.producer)
+        assert len(set(names)) == 3 and CALLS == ["d#1"] * 3
+
     def test_an_output_missing_for_a_record_runs_the_ops_for_it(self, tmp_path: Path) -> None:
         _op(tmp_path)({RECORD_ID: "d#1"})
         both = _op(tmp_path, outputs=["embedding", "score"])
