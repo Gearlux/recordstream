@@ -44,6 +44,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Protocol, Sequence, Tuple, runtime_checkable
 
+from recordstream.exceptions import RecordstreamError
 from recordstream.items import Record
 
 #: The entry a record's id is carried under.
@@ -312,6 +313,62 @@ def split_box_region(region: str) -> Optional[Tuple[str, int]]:
     return entry, int(place)
 
 
+class NoSuchRecord(RecordstreamError, KeyError):
+    """A record was asked for by an id the stream holds no record of (:func:`read_record`)."""
+
+
+def read_record(stream: Any, record_id: str) -> Record:
+    """The record of ``stream`` named ``record_id``, read again on its own.
+
+    A record its source lists is the stream's record at its place (``stream[i]``). A record made from another (a box
+    of a picture, a burst of a capture: :func:`derive`) is listed by no source: its ROOT is the record of the source
+    whose id it begins with, then ``@`` (:func:`derived_id`; the longest such id), that one record is run alone
+    through the stream's ops — a copy of the stream over a one-record :class:`~recordstream.sources.range.RangeSource`
+    of its source, the stream asked left as it was — and the record they make under ``record_id`` is answered, at
+    any depth (``<picture>@target.1@symbols.0``). The ops must name what they make: the records carry their ids
+    (read the dataset through :class:`~recordstream.sources.IdentifiedSource`).
+
+    Args:
+        stream: A ``Stream`` over an indexable source.
+        record_id: The id of the record wanted.
+
+    Raises:
+        NoSuchRecord: No record of the source is the record or begins its id; or its root's records hold no
+            record of that id (naming the ones they hold). A ``KeyError`` too; an op's own error is its own.
+
+    Example::
+
+        boxes = Stream(source=IdentifiedSource(source=pictures), ops=[GiveBoxes(), BoxesToRecords(boxes="target")])
+        read_record(boxes, "file:///data/pictures#a/1.png@target.1")  # one picture read, its second box's record
+    """
+    import copy
+
+    from recordstream.core.families import _op_expands
+    from recordstream.sources.range import RangeSource
+
+    source = stream.source
+    roots = record_ids(source)
+    expands = any(_op_expands(op) for op in stream.ops or [])
+    if record_id in roots and not expands:
+        return dict(stream[roots.index(record_id)])
+    begun = [root for root in roots if record_id == root or record_id.startswith(f"{root}@")]
+    if not begun:
+        raise NoSuchRecord(f"read_record: no record of {type(source).__name__} is {record_id!r} or begins its id")
+    root = max(begun, key=len)
+    place = roots.index(root)
+    alone = copy.copy(stream)
+    alone.source = RangeSource(source, start=place, stop=place + 1)
+    made: List[str] = []
+    for record in alone:
+        if record.get(RECORD_ID) == record_id:
+            return dict(record)
+        made.append(str(record.get(RECORD_ID)))
+    raise NoSuchRecord(
+        f"read_record: {root!r} holds no record {record_id!r} — the stream's ops make of it: "
+        f"{', '.join(made) or 'none'}"
+    )
+
+
 __all__ = [
     "MADE_FROM",
     "MAX_WRAPPER_DEPTH",
@@ -319,6 +376,7 @@ __all__ = [
     "RECORD_ID",
     "ROOT_VARS",
     "MadeFrom",
+    "NoSuchRecord",
     "SupportsRecordKeys",
     "box_region",
     "dataset_part",
@@ -326,6 +384,7 @@ __all__ = [
     "derived_id",
     "has_record_keys",
     "named_roots",
+    "read_record",
     "record_ids",
     "rooted_id",
     "rooted_ids",

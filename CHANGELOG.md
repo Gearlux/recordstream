@@ -31,6 +31,11 @@ All notable changes to this project are documented here. The format follows
   built with, so its settings must not be changed after it is built.
 
 ### Added
+- **A record made from another is read again by its id** (`recordstream.record_id.read_record`, `NoSuchRecord`): a
+  box's record (`<picture>@target.1`), a burst cut from a capture — any record `derive` made, at any depth — is
+  listed by no source. `read_record(stream, record_id)` reads the record its id begins with, runs that one record
+  through the stream's ops and answers the record of that id; a record the source lists is the stream's record at
+  its place. An id of no record is refused naming what the root's records are.
 - **`Series`, `Scatter` and `Table`** (`recordstream.payloads`) — the payloads that are no picture: lines over one
   axis, points with an id, and rows under named columns or a matrix with labelled sides. Each is refused where it
   is built when it cannot be what it says (`PayloadError`), and `payload_json` writes each as one JSON form that

@@ -272,6 +272,12 @@ Gotchas:
   `EXPANDS` op built on `derive`): a box's record holds its one-row `Boxes`, its row of each `rows` entry, each
   `keep` entry and the two ids, nothing else of its parent; no boxes = no record; it never copies the parent's
   payload into every child unasked (`tests/test_structure_ops.py::TestBoxesToRecordsMakesARecordPerBox`).
+- A record made from another is READ AGAIN by `read_record(stream, record_id)` (`record_id.py`, user approval
+  2026-11-29), never by a reader of its own: a record the source lists is `stream[i]`; any other is found from the
+  listed id it begins with, then `@` (the longest), that one record run through a COPY of the stream over a
+  one-record `RangeSource` (the stream asked keeps its source), the record of that id kept — at any depth. An id no
+  record begins, or one its root's records do not hold, is `NoSuchRecord` (also a `KeyError`), naming what they
+  hold; an op's own error stays its own. (`tests/test_read_record.py`)
 - A number a graph's setting takes WITH its unit is a `Quantity` node wired into it (`recordstream.quantity`, user
   request 2026-10-09): a `float` subclass reading `parse_quantity`, `kind` (`rate`/`frequency`/`time`/`any`) refusing
   another kind's unit — the unit itself stays in the value (the `Grid` ruling below); never a unit reading inside a step, never a confluid spelling for it, never a builder

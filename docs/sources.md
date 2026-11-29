@@ -979,3 +979,13 @@ A picture `file:///data/captures#a/1.png` with two boxes under `target` gives tw
   a `rows` entry that does not hold one row per box are refused, each naming the entry.
 - It is a step that makes several records from one: the steps after it run once per box, and a pipeline
   holding it can only be iterated (it has no length and no index).
+- A box's record is read again by its id with `read_record` (`recordstream.record_id`) — the same for any record
+  `derive` made, a level deeper too (`…@target.1@symbols.0`). It reads the one picture the id begins with and runs
+  it through the stream's ops; the stream itself is left as it was:
+
+  ```python
+  from recordstream import read_record
+
+  box = read_record(stream, "file:///data/captures#a/1.png@target.1")   # one picture read
+  read_record(stream, "file:///data/captures#a/1.png@target.7")         # NoSuchRecord: it holds target.0, target.1
+  ```
