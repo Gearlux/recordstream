@@ -265,8 +265,10 @@ Gotchas:
   pins an id clears the variables (`tests/test_record_id.py::no_ambient_roots`).
   (`tests/test_record_id.py::TestAFileUnderANamedRootHasOneId`)
 - A BOX is named `<its record's id>@<entry>.<place>` — the entry its set of boxes is under, a dot, its place in the
-  set — everywhere: `BoxesToRecords` (`ops/structure.py`) writes it, and a consumer that names a box itself uses the
-  same spelling, or one box gets two ids in one store. `BoxesToRecords` is the one-record-per-box step (an
+  set — everywhere, or one box gets two ids in one store. The part after the `@` is WRITTEN by `box_region` and READ
+  by `split_box_region` (`record_id.py`), nowhere else: `BoxesToRecords` (`ops/structure.py`) calls it, and so does
+  a consumer that names a box itself — never an f-string or a `rpartition` of its own
+  (`tests/test_record_id.py::TestABoxIsNamedWithinItsRecord`). `BoxesToRecords` is the one-record-per-box step (an
   `EXPANDS` op built on `derive`): a box's record holds its one-row `Boxes`, its row of each `rows` entry, each
   `keep` entry and the two ids, nothing else of its parent; no boxes = no record; it never copies the parent's
   payload into every child unasked (`tests/test_structure_ops.py::TestBoxesToRecordsMakesARecordPerBox`).

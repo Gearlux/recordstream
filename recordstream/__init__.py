@@ -104,10 +104,12 @@ from recordstream.record_id import (
     PARENT_ID,
     RECORD_ID,
     SupportsRecordKeys,
+    box_region,
     derive,
     derived_id,
     has_record_keys,
     record_ids,
+    split_box_region,
 )
 from recordstream.runnable import (
     ProgressCallback,
@@ -244,10 +246,12 @@ __all__ = [
     "RECORD_ID",
     "IdentifiedSource",
     "SupportsRecordKeys",
+    "box_region",
     "derive",
     "derived_id",
     "has_record_keys",
     "record_ids",
+    "split_box_region",
     # ---- describing a dataset and a record, and drawing a record as a payload ----
     "DatasetSpec",
     "DescribeError",

@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional
 from confluid import configurable, output
 
 from recordstream.items import Boxes, Label, Record
-from recordstream.record_id import derive
+from recordstream.record_id import box_region, derive
 
 __all__ = ["RenameField", "DropField", "CopyField", "SelectFields", "BoxesToRecords"]
 
@@ -262,5 +262,5 @@ class BoxesToRecords:
             entries: Record = {self.output: box}
             entries.update({name: record[entry][place] for entry, name in self.rows.items()})
             entries.update({name: record[name] for name in self.keep})
-            made.append(derive(record, f"{self.boxes}.{place}", entries))
+            made.append(derive(record, box_region(self.boxes, place), entries))
         return made

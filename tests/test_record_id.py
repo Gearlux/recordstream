@@ -15,11 +15,13 @@ from recordstream import (
     RangeSource,
     Stream,
     SupportsRecordKeys,
+    box_region,
     derive,
     derived_id,
     has_record_keys,
     project,
     record_ids,
+    split_box_region,
 )
 from recordstream.record_id import ROOT_VARS, named_roots, rooted_id
 from recordstream.sources import FilesSource
@@ -281,3 +283,19 @@ class TestARecordMadeFromAnother:
     def test_a_parent_without_an_id_is_refused(self) -> None:
         with pytest.raises(KeyError, match="IdentifiedSource"):
             derive({"image": "pixels"}, "box3")
+
+
+class TestABoxIsNamedWithinItsRecord:
+    def test_it_is_its_entry_a_dot_and_its_place(self) -> None:
+        assert box_region("target", 0) == "target.0"
+        assert derived_id("d#k1", box_region("predictions", 12)) == "d#k1@predictions.12"
+
+    def test_what_was_written_is_read_back(self) -> None:
+        # An entry's own name may hold dots (a model's name, a version): the place is what follows the LAST one.
+        for entry in ("target", "model.rfdetr_a", "v2.1"):
+            for place in (0, 7, 120):
+                assert split_box_region(box_region(entry, place)) == (entry, place)
+
+    @pytest.mark.parametrize("region", ["box3", "target", "target.", ".3", "target.x", "target.-1", "target.²", ""])
+    def test_a_region_that_names_no_box_reads_as_none(self, region: str) -> None:
+        assert split_box_region(region) is None

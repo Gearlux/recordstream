@@ -2945,6 +2945,13 @@ written elsewhere would have given one box two ids in one store.
 `<the record's id>@<entry>.<place>` — the spelling already in use — and it is stated once, in `docs/sources.md`. It is
 an `EXPANDS` op, so the kernel runs the steps after it once per box; nothing new in the engine.
 
+Amended 2026-11-29: the spelling is also written once in code. Three places formatted `<entry>.<place>` by hand
+and one split it by hand, in two projects, held together only by the sentence above. `box_region(entry, place)`
+writes the part after the `@` and `split_box_region(region)` reads it back (`recordstream.record_id`); the step
+and every consumer call them. No id changed: measured on the entries `target`, `model.rfdetr_a` and `v2.1`, the
+three writers gave one id and it read back as its entry and place before and after. The reader takes ASCII digits
+only, so a region that is no box's reads as `None` and never raises.
+
 **Consequences.** A box is an ordinary record with a parent, so the level of an analysis is whatever the chain of
 parents says. The picture's payload does not ride in every box's record: a box reaches it through `parent_id`, and a
 config that wants an entry beside the box names it in `keep`. A pipeline holding the step can only be iterated. The

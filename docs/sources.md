@@ -957,7 +957,17 @@ A picture `file:///data/captures#a/1.png` with two boxes under `target` gives tw
 
 - **A box is named `<its record's id>@<entry>.<place>`**: the entry its set of boxes is under and its place in
   that set. Two sets of one picture (`target`, `predictions`) therefore never share an id. The id holds while
-  the picture's boxes and their order stay as they are.
+  the picture's boxes and their order stay as they are. Code that names a box itself writes the part after the
+  `@` with `box_region(entry, place)` and reads it back with `split_box_region(region)`
+  (`recordstream.record_id`), so every program gives one box one id:
+
+  ```python
+  from recordstream import box_region, derived_id, split_box_region
+
+  derived_id("file:///data/captures#a/1.png", box_region("target", 1))  # 'file:///data/captures#a/1.png@target.1'
+  split_box_region("target.1")                                          # ('target', 1)
+  split_box_region("crop")                                              # None: names no box
+  ```
 - A box's record holds its box under `box` (`output` renames it) — a one-row `Boxes` with its label, its score
   and its row of every per-box `extras` value — its row of each `rows` entry, each `keep` entry, and the two
   ids. Nothing else of the picture comes along: the picture is reached through `parent_id`.

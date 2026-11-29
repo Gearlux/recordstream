@@ -256,12 +256,43 @@ def derive(record: Record, region: Any, entries: Optional[Record] = None) -> Rec
     return child
 
 
+def box_region(entry: str, place: int) -> str:
+    """How a box names itself within its record — the region of :func:`derived_id` and :func:`derive`.
+
+    The one place the spelling is written: whoever names a box calls this, so one box never gets two ids.
+
+    Args:
+        entry: The record entry its set of boxes is under (``target``, a model's name).
+        place: Its place in that set, from 0.
+
+    Example::
+
+        derived_id("file:///data/pictures#a/1.png", box_region("target", 1))  # 'file:///data/pictures#a/1.png@target.1'
+    """
+    return f"{entry}.{place}"
+
+
+def split_box_region(region: str) -> Optional[Tuple[str, int]]:
+    """The entry and the place a box's region names — what :func:`box_region` wrote, read back.
+
+    ``None`` for a region that names no box. An entry's own name may hold dots: the place follows the last one.
+
+    Args:
+        region: What follows the ``@`` of a derived record's id.
+    """
+    entry, _, place = region.rpartition(".")
+    if not entry or not (place.isascii() and place.isdigit()):
+        return None
+    return entry, int(place)
+
+
 __all__ = [
     "MAX_WRAPPER_DEPTH",
     "PARENT_ID",
     "RECORD_ID",
     "ROOT_VARS",
     "SupportsRecordKeys",
+    "box_region",
     "dataset_part",
     "derive",
     "derived_id",
@@ -270,4 +301,5 @@ __all__ = [
     "record_ids",
     "rooted_id",
     "rooted_ids",
+    "split_box_region",
 ]
