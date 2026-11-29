@@ -46,6 +46,15 @@ All notable changes to this project are documented here. The format follows
   producer, output name and record id, the producer a hash of the ops, their settings and the files they read
   (`producer_hash`). The `Derive` op wraps ops whose outputs are kept: they run once per record and are read from the
   store from then on.
+- **A row kept from another kept row follows it** — every record a `Derive` hands on carries the name its values
+  are kept under (the entry `made_from`, a `MadeFrom`), a record made from another carries its parent's (`derive`,
+  so every box of `BoxesToRecords`), and a `Derive` adds the name the arriving record carries to its own. A step
+  kept per box is therefore computed again when the step that made its picture's values changes, and read again
+  when that is put back; named by its own ops alone it kept reading the first rows (5 and 10 where the truth was
+  50 and 100, measured). A `Derive` that follows no keeping step is named as before. Two `Derive`s in a row are
+  named in a row whether or not the second reads the first. A step that makes several records of one is refused
+  inside a `Derive`, by name: it goes after it
+  ([`docs/storage.md`](https://github.com/Gearlux/recordstream/blob/main/docs/storage.md)).
 - `DatasetSplit.indices` — the selected view's source indices.
 - **`ModelPredict` writes what is inside the model** — `raw` names the entry the model's raw output is written
   under, and `taps` maps a record entry to the dotted path of a module inside a torch model, whose output for the

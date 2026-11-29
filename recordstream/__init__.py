@@ -101,8 +101,10 @@ from recordstream.projection import (
     project,
 )
 from recordstream.record_id import (
+    MADE_FROM,
     PARENT_ID,
     RECORD_ID,
+    MadeFrom,
     SupportsRecordKeys,
     box_region,
     derive,
@@ -242,9 +244,11 @@ __all__ = [
     "dataset_uris",
     "dataset_url",
     # ---- record identity ----
+    "MADE_FROM",
     "PARENT_ID",
     "RECORD_ID",
     "IdentifiedSource",
+    "MadeFrom",
     "SupportsRecordKeys",
     "box_region",
     "derive",

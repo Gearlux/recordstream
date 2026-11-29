@@ -8,9 +8,10 @@ import numpy as np
 import pytest
 from confluid import configurable, load
 
-from recordstream import RECORD_ID, IdentifiedSource, Stream
+from recordstream import MADE_FROM, RECORD_ID, IdentifiedSource, MadeFrom, Stream
 from recordstream.items import Boxes, Image, Label
 from recordstream.ops.derive import Derive
+from recordstream.ops.structure import BoxesToRecords
 from recordstream.storage import derived
 from recordstream.storage.derived import DerivedStore, DerivedStoreError, producer_hash
 
@@ -42,6 +43,32 @@ class _Opaque:
 
     def __call__(self, record: Any) -> Any:
         return record
+
+
+@configurable
+class _Rows:
+    """Writes ``box_latent``: per box of ``target`` its first corner times ``scale``; counts its calls."""
+
+    def __init__(self, scale: float = 1.0) -> None:
+        self.scale = scale
+
+    def __call__(self, record: Any) -> Any:
+        CALLS.append(f"rows {record[RECORD_ID]}")
+        corners = np.asarray(record["target"].boxes, dtype=float).reshape(-1, 4)[:, :2]
+        return {**record, "box_latent": corners * self.scale}
+
+
+@configurable
+class _Length:
+    """Writes ``length``: the length of the vector under ``field`` — a step that reads what a step before it
+    wrote; counts its calls."""
+
+    def __init__(self, field: str = "embedding") -> None:
+        self.field = field
+
+    def __call__(self, record: Any) -> Any:
+        CALLS.append(f"length {record[RECORD_ID]}")
+        return {**record, "length": float(np.linalg.norm(record[self.field]))}
 
 
 class _Source:
@@ -393,3 +420,84 @@ class TestDeriveRunsItsOpsOncePerRecord:
         record = op({RECORD_ID: "d#1"})
         assert record["embedding"].tolist() == [4.0, 4.0, 4.0]
         assert op.producer == producer_hash([_Embed(scale=4.0)])
+
+
+class TestAKeptRowFollowsWhatItWasMadeFrom:
+    """A keeping step names its rows by its own ops. A step that reads what an EARLIER keeping step wrote must be
+    named after that one too, or its rows outlive a change to it."""
+
+    def _lengths(self, root: Path, scale: float) -> Any:
+        """One record through a kept embedding and, after it, a kept step that reads the embedding."""
+        store = DerivedStore(root=str(root))
+        record: Any = {RECORD_ID: "d#1"}
+        for op in (_op(root, scale=scale), Derive(ops=[_Length()], outputs=["length"], store=store)):
+            record = op(record)
+        return record
+
+    def test_a_record_leaving_carries_the_name_its_values_are_kept_under(self, tmp_path: Path) -> None:
+        op = _op(tmp_path)
+        computed, read = op({RECORD_ID: "d#1"}), op({RECORD_ID: "d#1"})
+        assert computed is not None and read is not None and CALLS == ["d#1"]
+        # A step that follows no keeping step is named as it always was: its own ops and files.
+        assert computed[MADE_FROM] == read[MADE_FROM] == MadeFrom(producer_hash([_Embed()]))
+        assert op.producer == producer_hash([_Embed()])
+
+    def test_it_is_no_text_so_no_program_takes_it_for_a_value_of_the_record(self, tmp_path: Path) -> None:
+        carried = _op(tmp_path)({RECORD_ID: "d#1"})[MADE_FROM]  # type: ignore[index]
+        assert not isinstance(carried, (str, int, float, bool, list, tuple, dict)) and isinstance(carried.name, str)
+
+    def test_a_kept_step_after_another_follows_its_setting(self, tmp_path: Path) -> None:
+        first, changed, back = (self._lengths(tmp_path, scale) for scale in (1.0, 2.0, 1.0))
+        # The second run read 1.73 (the first setting's row) before a row carried what it was made from.
+        assert first["length"] == pytest.approx(3**0.5) and changed["length"] == pytest.approx(2 * 3**0.5)
+        assert back["length"] == pytest.approx(3**0.5)
+        assert CALLS == ["d#1", "length d#1", "d#1", "length d#1"]  # put back: both read, nothing runs
+        assert first[MADE_FROM] == back[MADE_FROM] != changed[MADE_FROM]
+        assert first[MADE_FROM] != MadeFrom(producer_hash([_Length()]))  # not its own ops alone
+
+    def test_the_store_says_what_a_kept_step_was_made_from(self, tmp_path: Path) -> None:
+        out = self._lengths(tmp_path, 1.0)
+        embedded = producer_hash([_Embed()])
+        described = {row["producer"]: row["description"] for row in DerivedStore(root=str(tmp_path)).producers()}
+        assert set(described) == {embedded, out[MADE_FROM].name}
+        assert "_Length" in described[out[MADE_FROM].name]
+        assert described[out[MADE_FROM].name].endswith(f"# made from {embedded}\n")
+        assert "made from" not in described[embedded]
+
+    def test_a_box_made_a_record_follows_its_pictures_kept_values(self, tmp_path: Path) -> None:
+        def lengths(scale: float) -> List[float]:
+            store = DerivedStore(root=str(tmp_path))
+            picture = {RECORD_ID: "d#1", "target": Boxes(boxes=[[3.0, 4.0, 9.0, 9.0], [6.0, 8.0, 9.0, 9.0]])}
+            ops = [
+                Derive(ops=[_Rows(scale=scale)], outputs=["box_latent"], store=store),  # kept per picture
+                BoxesToRecords(rows={"box_latent": "latent"}),
+                Derive(ops=[_Length(field="latent")], outputs=["length"], store=store),  # kept per box
+            ]
+            found = list(Stream(source=[picture], ops=ops))
+            assert [record[RECORD_ID] for record in found] == ["d#1@target.0", "d#1@target.1"]
+            return [record["length"] for record in found]
+
+        assert lengths(1.0) == [5.0, 10.0]
+        assert lengths(10.0) == [50.0, 100.0]  # read 5.0 and 10.0 before: the per-box rows knew only their own op
+        assert lengths(1.0) == [5.0, 10.0]
+        assert CALLS == ["rows d#1", "length d#1@target.0", "length d#1@target.1"] * 2  # the third run reads
+
+    def test_a_kept_step_inside_another_is_named_as_before(self, tmp_path: Path) -> None:
+        store = DerivedStore(root=str(tmp_path))
+        inner = Derive(ops=[_Embed()], outputs=["embedding"], store=store)
+        outer = Derive(ops=[inner, _Length()], outputs=["length"], store=store)
+        out = outer({RECORD_ID: "d#1"})
+        assert out is not None and out["length"] == pytest.approx(3**0.5)
+        assert outer.producer == producer_hash([inner, _Length()]) and out[MADE_FROM] == MadeFrom(outer.producer)
+
+    def test_a_step_that_makes_several_records_of_one_is_refused_inside(self, tmp_path: Path) -> None:
+        store = DerivedStore(root=str(tmp_path))
+        inside = Derive(ops=[_Rows(), BoxesToRecords(rows={"box_latent": "latent"})], outputs=["latent"], store=store)
+        with pytest.raises(ValueError, match="BoxesToRecords makes several records of one.*after this Derive"):
+            inside({RECORD_ID: "d#1", "target": Boxes(boxes=[[3.0, 4.0, 9.0, 9.0]])})
+        assert store.producers() == []
+
+    def test_a_records_own_entry_of_that_name_is_refused(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError, match="the record's own 'made_from' entry"):
+            _op(tmp_path)({RECORD_ID: "d#1", MADE_FROM: "camera 2"})
+        assert CALLS == []

@@ -935,6 +935,10 @@ crop = derive(record, "box3", {"image": pixels})
 # {'image': …, 'record_id': 'file:///data/captures#a/1.png@box3', 'parent_id': 'file:///data/captures#a/1.png'}
 ```
 
+Where the parent carries a `made_from` entry — a [keeping step](storage.md#what-was-computed-from-records-derivedstore)
+wrote what its kept values were made from — the new record carries it too, so a step that keeps something computed
+from the new record follows the step that made its parent's values.
+
 ### A record per box (`BoxesToRecords`)
 
 A record that carries a set of boxes — a picture's labelled objects, a detector's answer — is one record per

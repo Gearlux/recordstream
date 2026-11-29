@@ -40,6 +40,7 @@ Design notes
 """
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Protocol, Sequence, Tuple, runtime_checkable
 
@@ -49,6 +50,27 @@ from recordstream.items import Record
 RECORD_ID = "record_id"
 #: The entry a derived record carries its parent's id under.
 PARENT_ID = "parent_id"
+#: The entry a record carries what its kept values were made from under (a :class:`MadeFrom`).
+MADE_FROM = "made_from"
+
+
+@dataclass(frozen=True)
+class MadeFrom:
+    """What the kept values a record carries were made from: the name a keeping step kept them under.
+
+    A keeping step (:class:`~recordstream.ops.derive.Derive`) writes it into every record it hands on, a record made
+    from another carries its parent's (:func:`derive`), and a later keeping step adds it to its own name — so a row
+    kept from another kept row is computed again when that one's step changes.
+
+    It is an object and no text, so a program that lists a record's entries as its values does not take it for one
+    (the way a record's ``frames`` are not one).
+
+    Args:
+        name: The name the values are kept under in their store (a ``Derive``'s producer).
+    """
+
+    name: str
+
 
 #: How many wrappers the walk follows before giving up (a cyclic ``source`` must not hang it).
 MAX_WRAPPER_DEPTH = 16
@@ -237,7 +259,9 @@ def derived_id(parent: str, region: Any) -> str:
 def derive(record: Record, region: Any, entries: Optional[Record] = None) -> Record:
     """A new record made from region ``region`` of ``record``: ``entries`` plus its id and its parent's.
 
-    The parent must carry its id (read it through :class:`~recordstream.sources.IdentifiedSource`).
+    The parent must carry its id (read it through :class:`~recordstream.sources.IdentifiedSource`). Where the
+    parent carries what its kept values were made from (:data:`MADE_FROM`), the new record carries it too: a step
+    that keeps something computed from the new record is then named after what the parent's values came from.
 
     Args:
         record: The record the new one is made from.
@@ -253,6 +277,8 @@ def derive(record: Record, region: Any, entries: Optional[Record] = None) -> Rec
     child: Record = dict(entries or {})
     child[RECORD_ID] = derived_id(parent, region)
     child[PARENT_ID] = parent
+    if MADE_FROM in record:
+        child.setdefault(MADE_FROM, record[MADE_FROM])
     return child
 
 
@@ -287,10 +313,12 @@ def split_box_region(region: str) -> Optional[Tuple[str, int]]:
 
 
 __all__ = [
+    "MADE_FROM",
     "MAX_WRAPPER_DEPTH",
     "PARENT_ID",
     "RECORD_ID",
     "ROOT_VARS",
+    "MadeFrom",
     "SupportsRecordKeys",
     "box_region",
     "dataset_part",

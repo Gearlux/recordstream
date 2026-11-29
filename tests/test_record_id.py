@@ -7,11 +7,13 @@ import pytest
 from confluid import load
 
 from recordstream import (
+    MADE_FROM,
     PARENT_ID,
     RECORD_ID,
     ConcatSource,
     DatasetSplit,
     IdentifiedSource,
+    MadeFrom,
     RangeSource,
     Stream,
     SupportsRecordKeys,
@@ -283,6 +285,12 @@ class TestARecordMadeFromAnother:
     def test_a_parent_without_an_id_is_refused(self) -> None:
         with pytest.raises(KeyError, match="IdentifiedSource"):
             derive({"image": "pixels"}, "box3")
+
+    def test_it_carries_what_its_parents_kept_values_were_made_from(self) -> None:
+        kept = MadeFrom("8ea533e0e5c731b0")
+        child = derive({RECORD_ID: "d#k1", MADE_FROM: kept, "image": "pixels"}, "box3", {"crop": "pixels"})
+        assert child == {"crop": "pixels", RECORD_ID: "d#k1@box3", PARENT_ID: "d#k1", MADE_FROM: kept}
+        assert MADE_FROM not in derive({RECORD_ID: "d#k1"}, "box3")
 
 
 class TestABoxIsNamedWithinItsRecord:

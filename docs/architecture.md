@@ -3143,3 +3143,48 @@ tile.x.start, tile.x.step               # (100.0, 0.9375)
 
 **What you may change.** Add a resampling choice as a setting of the view. Not a crop resized (the seam comes
 back), not a mask interpolated, and not a range read from the part.
+
+## 45. A kept row carries the name of what it was made from (`MadeFrom`, 2026-11-29)
+
+**Context.** `Derive` names its rows by its inner ops and `files`. A step that keeps a row computed from ANOTHER kept
+row was right only when it held the earlier step inside its own `ops`. Across a step that makes
+several records of one that cannot be written: `BoxesToRecords` cannot be inside a `Derive`, which keeps one record's
+values under that record's id. So a step kept per box was named by its own ops alone. Measured on 2026-11-29 with
+two boxes whose vectors are `[3, 4]` and `[6, 8]`: lengths 5 and 10; with the model's `scale` set to 10 the model
+ran again and the per-box step did not — it read 5 and 10 where the truth was 50 and 100.
+
+**Decision.** The record carries the name. Every record a `Derive` hands on, computed or read, carries
+`made_from: MadeFrom(<the name its values are kept under>)`; `derive()` hands a parent's entry to the record it
+makes; and a `Derive` adds the name the arriving record carries to its own
+(`producer_hash("<own name> made from <carried name>")`). A record that carries none is named as before, so every
+row kept before this is still found. The entry is an object and no text: both programs that list a record's
+entries as its values skip an object (as they skip `frames`) and would have shown a text as a value of the record.
+
+Rejected: naming the earlier step in the later one's config (`after:`) — forgotten once, the rows are stale again
+with nothing to say so. Rejected: a `Derive` that holds the one-to-many step and keeps each new record under its own
+id — it would have to list a record's children to read them back, a second index for the same thing. Rejected:
+only a record made from another adds its parent's name — two `Derive`s at one level would stay independent, and the
+stale read would stay for whoever did not nest them.
+
+**Consequences.** Two `Derive`s in a row are named in a row whether or not the second reads the first: change the
+first and the second computes again, and two programs share a step's rows only where the kept steps before it are
+the same. A step before a `Derive` that is in no `Derive`, and a step that builds a new record without `derive()`,
+are not seen. The name can differ from one record to the next, so a `Derive` holds one set of tables per name it
+has met; the chained name is made from the two names as text, so no weights file is read again. Reading a kept
+record costs what it did: 48.5 µs before and 47.4 µs after with one small op wrapped, 83.3 and 80.8 µs with five,
+measured in one process. A one-to-many op among a `Derive`'s `ops`, and a record whose own data has an entry
+called `made_from`, are refused in words.
+
+**Example.**
+
+```python
+kept = Derive(ops=[Embed(scale=1.0)], outputs=["box_latent"], store=store)          # per picture
+per_box = Derive(ops=[Length(field="latent")], outputs=["length"], store=store)     # per box
+boxes = list(Stream(source=[picture], ops=[kept, BoxesToRecords(rows={"box_latent": "latent"}), per_box]))
+boxes[0]["made_from"]            # MadeFrom(name='…'): the per-box op AND what the picture's values came from
+kept.producer                    # follows no keeping step: producer_hash([Embed(scale=1.0)]), as before
+```
+
+**What you may change.** Let a `Derive` name the entries it reads, so that it follows only the steps that wrote
+them. Not a `Derive` named by its own ops alone, not the entry as a text, and not a second place that chains the
+names: `Derive._ready` is the one.

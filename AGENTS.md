@@ -422,6 +422,17 @@ Gotchas:
   2026-11-29: `channel` 1 → 2 on the built op, the name unchanged), so an op whose settings change after it is built
   must be `@configurable`.
   (`tests/test_derived_store.py::TestDeriveRunsItsOpsOncePerRecord::test_a_setting_changed_on_a_built_op_is_computed_under_its_own_name`)
+- **A kept row carries the name of what it was made from** (§45, user choice 2026-11-29): every record a `Derive`
+  hands on — computed or read — carries `MADE_FROM: MadeFrom(<the name it kept under>)` (`record_id.py`),
+  `derive()` hands a parent's to the record it makes, and a `Derive` adds the name the arriving record carries to
+  its own (`_ready(carried)`: one set of tables per name met, the chained name `producer_hash("<own> made from
+  <carried>")` so no file is read again). A record carrying none is named as before. Never name a `Derive` by its
+  own ops alone again (measured: a per-box step read 5 and 10 where the truth was 50 and 100), never write the
+  entry as a text (both apps would show it as a value of the record; an object is skipped like `frames`), and a
+  new op that makes records of a record builds them with `derive()`, or the name is lost there. A one-to-many op
+  inside a `Derive`, and a record whose own data has a `made_from` entry, are refused in words.
+  (`tests/test_derived_store.py::TestAKeptRowFollowsWhatItWasMadeFrom`,
+  `tests/test_record_id.py::TestARecordMadeFromAnother::test_it_carries_what_its_parents_kept_values_were_made_from`)
 - A sink whose `open()` replaces what it holds answers `planned_changes()` with one `delete …` line per thing gone
   (`HDF5Sink`, `ZarrBatchSink` under `overwrite`), sized by `storage.base.size_text`; the condition is the same one
   `open()` reads, and asking touches nothing (`tests/test_storage_planned_changes.py`).

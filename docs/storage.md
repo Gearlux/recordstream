@@ -190,10 +190,49 @@ stream: !class:recordstream.core.stream.Stream
 
 The producer is `producer_hash(ops, files)`: the inner ops written as the YAML they build from, every setting
 listed, plus the content of each file in `files`. Another op, another setting or another weights file is another
-producer, kept beside the old one — so a kept value is never stale, and no file time is compared. A setting left at
+producer, kept beside the old one — so a kept value never outlives a change to the ops that computed it, and no
+file time is compared. A setting left at
 its default and the same value written out are the same producer. An op whose settings cannot be written as a
 document (a class that is not `@configurable` and was not built from a config) is refused: two of them with
 different settings would be kept under one name.
+
+**A row kept from another kept row follows it.** The ops inside a `Derive` often read what an EARLIER `Derive`
+wrote: a step later in the list, or a step on the boxes made of a record.
+
+```yaml
+ops:
+  - !class:recordstream.ops.derive.Derive          # kept per picture
+      store: *store
+      outputs: [box_latent]
+      ops: [!class:mypackage.Embed {scale: 1.0}]
+  - !class:recordstream.ops.structure.BoxesToRecords {boxes: target, rows: {box_latent: latent}}
+  - !class:recordstream.ops.derive.Derive          # kept per box
+      store: *store
+      outputs: [length]
+      ops: [!class:mypackage.Length {field: latent}]
+```
+
+Every record a `Derive` hands on carries the name its values are kept under, in the entry `made_from` (a
+`MadeFrom` object: no text, so a program listing a record's values does not take it for one). A record made from
+another carries its parent's (`derive`, so each box above), and a `Derive` adds the name the arriving record
+carries to its own. The per-box rows above are therefore kept under the per-box op AND the per-picture one: change
+`scale` and both steps compute again; put it back and both read their first rows. Measured on 2026-11-29 with
+vectors `[3, 4]` and `[6, 8]`: lengths 5 and 10, then 50 and 100 at `scale: 10`, where a `Derive` named by its own
+ops alone still read 5 and 10. The store's listing says what a producer was made from (`# made from <name>` at the
+end of its description), and reading a kept record costs what it did (47 µs before and after, one small op
+wrapped).
+
+What that does not see, and what it costs:
+
+- A step before a `Derive` that is in no `Derive` itself. Its settings are part of no name: keep it inside one.
+- A step that builds a new record without `derive` leaves the name behind, so a `Derive` after it is named by its
+  own ops alone.
+- Two `Derive`s in a row are named in a row whether or not the second reads the first: change the first and the
+  second computes again. Two programs therefore share a step's rows only where the kept steps before it are the
+  same. A step that should not follow another goes before it, or into a graph of its own.
+- A record whose own data has an entry called `made_from` is refused, in words that say so.
+- A step that makes several records of one (`BoxesToRecords`) cannot be inside a `Derive`, which keeps one
+  record's values under that record's id; it is refused by name. Put it after, as above.
 
 `Derive` asks its ops what they are before every record. A setting changed on a built op between two records of one
 run is therefore noticed at the next record: its values are computed and kept under the new settings' name, and the
