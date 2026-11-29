@@ -168,6 +168,7 @@ def _number_type(name: Optional[str]) -> bool:
 class Histogram(Summary):
     """How a number each record holds is spread: the records falling into each of ``bins`` equal bins of its range.
 
+    The number is the entry itself, or what a ``Label`` naming no classes holds (a score written onto the record).
     A number that is not finite is left out. The answer's ``x`` is each bin's leading edge and its ``step`` the
     bins' width.
 
@@ -182,6 +183,8 @@ class Histogram(Summary):
 
     @classmethod
     def reads(cls, field: Field) -> bool:
+        if field.type == "Label":  # one naming no classes may hold a number; one that names them is a class
+            return not field.classes
         return _number_type(field.dtype) if field.shape == () else field.shape is None and _number_type(field.type)
 
     def summarize(self, source: Any) -> Series:  # any source, view, stream or list of records
@@ -190,7 +193,8 @@ class Histogram(Summary):
         numbers: List[float] = []
         for place, record in self._walk(source, {self.entry}):
             value = record[self.entry]
-            held = value.item() if getattr(value, "ndim", None) == 0 else value
+            held = value.value if isinstance(value, Label) and not value.classes else value
+            held = held.item() if getattr(held, "ndim", None) == 0 else held
             if isinstance(held, bool) or not isinstance(held, (int, float)):
                 raise self._other(place, value, "a histogram counts one number a record")
             numbers.append(float(held))

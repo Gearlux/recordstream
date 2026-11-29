@@ -111,6 +111,17 @@ class TestHistogram:
         ):
             Histogram(entry="score").summarize(_Source([{"score": 0.1}, {"score": "high"}]))
 
+    def test_a_number_held_in_a_label_that_names_no_classes_is_counted(self) -> None:
+        records = [{"brightness": Label(0.1)}, {"brightness": Label(0.9)}, {"brightness": Label(np.float32(0.5))}]
+        series = Histogram(entry="brightness", bins=2).summarize(_Source(records))
+        assert series.lines["records"].tolist() == [1, 2] and series.x_label == "brightness"
+
+    def test_a_label_that_names_its_classes_is_a_class_and_no_number(self) -> None:
+        with pytest.raises(SummaryError, match=r"record 0 holds a Label under 'label' — a histogram counts one number"):
+            Histogram(entry="label").summarize(_Source(_records()))
+        with pytest.raises(SummaryError, match=r"record 0 holds a Label under 'kind' — a histogram counts one number"):
+            Histogram(entry="kind").summarize(_Source([{"kind": Label("dog")}]))
+
     def test_no_bins_is_refused(self) -> None:
         with pytest.raises(SummaryError, match="bins must be 1 or more, got 0"):
             Histogram(entry="score", bins=0).summarize(_Source(_records()))
@@ -186,6 +197,11 @@ class TestWhichSummariesADatasetAllows:
     def test_each_entry_a_summary_reads_names_its_summaries_and_the_rest_are_left_out(self) -> None:
         allowed = summaries_for(describe(_Source(_records())).fields)
         assert allowed == {"boxes": [BoxSizes, ClassCounts], "label": [ClassCounts], "score": [Histogram]}
+
+    def test_a_label_that_names_no_classes_may_be_a_number_or_a_class(self) -> None:
+        records = [{"brightness": Label(0.25), "label": Label(0, CLASSES)}]
+        allowed = summaries_for(describe(_Source(records)).fields)
+        assert allowed == {"brightness": [ClassCounts, Histogram], "label": [ClassCounts]}
 
     def test_a_dataset_without_boxes_is_offered_none_for_them(self) -> None:
         records = [{"label": Label(0, CLASSES), "name": "a.png"}]
