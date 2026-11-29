@@ -88,7 +88,17 @@ from recordstream.outputs import (
     restoration_output,
     segmentation_output,
 )
-from recordstream.payloads import Axis, Overlay, Raster
+from recordstream.payloads import (
+    Axis,
+    Overlay,
+    PayloadError,
+    Raster,
+    Scatter,
+    Series,
+    Table,
+    payload_from_json,
+    payload_json,
+)
 from recordstream.predictions import ClassificationPredictionsSink, PredictionsSink
 from recordstream.processing import DatasetProcessor
 from recordstream.projection import (
@@ -132,6 +142,7 @@ from recordstream.sources import (
     RangeSource,
     SplitName,
 )
+from recordstream.summaries import BoxSizes, ClassCounts, Histogram, Summary, SummaryError, summaries_for
 from recordstream.transform import FunctionTransform, Pipeline, Transform, as_transform
 from recordstream.uri import SupportsDatasetIdentity, dataset_uri, dataset_uris, dataset_url
 from recordstream.views import ImageView, View, ViewError, views_for
@@ -270,6 +281,18 @@ __all__ = [
     "View",
     "ViewError",
     "views_for",
+    "PayloadError",
+    "Scatter",
+    "Series",
+    "Table",
+    "payload_from_json",
+    "payload_json",
+    "BoxSizes",
+    "ClassCounts",
+    "Histogram",
+    "Summary",
+    "SummaryError",
+    "summaries_for",
     # ---- projection ----
     "SupportsProjection",
     "first_value",

@@ -103,6 +103,15 @@ def test_drawing_view_classes_tagged() -> None:
     assert not ({"ImageView"} & get_registry().list_classes(category="op"))
 
 
+def test_summary_classes_tagged() -> None:
+    from recordstream.summaries import BoxSizes, ClassCounts, Histogram
+
+    for summary in (BoxSizes, ClassCounts, Histogram):
+        assert summary.__confluid_category__ == "summary"
+    assert {"BoxSizes", "ClassCounts", "Histogram"} <= get_registry().list_classes(category="summary")
+    assert not ({"BoxSizes", "ClassCounts", "Histogram"} & get_registry().list_classes(category="op"))
+
+
 def test_op_group_tags() -> None:
     assert Threshold.__confluid_group__ == "numpy"
     assert ConnectedComponents.__confluid_group__ == "numpy"

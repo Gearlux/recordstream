@@ -23,7 +23,7 @@ document); storage sinks write them. On top sits the runnable layer: `recordstre
 | storage | `storage/`: `hdf5`, `zarr`, `directory`, `query`, `cache`, `derived` |
 | batching | `collate.py`, `batch.py` (read-back), `keras.py`, `loaders.py` |
 | boundaries | `projection.py`, `uri.py`, `record_id.py`, `frames.py`, `labels.py`, `outputs.py`, `predictions.py` |
-| drawing | `describe.py` (`describe`, `describe_record`), `payloads.py` (`Raster`, `Overlay`, `Axis`), `views.py` (`View`, `ImageView`, `views_for`) |
+| drawing | `describe.py` (`describe`, `describe_record`), `payloads.py` (`Raster`, `Overlay`, `Axis`; `Series`, `Scatter`, `Table`, `payload_json`), `views.py` (`View`, `ImageView`, `views_for`), `summaries.py` (`Summary`, `ClassCounts`, `Histogram`, `BoxSizes`, `summaries_for`) |
 | runnables | `runnable.py`, `workflow.py`, `processing.py`, `cli.py`; `discovery.py` |
 
 Executed examples: `examples/*.py`; notebook: `notebooks/01 - cat_exploration.ipynb`.
@@ -487,6 +487,23 @@ Usage: [`docs/views.md`](docs/views.md); reasons: §38.
   refuses by name one that has no `draws`. A module holding views gets its own entry point (`recordstream-views`).
   No `register_view`, no list of views kept anywhere. (`tests/test_views.py::TestWhichViewsADatasetAllows`,
   `tests/test_categories.py::test_drawing_view_classes_tagged`)
+- **What is no picture says what it is** (§46): `Series`, `Scatter` and `Table` (`payloads.py`) are checked where
+  they are built (`PayloadError`: a line of another length than `x`, an id used twice, columns of different
+  lengths, a matrix that does not match its labels), and `payload_json` writes each as ONE JSON form naming its kind
+  under `payload`, read back by `payload_from_json`. Never hand a reader bare arrays to tell apart by shape —
+  measured, the rule "the rising array is the axis" drew a spectrum with falling frequencies as points and four
+  constellation points as a line — and never a second JSON form for one of the three. Lines and columns are LISTS in
+  the form (a reader may sort keys); a number that is not finite is `null`. A `Raster` has no JSON form.
+  (`tests/test_payloads.py::TestASeriesIsLinesOverOneAxis`, `::TestAScatterIsPointsWithAnId`,
+  `::TestATableIsColumnsOrAMatrix`, `::TestAPayloadsJsonForm`)
+- **A summary is found by its category and answers a payload** (§46): `@configurable(category="summary")` on a
+  `Summary` — `reads(field)` says which entries it reads, `summarize(source)` folds a dataset into a `Series`, a
+  `Scatter` or a `Table`. It reads through `projection.project` with the ONE entry it names (plus `record_id` where
+  it names points), so a source's own projection is used, and it runs on whatever it is handed — a part of a
+  dataset is summarized as that part. A point of `BoxSizes` is named `derived_id(record id, box_region(entry,
+  place))`, the id `BoxesToRecords` gives that box: never a spelling of its own. A box's class is read through
+  `views._columns`, as an overlay's is. `summaries_for(fields)` mirrors `views_for`. The module has its own entry
+  point (`recordstream-summaries`). (`tests/test_summaries.py`, `tests/test_categories.py::test_summary_classes_tagged`)
 - **A dataset is described from ONE record** (`describe(source)` → `DatasetSpec`, §42): the first, by its index
   where the source has one, else by walking to it — never a second record, never a walk of the source. Identity is
   `dataset_uri`, the length `len()` (`None` for a dataset that can only be walked), the class names the first the

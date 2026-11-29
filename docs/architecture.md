@@ -3188,3 +3188,55 @@ kept.producer                    # follows no keeping step: producer_hash([Embed
 **What you may change.** Let a `Derive` name the entries it reads, so that it follows only the steps that wrote
 them. Not a `Derive` named by its own ops alone, not the entry as a text, and not a second place that chains the
 names: `Derive._ready` is the one.
+
+## 46. What is no picture says what it is, and a dataset is summarized as one of them (`Series`, `Scatter`, `Table`, 2026-11-29)
+
+**Context.** A drawing view answers a `Raster` (§38). Everything that is no picture — a spectrum, a histogram, a
+map of points, a table of counts, a confusion matrix — reached its reader as a bare mapping of arrays, and the
+reader told them apart by shape. One page's rule was: the first two arrays are the plot, the rising one is the axis,
+and where neither rises they are points. That rule was run on five payloads on 2026-11-29: a spectrum with rising
+frequencies was a line; the same spectrum with its frequencies falling was drawn as points; one whose level
+happened to rise was a line with the level along the axis; four constellation points listed in the order of their
+first coordinate were a line, and in another order points. Three of five wrong, and nothing in the data was wrong.
+Seventeen such shapes were counted across four programs, each with a drawing of its own.
+
+**Decision.** Three more payloads beside `Raster` and `Overlay`, each saying what it is: `Series` (the positions
+`x`, in any order, and one or more named lines of that length), `Scatter` (an id per point, two or three
+coordinates, optionally a value per point) and `Table` (named columns of one length, or a matrix with a label per
+row and per column). A payload that cannot be what it says is refused where it is built (`PayloadError`), so a
+wrong one never reaches a reader. `payload_json` writes each as ONE plain-JSON form naming its kind under `payload`;
+`payload_from_json` reads it back.
+
+A **summary** is the first thing that answers them: a class registered under the category `summary` that reads one
+entry of every record and folds a dataset into a payload — `ClassCounts` a `Table`, `Histogram` a `Series`,
+`BoxSizes` a `Scatter`. It mirrors a view: `reads(field)` where a view has `draws(field)`, `summaries_for` where
+there is `views_for`, settings as constructor parameters.
+
+**What was weighed.** A tag added to the mappings in use (`{"kind": "series", "freqs_hz": …}`): the reader still
+has to find which array is the axis. One `Chart` type with a `kind`: its fields would be the union of the three,
+most of them unused at a time, and the refusals could not be stated. `Raster.kind` and `Overlay.kind` already mean
+something else (a picture or values; boxes or a mask), so the three are told apart by their class and, in the JSON
+form, by `payload`. A summary as an op in a stream: an op sees one record, and a fold needs the walk.
+
+**Consequences.** In the JSON form lines and columns are lists, because a reader may sort a mapping's keys (a
+script engine does, for names that look like numbers); a number that is not finite is `null`, since JSON has no
+word for it. A `Raster` has no JSON form — its cells go as a picture. A summary reads through
+`projection.project` with the one entry it names, so a source that can leave pictures undecoded does. `BoxSizes`
+names a point as `BoxesToRecords` names the record of that box (`derived_id`, `box_region`), so a point leads to
+its box. `Histogram` holds every number it reads before it bins them: one float a record.
+
+Not done here: no program draws these payloads yet, and none of the seventeen shapes is replaced — each is its
+own change, in the program that builds it.
+
+**Example.**
+
+```python
+ClassCounts(entry="boxes").summarize(pictures).rows()
+# [{'class': 'cat', 'boxes': 2, 'records': 2}, {'class': 'dog', 'boxes': 4, 'records': 3},
+#  {'class': 'bird', 'boxes': 0, 'records': 0}]
+payload_json(BoxSizes(entry="boxes").summarize(pictures))["payload"]        # 'scatter'
+```
+
+**What you may change.** Add a summary, or a field a payload needs to be drawn without guessing (`Series.step` is
+one: the width of the bins its values count). Not a second JSON form for a payload, not bare arrays handed to a
+reader, and not a payload built without its checks.

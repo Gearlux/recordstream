@@ -3,12 +3,16 @@
 > Runnable tour: [`examples/view_record.py`](../examples/view_record.py) — one record described, its picture
 > rendered once and coloured three ways, a thumbnail, its boxes placed on the picture; then a whole dataset
 > described and the views its entries allow, a view of one's own among them.
+> [`examples/summarize_dataset.py`](../examples/summarize_dataset.py) — a dataset summarized as a table, a
+> series and a scatter, a part of it summarized, each answer written as JSON that names its kind.
 
 A viewer asks the same things of every dataset: which entries its records hold, which of them are pictures, how
 large they are, whether a picture is a photograph or a plane of measured numbers, and which boxes lie on it.
 `describe` answers for a dataset and `describe_record` for one record; `ImageView` draws an entry as a **payload** —
 what is drawn, before it is coloured — so the same answer serves a thumbnail, a preview, another colormap and
-another range; `views_for` says which views a dataset's entries allow.
+another range; `views_for` says which views a dataset's entries allow. A dataset as a whole is summarized by
+`ClassCounts`, `Histogram` and `BoxSizes`, which answer the payloads that are no picture: a `Table`, a `Series`
+and a `Scatter`.
 
 (A *drawing view* is not a *view source*. A view source — a split, a range, a filter — shows part of a dataset; see
 [sources.md](sources.md). A drawing view shows one record.)
@@ -363,6 +367,96 @@ Every refusal is a `ViewError` — a `RecordstreamError` and a `ValueError` — 
 
 A class registered as a view that cannot say what it draws is refused by name when `views_for` is asked:
 `Lost is registered as a view and has no draws(field) — a drawing view says which entries it draws`.
+
+## What is no picture (`Series`, `Scatter`, `Table`)
+
+Lines, points and tables are payloads too, and each says what it is. Two arrays do not: read by their shape alone
+they may be a line, points, or a line with its axes swapped. A reader that guessed "the rising array is the axis"
+drew a spectrum whose frequencies fall as points, and four constellation points listed in the order of their first
+coordinate as a line.
+
+| payload | holds | refused where it is built |
+| --- | --- | --- |
+| `Series` | `x` — every sample's position, rising or falling — and one or more named `lines` of that length; a label and a unit for each direction; `step` when the values count bins | `the line 'level' has 3 values for 4 positions`; no line at all |
+| `Scatter` | an id per point, `x` and `y` (and `z`), optionally a `value` per point — a number or a class name | `the id 'a' names more than one point`; counts that differ |
+| `Table` | named `columns` of one length — or a `matrix` with a label per row and per column | `the column 'boxes' has 1 values and 'class' has 2`; `the matrix has 2 rows and 2 row labels, 2 columns and 3 column labels`; both forms at once, or neither |
+
+Every refusal is a `PayloadError` — a `RecordstreamError` and a `ValueError`.
+
+### One JSON form
+
+`payload_json` writes a payload as plain JSON that names its kind under `payload`, and `payload_from_json` reads it
+back. A page or a tool reads that word, never the shape:
+
+```python
+from recordstream import Series, payload_from_json, payload_json
+
+spectrum = Series(x=[2.43e9, 2.42e9, 2.41e9], lines={"level": [-90.0, -62.0, float("nan")]},
+                  x_label="frequency", x_unit="Hz", y_label="level", y_unit="dBm")
+payload_json(spectrum)
+# {"payload": "series",
+#  "x": {"label": "frequency", "unit": "Hz", "values": [2430000000.0, 2420000000.0, 2410000000.0]},
+#  "y": {"label": "level", "unit": "dBm"},
+#  "lines": [{"name": "level", "values": [-90.0, -62.0, null]}]}
+payload_from_json(payload_json(spectrum))        # a Series again
+```
+
+Lines and columns are lists, so their order survives a reader that sorts keys. A number that is not finite is
+`null` — a gap — and is NaN when read back. A table of columns is `{"payload": "table", "columns": [{"name", "values"}, …]}`;
+a matrix is `{"payload": "table", "matrix": {"values", "rows": {"title", "labels"}, "columns": {"title", "labels"}}}`.
+A `Raster` has no JSON form: it is sent as a picture (`Raster.rgb`), with its axes and overlays beside it.
+
+## A dataset, counted (`summaries_for`, `ClassCounts`, `Histogram`, `BoxSizes`)
+
+A view draws one record. A summary reads one entry of every record and answers one of the payloads above:
+
+```python
+from recordstream import BoxSizes, ClassCounts, Histogram, describe, summaries_for
+
+summaries_for(describe(pictures).fields)
+# {'boxes': [BoxSizes, ClassCounts], 'label': [ClassCounts], 'sharpness': [Histogram]}
+
+ClassCounts(entry="boxes").summarize(pictures).rows()          # a Table
+# [{'class': 'cat', 'boxes': 2, 'records': 2}, {'class': 'dog', 'boxes': 4, 'records': 3},
+#  {'class': 'bird', 'boxes': 0, 'records': 0}]
+
+spread = Histogram(entry="sharpness", bins=4).summarize(pictures)   # a Series
+spread.x.tolist(), spread.lines["records"].tolist(), spread.step
+# ([0.1, 0.3, 0.5, 0.7], [2, 0, 0, 2], 0.2)
+
+sizes = BoxSizes(entry="boxes").summarize(pictures)            # a Scatter
+sizes.ids[:2], sizes.x.tolist()[:2], sizes.y.tolist()[:2], sizes.value[:2]
+# (['pets#0@boxes.0', 'pets#0@boxes.1'], [10.0, 20.0], [20.0, 10.0], ['cat', 'dog'])
+```
+
+| summary | reads | answers |
+| --- | --- | --- |
+| `ClassCounts` | a set of boxes, or a label | a `Table`: per class its boxes and the records holding one — of a label, the records of that class. A class the entry names and nothing is counted for has a row of zeros. |
+| `Histogram` | one number a record | a `Series`: the records falling into each of `bins` equal bins; `x` is each bin's leading edge, `step` its width. A number that is not finite is left out. |
+| `BoxSizes` | a set of boxes | a `Scatter`: a point per box at its width and height, its value the box's class. A point's id is the box's own — `<record id>@<entry>.<place>`, what a [record made of that box](sources.md#a-record-per-box-boxestorecords) carries. |
+
+A summary reads only the entry it names (through the source's own projection where it has one), and runs on what it
+is handed. A part of a dataset is summarized as that part, and its boxes keep the ids they have in the whole:
+
+```python
+part = RangeSource(pictures, start=2)
+ClassCounts(entry="boxes").summarize(part).rows()[1]     # {'class': 'dog', 'boxes': 2, 'records': 1}
+BoxSizes(entry="boxes").summarize(part).ids              # ['pets#3@boxes.0', 'pets#3@boxes.1', 'pets#3@boxes.2']
+```
+
+The summaries are the classes registered under the discovery category `summary`, found as the views are. One of
+your own says which entries it reads (`reads(field)`) and folds a dataset (`summarize(source)`), and is registered
+with `@configurable(category="summary")`; its settings are its constructor parameters.
+
+A summary refuses with a `SummaryError` — a `RecordstreamError` and a `ValueError`:
+
+| asked | the refusal |
+| --- | --- |
+| an entry the records lack | `record 0 has no entry 'nope' — it has: boxes, image, label, sharpness` |
+| an entry of another kind | `record 0 holds a float under 'sharpness' — BoxSizes reads a set of boxes` |
+| a histogram of what is no number | `record 0 holds a Label under 'label' — a histogram counts one number a record` |
+| boxes without labels, counted by class | `the boxes of record 0 under 'boxes' carry no labels` |
+| `bins=0` | `bins must be 1 or more, got 0` |
 
 ## A view in a config
 

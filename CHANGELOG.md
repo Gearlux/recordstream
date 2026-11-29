@@ -31,6 +31,17 @@ All notable changes to this project are documented here. The format follows
   built with, so its settings must not be changed after it is built.
 
 ### Added
+- **`Series`, `Scatter` and `Table`** (`recordstream.payloads`) — the payloads that are no picture: lines over one
+  axis, points with an id, and rows under named columns or a matrix with labelled sides. Each is refused where it
+  is built when it cannot be what it says (`PayloadError`), and `payload_json` writes each as one JSON form that
+  names its kind (`{"payload": "series", …}`), read back by `payload_from_json` — so a page or a tool reads the
+  word and never guesses from a shape.
+- **Dataset summaries** (`recordstream.summaries`, category `summary`) — a fold over a dataset's records that
+  answers one of those payloads: `ClassCounts` (a `Table`: per class its boxes and the records holding one),
+  `Histogram` (a `Series`: the records in each bin of a number) and `BoxSizes` (a `Scatter`: a point per box, named
+  by the box's own id). A summary reads only the entry it names and runs on a part of a dataset as on the whole;
+  `summaries_for(fields)` lists the ones a dataset's entries allow, and a `Summary` of your own joins them by its
+  category. Runnable: `examples/summarize_dataset.py`.
 - **A record has an id** — `record_ids(source)` names every record `<dataset>#<key>`, the same through any view of
   its dataset (a split, a range, a filter, a concatenation); `IdentifiedSource` writes it into each record under
   `record_id`. A source with its own name for a record answers `record_keys()` (`FilesSource`: the file's path under

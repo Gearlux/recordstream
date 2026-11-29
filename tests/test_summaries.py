@@ -1,0 +1,224 @@
+"""Dataset summaries — a fold over a dataset's records that answers a payload (``recordstream.summaries``)."""
+
+import json
+from typing import Any, Collection, Dict, Iterator, List
+
+import numpy as np
+import pytest
+from confluid.registry import get_registry
+
+from recordstream import RECORD_ID, Boxes, Label, describe
+from recordstream.payloads import Scatter, Series, Table, payload_json
+from recordstream.sources.range import RangeSource
+from recordstream.summaries import BoxSizes, ClassCounts, Histogram, Summary, SummaryError, summaries_for
+
+CLASSES = ["cat", "dog", "bird"]
+
+
+def _records() -> List[Dict[str, Any]]:
+    """Four pictures: six boxes — two cats, four dogs, no bird — and one picture without a box."""
+
+    def boxes(rows: List[List[int]], labels: List[int]) -> Boxes:
+        return Boxes(boxes=rows, labels=labels, classes=CLASSES)
+
+    return [
+        {"boxes": boxes([[0, 0, 10, 20], [5, 5, 25, 15]], [0, 1]), "label": Label(0, CLASSES), "score": 0.1},
+        {"boxes": boxes([[0, 0, 4, 4]], [1]), "label": Label(1, CLASSES), "score": 0.2},
+        {"boxes": boxes([], []), "label": Label(1, CLASSES), "score": 0.8},
+        {
+            "boxes": boxes([[2, 2, 12, 8], [0, 0, 30, 30], [1, 1, 3, 5]], [1, 1, 0]),
+            "label": Label(0, CLASSES),
+            "score": 0.9,
+        },
+    ]
+
+
+class _Source:
+    """An indexable dataset named ``set``; its records are named by their place."""
+
+    dataset_uri = "set"
+
+    def __init__(self, records: List[Dict[str, Any]]) -> None:
+        self.records = records
+
+    def __len__(self) -> int:
+        return len(self.records)
+
+    def __getitem__(self, index: int) -> Dict[str, Any]:
+        if not 0 <= index < len(self.records):
+            raise IndexError(index)
+        return {"image": np.zeros((40, 40, 3), dtype=np.uint8), **self.records[index]}
+
+
+class _Projecting(_Source):
+    """A source that can hand out some entries only, and notes which were asked for."""
+
+    def __init__(self, records: List[Dict[str, Any]]) -> None:
+        super().__init__(records)
+        self.asked: List[Collection[str]] = []
+        self.read_in_full = 0
+
+    def __getitem__(self, index: int) -> Dict[str, Any]:
+        self.read_in_full += 1
+        return super().__getitem__(index)
+
+    def project(self, keys: Collection[str]) -> Iterator[Dict[str, Any]]:
+        self.asked.append(set(keys))
+        for record in self.records:
+            yield {key: record[key] for key in keys if key in record}
+
+
+class TestClassCounts:
+    def test_the_boxes_of_each_class_and_the_records_holding_one(self) -> None:
+        table = ClassCounts(entry="boxes").summarize(_Source(_records()))
+        assert isinstance(table, Table)
+        assert table.columns == {"class": ["cat", "dog", "bird"], "boxes": [2, 4, 0], "records": [2, 3, 0]}
+
+    def test_a_label_counts_the_records_of_each_class(self) -> None:
+        table = ClassCounts(entry="label").summarize(_Source(_records()))
+        assert table.columns == {"class": ["cat", "dog", "bird"], "records": [2, 2, 0]}
+
+    def test_without_class_names_the_labels_are_counted_as_they_are_in_their_own_order(self) -> None:
+        records = [
+            {"boxes": Boxes(boxes=[[0, 0, 1, 1], [0, 0, 2, 2]], labels=["dog", "cat"])},
+            {"boxes": Boxes(boxes=[[0, 0, 1, 1]], labels=["dog"])},
+        ]
+        table = ClassCounts(entry="boxes").summarize(_Source(records))
+        assert table.columns == {"class": ["cat", "dog"], "boxes": [1, 2], "records": [1, 2]}
+
+    def test_boxes_without_labels_are_refused(self) -> None:
+        with pytest.raises(SummaryError, match=r"the boxes of record 0 under 'boxes' carry no labels"):
+            ClassCounts(entry="boxes").summarize(_Source([{"boxes": Boxes(boxes=[[0, 0, 1, 1]])}]))
+
+
+class TestHistogram:
+    def test_the_records_falling_into_each_bin_of_a_number(self) -> None:
+        series = Histogram(entry="score", bins=4).summarize(_Source(_records()))
+        assert isinstance(series, Series)
+        assert series.x.tolist() == pytest.approx([0.1, 0.3, 0.5, 0.7]) and series.step == pytest.approx(0.2)
+        assert {name: line.tolist() for name, line in series.lines.items()} == {"records": [2, 0, 0, 2]}
+        assert (series.x_label, series.y_label) == ("score", "records")
+
+    def test_a_number_that_is_not_finite_is_left_out(self) -> None:
+        numbers: List[Any] = [0.1, float("nan"), 0.9, np.float32(0.5)]
+        records = [{"score": number} for number in numbers]
+        series = Histogram(entry="score", bins=2).summarize(_Source(records))
+        assert int(series.lines["records"].sum()) == 3
+
+    def test_a_value_that_is_no_number_is_refused_with_its_record(self) -> None:
+        with pytest.raises(
+            SummaryError, match=r"record 1 holds a str under 'score' — a histogram counts one number a record"
+        ):
+            Histogram(entry="score").summarize(_Source([{"score": 0.1}, {"score": "high"}]))
+
+    def test_no_bins_is_refused(self) -> None:
+        with pytest.raises(SummaryError, match="bins must be 1 or more, got 0"):
+            Histogram(entry="score", bins=0).summarize(_Source(_records()))
+
+
+class TestBoxSizes:
+    def test_a_point_per_box_named_by_the_box(self) -> None:
+        scatter = BoxSizes(entry="boxes").summarize(_Source(_records()))
+        assert isinstance(scatter, Scatter)
+        assert scatter.ids == [
+            "set#0@boxes.0",
+            "set#0@boxes.1",
+            "set#1@boxes.0",
+            "set#3@boxes.0",
+            "set#3@boxes.1",
+            "set#3@boxes.2",
+        ]
+        assert scatter.x.tolist() == [10.0, 20.0, 4.0, 10.0, 30.0, 2.0] and scatter.y.tolist() == [
+            20.0,
+            10.0,
+            4.0,
+            6.0,
+            30.0,
+            4.0,
+        ]
+        assert scatter.value == ["cat", "dog", "dog", "dog", "dog", "cat"]
+        assert (scatter.x_label, scatter.x_unit, scatter.y_label, scatter.y_unit) == ("width", "px", "height", "px")
+        assert scatter.value_label == "class"
+
+    def test_a_record_that_carries_its_id_is_named_by_it(self) -> None:
+        records = [{**record, RECORD_ID: f"$DATA_ROOT#pictures/{place}.png"} for place, record in enumerate(_records())]
+        scatter = BoxSizes(entry="boxes").summarize(_Source(records))
+        assert scatter.ids[:3] == [
+            "$DATA_ROOT#pictures/0.png@boxes.0",
+            "$DATA_ROOT#pictures/0.png@boxes.1",
+            "$DATA_ROOT#pictures/1.png@boxes.0",
+        ]
+
+    def test_boxes_without_labels_have_no_value(self) -> None:
+        scatter = BoxSizes(entry="boxes").summarize(_Source([{"boxes": Boxes(boxes=[[0, 0, 3, 5]])}]))
+        assert scatter.value is None and scatter.x.tolist() == [3.0] and scatter.y.tolist() == [5.0]
+
+
+class TestASummaryRunsOnWhatItIsHanded:
+    def test_a_part_of_a_dataset_is_summarized_as_that_part_with_the_whole_datasets_ids(self) -> None:
+        part = RangeSource(_Source(_records()), start=2)
+        assert ClassCounts(entry="boxes").summarize(part).columns["boxes"] == [1, 2, 0]
+        assert BoxSizes(entry="boxes").summarize(part).ids == ["set#3@boxes.0", "set#3@boxes.1", "set#3@boxes.2"]
+
+    def test_only_the_entry_it_needs_is_read(self) -> None:
+        source = _Projecting(_records())
+        ClassCounts(entry="boxes").summarize(source)
+        Histogram(entry="score").summarize(source)
+        assert source.asked == [{"boxes"}, {"score"}] and source.read_in_full == 0
+
+    def test_an_entry_the_records_lack_is_refused_with_what_they_hold(self) -> None:
+        with pytest.raises(SummaryError, match=r"record 0 has no entry 'nope' — it has: boxes, image, label, score"):
+            ClassCounts(entry="nope").summarize(_Source(_records()))
+
+    def test_an_entry_of_another_kind_is_refused(self) -> None:
+        with pytest.raises(SummaryError, match=r"record 0 holds a float under 'score' — BoxSizes reads a set of boxes"):
+            BoxSizes(entry="score").summarize(_Source(_records()))
+
+    def test_every_answer_has_a_json_form(self) -> None:
+        source = _Source(_records())
+        answers = [ClassCounts(entry="boxes"), Histogram(entry="score"), BoxSizes(entry="boxes")]
+        forms = [payload_json(summary.summarize(source)) for summary in answers]
+        assert [form["payload"] for form in forms] == ["table", "series", "scatter"]
+        json.dumps(forms, allow_nan=False)
+
+
+class TestWhichSummariesADatasetAllows:
+    def test_each_entry_a_summary_reads_names_its_summaries_and_the_rest_are_left_out(self) -> None:
+        allowed = summaries_for(describe(_Source(_records())).fields)
+        assert allowed == {"boxes": [BoxSizes, ClassCounts], "label": [ClassCounts], "score": [Histogram]}
+
+    def test_a_dataset_without_boxes_is_offered_none_for_them(self) -> None:
+        records = [{"label": Label(0, CLASSES), "name": "a.png"}]
+        assert summaries_for(describe(_Source(records)).fields) == {"label": [ClassCounts]}
+
+    def test_a_summary_named_for_an_entry_summarizes_it(self) -> None:
+        source = _Source(_records())
+        for entry, summaries in summaries_for(describe(source).fields).items():
+            for summary in summaries:
+                assert isinstance(summary(entry=entry).summarize(source), (Series, Scatter, Table)), (entry, summary)
+
+    def test_a_summary_is_found_by_its_category(self) -> None:
+        assert {"BoxSizes", "ClassCounts", "Histogram"} <= get_registry().list_classes(category="summary")
+
+    def test_a_summary_that_reads_nothing_and_folds_nothing_says_so(self) -> None:
+        assert Summary.reads(describe(_Source(_records())).fields["boxes"]) is False
+        with pytest.raises(NotImplementedError, match="Summary folds nothing itself"):
+            Summary(entry="boxes").summarize(_Source(_records()))
+
+    def test_a_class_in_the_category_that_cannot_say_what_it_reads_is_refused_by_name(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        class Lost:
+            pass
+
+        registry = get_registry()
+        listed, found = registry.list_classes, registry.get_class
+
+        def with_lost(**kwargs: Any) -> Any:
+            names = listed(**kwargs)
+            return names | {"Lost"} if kwargs.get("category") == "summary" else names
+
+        monkeypatch.setattr(registry, "list_classes", with_lost)
+        monkeypatch.setattr(registry, "get_class", lambda name, **kw: Lost if name == "Lost" else found(name, **kw))
+        with pytest.raises(SummaryError, match=r"Lost is registered as a summary and has no reads\(field\)"):
+            summaries_for(describe(_Source(_records())).fields)

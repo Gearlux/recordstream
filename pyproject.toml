@@ -173,6 +173,8 @@ recordstream-ops-structure = "recordstream.ops.structure"
 # scan does not recurse into submodules; a discovery service then lists it under the `view` category (entry-point
 # changes need an editable reinstall before discovery sees the module).
 recordstream-views = "recordstream.views"
+# ClassCounts, Histogram, BoxSizes (dataset summaries): the same reason, listed under the `summary` category.
+recordstream-summaries = "recordstream.summaries"
 # The runnable orchestration layer: DatasetProcessor (generic source→sink runner) and the
 # workflow combinators (Sequence/Conditional/Switch + PathExists/Not/AllOf/AnyOf predicates).
 # Discovered as @configurable runnables; run via `recordstream run`.

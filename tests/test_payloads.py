@@ -1,11 +1,24 @@
 """The payloads a drawing view answers with: a raster before it is coloured, and the boxes lying on it."""
 
+import json
+from typing import Any
+
 import numpy as np
 import pytest
 
 from recordstream.frames import IDENTITY
 from recordstream.ops.image import Colormap, ConvertToImage, value_to_image
-from recordstream.payloads import Axis, Overlay, Raster
+from recordstream.payloads import (
+    Axis,
+    Overlay,
+    PayloadError,
+    Raster,
+    Scatter,
+    Series,
+    Table,
+    payload_from_json,
+    payload_json,
+)
 
 
 def _plane(seed: int = 0, shape: "tuple[int, int]" = (12, 20)) -> np.ndarray:
@@ -124,3 +137,146 @@ class TestAMaskAsAnOverlay:
     def test_a_set_of_boxes_is_the_kind_an_overlay_is_unless_told(self) -> None:
         boxes = Overlay(name="b", boxes=np.array([[0.0, 0.0, 1.0, 1.0]]), canvas=(4, 4))
         assert boxes.kind == "boxes" and boxes.cells is None and boxes.classes is None
+
+
+class TestASeriesIsLinesOverOneAxis:
+    def test_it_holds_its_positions_in_the_order_given_rising_or_falling(self) -> None:
+        falling = np.array([2.43e9, 2.42e9, 2.41e9, 2.40e9])
+        series = Series(x=falling, lines={"level": [-90.0, -62.0, -60.0, -91.0]}, x_label="frequency", x_unit="Hz")
+        assert series.x.tolist() == falling.tolist() and series.lines["level"].tolist() == [-90.0, -62.0, -60.0, -91.0]
+        assert (series.x_label, series.x_unit, series.y_label, series.y_unit, series.step) == (
+            "frequency",
+            "Hz",
+            "",
+            "",
+            None,
+        )
+
+    def test_several_lines_share_the_axis_in_the_order_given(self) -> None:
+        series = Series(x=[0, 1, 2], lines={"held": [1, 2, 3], "1": [3, 2, 1]})
+        assert list(series.lines) == ["held", "1"]
+
+    def test_a_line_of_another_length_is_refused(self) -> None:
+        with pytest.raises(PayloadError, match=r"the line 'level' has 3 values for 4 positions"):
+            Series(x=[0, 1, 2, 3], lines={"level": [1, 2, 3]})
+
+    def test_a_series_without_a_line_is_refused(self) -> None:
+        with pytest.raises(PayloadError, match="a Series holds one or more lines"):
+            Series(x=[0, 1, 2], lines={})
+
+    def test_positions_that_are_no_row_of_numbers_are_refused(self) -> None:
+        with pytest.raises(PayloadError, match=r"x is one row of numbers, got shape \(2, 2\)"):
+            Series(x=[[0, 1], [2, 3]], lines={"a": [1, 2]})
+
+
+class TestAScatterIsPointsWithAnId:
+    def test_it_holds_an_id_and_two_coordinates_per_point(self) -> None:
+        scatter = Scatter(ids=["set#0", "set#1"], x=[1.0, 2.0], y=[3.0, 4.0], value=["cat", "dog"], value_label="class")
+        assert (
+            scatter.ids == ["set#0", "set#1"] and scatter.x.tolist() == [1.0, 2.0] and scatter.y.tolist() == [3.0, 4.0]
+        )
+        assert scatter.z is None and scatter.value == ["cat", "dog"]
+
+    def test_counts_that_differ_are_refused(self) -> None:
+        with pytest.raises(PayloadError, match=r"2 ids, 2 x, 3 y"):
+            Scatter(ids=["a", "b"], x=[1, 2], y=[1, 2, 3])
+        with pytest.raises(PayloadError, match=r"1 values for 2 points"):
+            Scatter(ids=["a", "b"], x=[1, 2], y=[1, 2], value=[0.5])
+        with pytest.raises(PayloadError, match=r"3 z for 2 points"):
+            Scatter(ids=["a", "b"], x=[1, 2], y=[1, 2], z=[1, 2, 3])
+
+    def test_an_id_used_twice_is_refused_by_name(self) -> None:
+        with pytest.raises(PayloadError, match=r"the id 'set#0' names more than one point"):
+            Scatter(ids=["set#0", "set#1", "set#0"], x=[1, 2, 3], y=[1, 2, 3])
+
+
+class TestATableIsColumnsOrAMatrix:
+    def test_named_columns_give_a_row_per_place(self) -> None:
+        table = Table(columns={"class": ["cat", "dog"], "boxes": [3, 1]})
+        assert table.rows() == [{"class": "cat", "boxes": 3}, {"class": "dog", "boxes": 1}]
+
+    def test_columns_of_different_lengths_are_refused(self) -> None:
+        with pytest.raises(PayloadError, match=r"the column 'boxes' has 1 values and 'class' has 2"):
+            Table(columns={"class": ["cat", "dog"], "boxes": [3]})
+
+    def test_a_matrix_has_a_label_per_row_and_per_column(self) -> None:
+        table = Table(matrix=[[5, 1], [0, 7], [2, 2]], row_labels=["a", "b", "c"], column_labels=["x", "y"])
+        assert table.matrix is not None and table.matrix.shape == (3, 2)
+        assert (table.row_title, table.column_title) == ("", "")
+        assert table.rows() == [{"": "a", "x": 5, "y": 1}, {"": "b", "x": 0, "y": 7}, {"": "c", "x": 2, "y": 2}]
+
+    def test_a_side_that_does_not_match_its_labels_is_refused(self) -> None:
+        with pytest.raises(
+            PayloadError, match=r"the matrix has 2 rows and 2 row labels, 2 columns and 3 column labels"
+        ):
+            Table(matrix=[[1, 2], [3, 4]], row_labels=["a", "b"], column_labels=["x", "y", "z"])
+
+    def test_a_table_is_one_or_the_other(self) -> None:
+        with pytest.raises(PayloadError, match="a Table holds named columns or a matrix, not both"):
+            Table(columns={"a": [1]}, matrix=[[1]], row_labels=["r"], column_labels=["c"])
+        with pytest.raises(PayloadError, match="a Table holds named columns or a matrix — it was given neither"):
+            Table()
+
+
+class TestAPayloadsJsonForm:
+    def _three(self) -> "list[Any]":
+        return [
+            Series(x=[0.0, 0.5, 1.0], lines={"a": [1.0, 2.0, 3.0], "b": [3, 2, 1]}, x_label="t", x_unit="s", step=0.5),
+            Scatter(
+                ids=["s#0@boxes.0", "s#1@boxes.0"],
+                x=[4.0, 8.0],
+                y=[2.0, 6.0],
+                z=[0.0, 1.0],
+                value=["cat", 2],
+                x_label="width",
+                x_unit="px",
+                y_label="height",
+                y_unit="px",
+                value_label="class",
+            ),
+            Table(columns={"class": ["cat", "dog"], "boxes": [3, 1]}),
+            Table(
+                matrix=[[5, 1], [0, 7]],
+                row_labels=["cat", "dog"],
+                column_labels=["cat", "dog"],
+                row_title="true",
+                column_title="predicted",
+            ),
+        ]
+
+    def test_the_form_says_what_the_payload_is(self) -> None:
+        assert [payload_json(payload)["payload"] for payload in self._three()] == [
+            "series",
+            "scatter",
+            "table",
+            "table",
+        ]
+
+    def test_the_form_is_plain_json(self) -> None:
+        for payload in self._three():
+            json.loads(json.dumps(payload_json(payload), allow_nan=False))
+
+    def test_a_payload_read_back_from_its_form_is_the_same_payload(self) -> None:
+        for payload in self._three():
+            again = payload_from_json(json.loads(json.dumps(payload_json(payload))))
+            assert type(again) is type(payload) and payload_json(again) == payload_json(payload)
+        series = payload_from_json(payload_json(self._three()[0]))
+        assert isinstance(series, Series) and list(series.lines) == ["a", "b"] and series.step == 0.5
+
+    def test_lines_keep_their_order_whatever_their_names(self) -> None:
+        form = payload_json(Series(x=[0, 1], lines={"10": [1, 2], "2": [3, 4]}))
+        assert [line["name"] for line in form["lines"]] == ["10", "2"]
+
+    def test_a_number_that_is_not_finite_is_a_gap(self) -> None:
+        form = payload_json(Series(x=[0.0, 1.0, 2.0], lines={"a": [1.0, float("nan"), float("inf")]}))
+        assert form["lines"][0]["values"] == [1.0, None, None]
+        again = payload_from_json(form)
+        assert isinstance(again, Series) and np.isnan(again.lines["a"][1:]).all()
+
+    def test_a_form_of_no_known_payload_is_refused(self) -> None:
+        with pytest.raises(PayloadError, match=r"'pie' is no payload — a form says series, scatter or table"):
+            payload_from_json({"payload": "pie"})
+
+    def test_a_raster_has_no_json_form(self) -> None:
+        with pytest.raises(PayloadError, match="a Raster is sent as a picture"):
+            payload_json(Raster(data=np.zeros((2, 2), dtype=np.uint8)))  # type: ignore[arg-type]  # the refusal

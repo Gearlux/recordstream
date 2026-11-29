@@ -9,16 +9,28 @@ to the record:
 * :class:`Overlay` — what lies on a raster: a set of boxes, each box with its columns, or a mask of class ids;
 * :class:`Raster` — the pixels or values, their two axes, their range and their overlays.
 
+What is no picture is one of three more, each saying what it is so that nothing reading it has to guess from its
+shape — two arrays may be a line, or points, or a line with its axes swapped:
+
+* :class:`Series` — one or more lines over one axis (a spectrum, a histogram);
+* :class:`Scatter` — points, each with an id (a point per box, per record);
+* :class:`Table` — rows under named columns, or a matrix with a label per row and per column.
+
+Each is checked where it is built (:class:`PayloadError`), and :func:`payload_json` writes it as one plain-JSON form
+that names its kind, read back by :func:`payload_from_json`.
+
 The colours are the one renderer's: :func:`recordstream.ops.image.normalize_to_uint8` quantizes and the colormap
 table of :mod:`recordstream.ops.image` colours, so a payload coloured here and a value drawn by ``value_to_image``
 agree byte for byte.
 """
 
+import math
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Literal, Optional, Tuple, overload
+from typing import Any, Dict, List, Literal, Mapping, Optional, Tuple, Union, overload
 
 import numpy as np
 
+from recordstream.exceptions import RecordstreamError
 from recordstream.frames import IDENTITY, FrameMap, map_boxes
 
 # The colormap table is the renderer's own: a second one here could colour a payload unlike a preview.
@@ -155,4 +167,299 @@ class Raster:
         return np.array(_apply_colormap(normalize_to_uint8(self.data, bottom, top), colormap))
 
 
-__all__ = ["Axis", "Overlay", "OverlayKind", "Raster", "RasterKind"]
+class PayloadError(RecordstreamError, ValueError):
+    """A payload that cannot be what it says — lines of different lengths, an id used twice, columns that do not
+    line up — or a JSON form that is no payload."""
+
+
+def _row(values: Any, what: str) -> np.ndarray:  # a list or an array
+    """``values`` as one row of numbers; anything else is refused by ``what`` it was meant to be."""
+    row = np.asarray(values)
+    if row.ndim != 1 or (row.size and row.dtype.kind not in "iufb"):
+        said = f"shape {row.shape}" if row.ndim != 1 else f"shape {row.shape} of {row.dtype}"
+        raise PayloadError(f"{what} is one row of numbers, got {said}")
+    return row
+
+
+@dataclass(eq=False)
+class Series:
+    """One or more lines over one axis.
+
+    Attributes:
+        x: Each sample's position along the axis, in the order given — rising, falling or neither. A list is held
+            as an array.
+        lines: ``{name: values}``: one value per position for each line, in the order given.
+        x_label: What the axis measures (``frequency``).
+        x_unit: The unit of ``x`` (``Hz``).
+        y_label: What the lines measure.
+        y_unit: The unit of the lines' values.
+        step: For values that COUNT what fell into bins: the extent of ``x`` each value covers, ``x`` being each
+            bin's leading edge. ``None`` for samples taken at positions.
+    """
+
+    x: Any  # a list or an array; an array once built
+    lines: Dict[str, Any]  # each a list or an array; an array once built
+    x_label: str = ""
+    x_unit: str = ""
+    y_label: str = ""
+    y_unit: str = ""
+    step: Optional[float] = None
+
+    def __post_init__(self) -> None:
+        self.x = _row(self.x, "x")
+        if not self.lines:
+            raise PayloadError("a Series holds one or more lines — it was given none")
+        held: Dict[str, np.ndarray] = {}
+        for name, values in self.lines.items():
+            line = _row(values, f"the line {str(name)!r}")
+            if len(line) != len(self.x):
+                raise PayloadError(f"the line {str(name)!r} has {len(line)} values for {len(self.x)} positions")
+            held[str(name)] = line
+        self.lines = held
+
+
+@dataclass(eq=False)
+class Scatter:
+    """Points, each with an id.
+
+    Attributes:
+        ids: One id per point, each used once — a record's id, a box's — so a point leads back to what it stands for.
+        x: Each point's first coordinate. A list is held as an array.
+        y: Each point's second coordinate.
+        z: Each point's third coordinate; ``None`` for points in a plane.
+        value: One value per point that a drawing colours by — a number, or a class by its name; ``None`` for none.
+        x_label: What ``x`` measures; ``x_unit`` its unit. ``y_…`` and ``z_…`` alike.
+        value_label: What ``value`` is (``class``, ``score``).
+    """
+
+    ids: List[str]
+    x: Any  # a list or an array; an array once built
+    y: Any  # a list or an array; an array once built
+    z: Optional[Any] = None  # a list or an array; an array once built
+    value: Optional[List[Any]] = None  # a number or a class name per point
+    x_label: str = ""
+    x_unit: str = ""
+    y_label: str = ""
+    y_unit: str = ""
+    z_label: str = ""
+    z_unit: str = ""
+    value_label: str = ""
+
+    def __post_init__(self) -> None:
+        self.ids = [str(point) for point in self.ids]
+        self.x, self.y = _row(self.x, "x"), _row(self.y, "y")
+        count = len(self.ids)
+        if len(self.x) != count or len(self.y) != count:
+            raise PayloadError(f"a point has an id, an x and a y — got {count} ids, {len(self.x)} x, {len(self.y)} y")
+        if self.z is not None:
+            self.z = _row(self.z, "z")
+            if len(self.z) != count:
+                raise PayloadError(f"{len(self.z)} z for {count} points")
+        if self.value is not None:
+            self.value = [cell.item() if getattr(cell, "ndim", None) == 0 else cell for cell in self.value]
+            if len(self.value) != count:
+                raise PayloadError(f"{len(self.value)} values for {count} points")
+        seen: set = set()
+        for point in self.ids:
+            if point in seen:
+                raise PayloadError(f"the id {point!r} names more than one point")
+            seen.add(point)
+
+
+@dataclass(eq=False)
+class Table:
+    """Rows under named columns — or a matrix with a label per row and per column. One or the other.
+
+    Attributes:
+        columns: ``{name: values}``: one value per row under each name, every column of one length. Empty for a
+            matrix.
+        matrix: ``(R, C)`` numbers; ``None`` for a table of columns. A list of rows is held as an array.
+        row_labels: What each row of the matrix is.
+        column_labels: What each column of the matrix is.
+        row_title: What the rows are (``true``); ``column_title`` what the columns are (``predicted``).
+    """
+
+    columns: Dict[str, List[Any]] = field(default_factory=dict)  # per-row values of any kind: a name, a number
+    matrix: Optional[Any] = None  # a list of rows or an array; an array once built
+    row_labels: List[Any] = field(default_factory=list)  # a class name, a dataset's name: any plain value
+    column_labels: List[Any] = field(default_factory=list)  # as row_labels
+    row_title: str = ""
+    column_title: str = ""
+
+    def __post_init__(self) -> None:
+        if self.columns and self.matrix is not None:
+            raise PayloadError("a Table holds named columns or a matrix, not both")
+        if self.matrix is None:
+            if not self.columns:
+                raise PayloadError("a Table holds named columns or a matrix — it was given neither")
+            self.columns = {str(name): list(values) for name, values in self.columns.items()}
+            first = next(iter(self.columns))
+            for name, values in self.columns.items():
+                if len(values) != len(self.columns[first]):
+                    raise PayloadError(
+                        f"the column {name!r} has {len(values)} values and {first!r} has {len(self.columns[first])}"
+                    )
+            return
+        matrix = np.asarray(self.matrix)
+        if matrix.ndim != 2 or (matrix.size and matrix.dtype.kind not in "iufb"):
+            raise PayloadError(f"a matrix is rows of numbers, got shape {matrix.shape} of {matrix.dtype}")
+        self.matrix, self.row_labels, self.column_labels = matrix, list(self.row_labels), list(self.column_labels)
+        if matrix.shape != (len(self.row_labels), len(self.column_labels)):
+            raise PayloadError(
+                f"the matrix has {matrix.shape[0]} rows and {len(self.row_labels)} row labels, "
+                f"{matrix.shape[1]} columns and {len(self.column_labels)} column labels"
+            )
+
+    def rows(self) -> List[Dict[str, Any]]:  # one mapping per row: every column's value
+        """A row per place — of a matrix: its label under the rows' title, then its value under each column's label."""
+        if self.matrix is None:
+            count = len(next(iter(self.columns.values())))
+            return [{name: column[index] for name, column in self.columns.items()} for index in range(count)]
+        cells = self.matrix.tolist()
+        return [
+            {self.row_title: label, **{str(name): cell for name, cell in zip(self.column_labels, cells[index])}}
+            for index, label in enumerate(self.row_labels)
+        ]
+
+
+#: What is no picture: the payloads :func:`payload_json` writes.
+Payload = Union[Series, Scatter, Table]
+
+_KINDS = "series, scatter or table"
+
+
+def _plain(value: Any) -> Any:  # an array, a numpy number, or what a column holds
+    """``value`` as JSON holds it: an array as lists, a numpy number as a Python one, a number that is not finite
+    as ``None`` — a gap, since JSON has no word for it."""
+    if isinstance(value, np.ndarray):
+        return _plain(value.tolist())
+    if isinstance(value, np.generic):
+        return _plain(value.item())
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, (list, tuple)):
+        return [_plain(cell) for cell in value]
+    if isinstance(value, Mapping):
+        return {str(key): _plain(cell) for key, cell in value.items()}
+    return value
+
+
+def _along(values: np.ndarray, label: str, unit: str) -> Dict[str, Any]:
+    return {"label": label, "unit": unit, "values": _plain(values)}
+
+
+def payload_json(payload: Payload) -> Dict[str, Any]:  # the form's values are lists, numbers, text and null
+    """``payload`` as plain JSON that says what it is under ``payload``: ``series``, ``scatter`` or ``table``.
+
+    A page, a tool or another program reads that word and never the shape. Lines and columns are lists, so their
+    order survives a reader that sorts keys; a number that is not finite is ``null``.
+
+    Example::
+
+        payload_json(Series(x=[0, 1], lines={"level": [3.0, 4.0]}, x_label="time", x_unit="s"))
+        # {'payload': 'series', 'x': {'label': 'time', 'unit': 's', 'values': [0, 1]}, 'y': {'label': '', 'unit': ''},
+        #  'lines': [{'name': 'level', 'values': [3.0, 4.0]}]}
+    """
+    if isinstance(payload, Series):
+        form: Dict[str, Any] = {
+            "payload": "series",
+            "x": _along(payload.x, payload.x_label, payload.x_unit),
+            "y": {"label": payload.y_label, "unit": payload.y_unit},
+            "lines": [{"name": name, "values": _plain(line)} for name, line in payload.lines.items()],
+        }
+        if payload.step is not None:
+            form["x"]["step"] = float(payload.step)
+        return form
+    if isinstance(payload, Scatter):
+        form = {
+            "payload": "scatter",
+            "ids": list(payload.ids),
+            "x": _along(payload.x, payload.x_label, payload.x_unit),
+            "y": _along(payload.y, payload.y_label, payload.y_unit),
+        }
+        if payload.z is not None:
+            form["z"] = _along(payload.z, payload.z_label, payload.z_unit)
+        if payload.value is not None:
+            form["value"] = {"label": payload.value_label, "values": _plain(payload.value)}
+        return form
+    if isinstance(payload, Table):
+        if payload.matrix is None:
+            columns = [{"name": name, "values": _plain(values)} for name, values in payload.columns.items()]
+            return {"payload": "table", "columns": columns}
+        return {
+            "payload": "table",
+            "matrix": {
+                "values": _plain(payload.matrix),
+                "rows": {"title": payload.row_title, "labels": _plain(payload.row_labels)},
+                "columns": {"title": payload.column_title, "labels": _plain(payload.column_labels)},
+            },
+        }
+    if isinstance(payload, Raster):
+        raise PayloadError(
+            "a Raster is sent as a picture (Raster.rgb), with its axes and overlays beside it — not as JSON"
+        )
+    raise PayloadError(f"a {type(payload).__name__} is no payload — the JSON form is of a {_KINDS}")
+
+
+def _numbers(values: Any) -> np.ndarray:  # a form's list of numbers and nulls
+    return np.array([np.nan if cell is None else cell for cell in values]) if None in values else np.asarray(values)
+
+
+def payload_from_json(form: Mapping[str, Any]) -> Payload:  # a form as payload_json writes it
+    """The payload a JSON form states — what :func:`payload_json` wrote, read back. A ``null`` among numbers is NaN."""
+    kind = form.get("payload")
+    if kind == "series":
+        x, y = form["x"], form.get("y", {})
+        return Series(
+            x=_numbers(x["values"]),
+            lines={line["name"]: _numbers(line["values"]) for line in form["lines"]},
+            x_label=x.get("label", ""),
+            x_unit=x.get("unit", ""),
+            y_label=y.get("label", ""),
+            y_unit=y.get("unit", ""),
+            step=x.get("step"),
+        )
+    if kind == "scatter":
+        x, y, z, value = form["x"], form["y"], form.get("z"), form.get("value")
+        return Scatter(
+            ids=list(form["ids"]),
+            x=_numbers(x["values"]),
+            y=_numbers(y["values"]),
+            z=None if z is None else _numbers(z["values"]),
+            value=None if value is None else list(value["values"]),
+            x_label=x.get("label", ""),
+            x_unit=x.get("unit", ""),
+            y_label=y.get("label", ""),
+            y_unit=y.get("unit", ""),
+            z_label="" if z is None else z.get("label", ""),
+            z_unit="" if z is None else z.get("unit", ""),
+            value_label="" if value is None else value.get("label", ""),
+        )
+    if kind == "table":
+        if "matrix" not in form:
+            return Table(columns={column["name"]: list(column["values"]) for column in form["columns"]})
+        matrix = form["matrix"]
+        return Table(
+            matrix=np.array([_numbers(row) for row in matrix["values"]]),
+            row_labels=list(matrix["rows"]["labels"]),
+            column_labels=list(matrix["columns"]["labels"]),
+            row_title=matrix["rows"].get("title", ""),
+            column_title=matrix["columns"].get("title", ""),
+        )
+    raise PayloadError(f"{kind!r} is no payload — a form says {_KINDS}")
+
+
+__all__ = [
+    "Axis",
+    "Overlay",
+    "OverlayKind",
+    "Payload",
+    "PayloadError",
+    "Raster",
+    "RasterKind",
+    "Scatter",
+    "Series",
+    "Table",
+    "payload_from_json",
+    "payload_json",
+]
