@@ -15,6 +15,15 @@ All notable changes to this project are documented here. The format follows
   every source that numbers its records by place, is named as before. Rows kept under a file's old id are not
   found under the new one (`recordstream.record_id`: `ROOT_VARS`, `named_roots`, `rooted_id`, `rooted_ids`).
 
+### Fixed
+- **A kept value no longer waits for a flush**: `DerivedStore` wrote a table's values every 256 or on `close()`, and
+  nothing closes an op when a run ends, so the last rows of a run — 44 of 300, measured — were never written.
+  A value is now appended to a pending file when it is put, read from there by any process, and packed into a shard
+  as before; a run that is killed keeps what it had computed.
+- **`Derive` notices a setting changed on a built op**: it named its producer once, so after a change the earlier
+  settings' value was read for a record already kept, and new values went under the earlier name. It now asks its
+  ops what they are before every record and keeps each setting's values under that setting's name.
+
 ### Added
 - **A record has an id** — `record_ids(source)` names every record `<dataset>#<key>`, the same through any view of
   its dataset (a split, a range, a filter, a concatenation); `IdentifiedSource` writes it into each record under

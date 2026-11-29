@@ -404,6 +404,16 @@ Gotchas:
   record id. The producer is `producer_hash(ops, files)`: never a file's time, never a record's content. A producer
   whose settings cannot be dumped is refused, never hashed as a placeholder. Shards are written once; values go through
   `io.py`. The store has no default root. `Derive` is the composing op over it (inner ops through `_apply_op`).
+- **A value kept is on disk when `put` returns** (§43): appended to the writer's own pending file
+  (`pending.<pid>.<token>.bin`), packed into a shard every `FLUSH_EVERY` values or on `flush()`, with what earlier
+  writers left pending. Never a value held in memory until someone closes the table: nothing tells an op that a run
+  ended (measured: 44 of 300 rows never written), and no caller is asked to. A pending file is only appended to; an
+  entry cut short ends its reading; it is removed only after the shard and the index hold its values.
+  (`tests/test_derived_store.py::TestAValuePutIsOnDiskAtOnce`)
+- **`Derive` asks its ops what they are before EVERY record** (`_named`: `producer_text`, the name made again only
+  when the text changed): a setting changed on a built op is another producer from the next record on, never rows of
+  two settings under one name. Never cache the producer for the op's life to save the dump.
+  (`tests/test_derived_store.py::TestDeriveRunsItsOpsOncePerRecord::test_a_setting_changed_on_a_built_op_is_computed_under_its_own_name`)
 - A sink whose `open()` replaces what it holds answers `planned_changes()` with one `delete …` line per thing gone
   (`HDF5Sink`, `ZarrBatchSink` under `overwrite`), sized by `storage.base.size_text`; the condition is the same one
   `open()` reads, and asking touches nothing (`tests/test_storage_planned_changes.py`).

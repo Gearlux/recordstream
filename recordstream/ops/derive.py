@@ -26,6 +26,11 @@ class Derive:
     kept. What they are kept under is a hash of the inner ops with their settings and of ``files``: change an
     op, a setting or a weights file and the values are computed anew, beside the old ones.
 
+    The ops are asked what they are before EVERY record, so a setting changed on a built op — between two records
+    of one run — is noticed at the next record: its values go under the new settings' name, and the values of the
+    earlier settings stay where they are. A kept value is on disk when its record leaves this op; nothing has to
+    be flushed or closed when a run ends.
+
     The record must carry its id (read the dataset through
     :class:`~recordstream.sources.identified.IdentifiedSource`). A record the inner ops drop is dropped, and
     nothing is kept for it.
@@ -62,25 +67,33 @@ class Derive:
         self.files: List[str] = list(files) if files else []
         self.key = key
         self._producer: Optional[str] = None
+        self._text: Optional[str] = None
         self._tables: Optional[Dict[str, Any]] = None
+
+    def _named(self) -> str:
+        """What the ops are NOW, as text. The producer's name is made again — and the tables of the earlier
+        settings let go — only when that text changed since the last record."""
+        from recordstream.storage.derived import producer_hash, producer_text
+
+        if not self.ops:
+            raise ValueError("Derive requires a non-empty 'ops' list.")
+        text = producer_text(self.ops)
+        if self._producer is None or text != self._text:
+            self._producer, self._text, self._tables = producer_hash(self.ops, self.files), text, None
+        return text
 
     @property
     def producer(self) -> str:
-        """What the outputs are kept under: the hash of the inner ops, their settings and ``files``."""
-        if self._producer is None:
-            from recordstream.storage.derived import producer_hash
-
-            if not self.ops:
-                raise ValueError("Derive requires a non-empty 'ops' list.")
-            self._producer = producer_hash(self.ops, self.files)
+        """What the outputs are kept under: the hash of the inner ops as they are set now, and of ``files``."""
+        self._named()
+        assert self._producer is not None
         return self._producer
 
     def _ready(self) -> Dict[str, Any]:
+        text = self._named()
         if self._tables is None:
             from confluid import flow
             from confluid.fluid import Fluid
-
-            from recordstream.storage.derived import producer_text
 
             if not self.outputs:
                 raise ValueError("Derive requires `outputs`: the entries of its ops that are kept.")
@@ -88,9 +101,8 @@ class Derive:
                 raise ValueError("Derive requires a `store` (a DerivedStore).")
             if isinstance(self.store, Fluid):
                 self.store = flow(self.store)
-            producer = self.producer
-            self.store.describe(producer, producer_text(self.ops))
-            self._tables = {name: self.store.table(producer, name) for name in self.outputs}
+            self.store.describe(self.producer, text)
+            self._tables = {name: self.store.table(self.producer, name) for name in self.outputs}
         return self._tables
 
     def __call__(self, record: Record) -> Optional[Record]:
@@ -129,7 +141,8 @@ class Derive:
         return current
 
     def close(self) -> None:
-        """Write what is held in memory, and propagate close to the inner ops."""
+        """Pack the pending values into a shard, and propagate close to the inner ops. Nothing is lost without
+        it: a kept value is on disk when it is put."""
         if self._tables is not None:
             for table in self._tables.values():
                 table.flush()

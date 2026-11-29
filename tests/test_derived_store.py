@@ -120,7 +120,8 @@ class TestATableKeepsAValuePerRecord:
         for index in range(5):
             table.put(f"d#{index}", float(index))
         assert sorted(path.name for path in (tmp_path / "p" / "score").glob("*.npz")) == ["000000.npz", "000001.npz"]
-        assert DerivedStore(root=str(tmp_path)).table("p", "score").ids() == ["d#0", "d#1", "d#2", "d#3"]
+        # the fifth value is in no shard yet, and another store reads it all the same: it is on disk, pending
+        assert DerivedStore(root=str(tmp_path)).table("p", "score").ids() == ["d#0", "d#1", "d#2", "d#3", "d#4"]
 
     def test_what_cannot_be_kept_is_refused_where_it_is_put(self, tmp_path: Path) -> None:
         table = DerivedStore(root=str(tmp_path)).table("p", "values")
@@ -144,6 +145,74 @@ class TestATableKeepsAValuePerRecord:
         (folder / "index.json").write_text(json.dumps({"format": "older", "rows": {}}))
         with pytest.raises(DerivedStoreError, match="laid out as 'older'"):
             len(DerivedStore(root=str(tmp_path)).table("p", "x"))
+
+
+class TestAValuePutIsOnDiskAtOnce:
+    """Nothing tells a table that a run ended, so a value does not wait for one."""
+
+    def _pending(self, folder: Path) -> List[Path]:
+        return sorted(folder.rglob("pending.*.bin"))
+
+    def test_another_store_reads_a_value_that_was_never_flushed(self, tmp_path: Path) -> None:
+        table = DerivedStore(root=str(tmp_path)).table("p", "embedding")
+        table.put("d#1", np.arange(3.0))
+        table.put("d#2", Label(value=4, classes=["a", "b", "c", "d", "e"]))
+        other = DerivedStore(root=str(tmp_path)).table("p", "embedding")  # no flush, no close: as after a crash
+        assert other.ids() == ["d#1", "d#2"] and len(other) == 2 and "d#2" in other
+        assert other.get("d#1").tolist() == [0.0, 1.0, 2.0]
+        assert isinstance(other.get("d#2"), Label) and other.get("d#2").value == 4
+        assert other.missing(["d#1", "d#3"]) == ["d#3"]
+
+    def test_a_run_that_is_never_closed_keeps_every_row(self, tmp_path: Path, monkeypatch: Any) -> None:
+        monkeypatch.setattr(derived, "FLUSH_EVERY", 3)
+        op = _op(tmp_path)
+        stream = Stream(source=IdentifiedSource(_Source()), ops=[op])  # four records: one shard and one left over
+        assert len(list(stream)) == 4
+        kept = DerivedStore(root=str(tmp_path)).table(op.producer, "embedding")
+        assert kept.ids() == ["d#0", "d#1", "d#2", "d#3"]
+        assert _op(tmp_path)({RECORD_ID: "d#3"}) is not None and CALLS == ["d#0", "d#1", "d#2", "d#3"]
+
+    def test_enough_values_are_packed_into_a_shard_and_their_pending_file_goes(
+        self, tmp_path: Path, monkeypatch: Any
+    ) -> None:
+        monkeypatch.setattr(derived, "FLUSH_EVERY", 2)
+        table = DerivedStore(root=str(tmp_path)).table("p", "x")
+        table.put("d#1", 1.0)
+        assert len(self._pending(tmp_path)) == 1 and not list(tmp_path.rglob("*.npz"))
+        table.put("d#2", 2.0)
+        assert self._pending(tmp_path) == [] and len(list(tmp_path.rglob("*.npz"))) == 1
+        table.put("d#3", 3.0)
+        assert len(self._pending(tmp_path)) == 1
+        assert DerivedStore(root=str(tmp_path)).table("p", "x").column(["d#1", "d#2", "d#3"]) == [1.0, 2.0, 3.0]
+
+    def test_a_later_value_for_a_record_wins_pending_or_packed(self, tmp_path: Path) -> None:
+        table = DerivedStore(root=str(tmp_path)).table("p", "x")
+        table.put("d#1", 1.0)
+        table.flush()
+        table.put("d#1", 2.0)
+        assert DerivedStore(root=str(tmp_path)).table("p", "x").get("d#1") == 2.0
+
+    def test_a_half_written_last_entry_is_skipped(self, tmp_path: Path) -> None:
+        table = DerivedStore(root=str(tmp_path)).table("p", "x")
+        table.put("d#1", np.arange(4.0))
+        table.put("d#2", np.arange(4.0))
+        (file,) = self._pending(tmp_path)
+        file.write_bytes(file.read_bytes()[:-9])  # the process died while it wrote the second entry
+        other = DerivedStore(root=str(tmp_path)).table("p", "x")
+        assert other.ids() == ["d#1"] and other.get("d#1").tolist() == [0.0, 1.0, 2.0, 3.0]
+
+    def test_the_next_writer_packs_what_an_earlier_one_left(self, tmp_path: Path, monkeypatch: Any) -> None:
+        monkeypatch.setattr(derived, "FLUSH_EVERY", 2)
+        DerivedStore(root=str(tmp_path)).table("p", "x").put("d#1", 1.0)  # a run of one record, never closed
+        later = DerivedStore(root=str(tmp_path)).table("p", "x")
+        later.put("d#2", 2.0)  # with what the earlier run left, enough for a shard
+        assert self._pending(tmp_path) == []
+        assert DerivedStore(root=str(tmp_path)).table("p", "x").column(["d#1", "d#2"]) == [1.0, 2.0]
+
+    def test_the_store_lists_a_table_that_holds_only_pending_values(self, tmp_path: Path) -> None:
+        DerivedStore(root=str(tmp_path)).table("p", "x").put("d#1", 1.0)
+        (listed,) = DerivedStore(root=str(tmp_path)).producers()
+        assert listed["outputs"] == {"x": 1}
 
 
 class TestTheStoreSaysWhatItHoldsAndLetsItGo:
@@ -219,6 +288,31 @@ class TestDeriveRunsItsOpsOncePerRecord:
         changed.close()
         assert CALLS == ["d#1"] * 4
         assert len(DerivedStore(root=str(root)).producers()) == 4
+
+    def test_a_setting_changed_on_a_built_op_is_computed_under_its_own_name(self, tmp_path: Path) -> None:
+        op = _op(tmp_path)
+        first = op({RECORD_ID: "d#1"})
+        before = op.producer
+        op.ops[0].scale = 2.0  # the op is built and has run: its setting changes under the wrapper
+        second = op({RECORD_ID: "d#1"})
+        assert first is not None and second is not None
+        assert first["embedding"].tolist() == [1.0, 1.0, 1.0] and second["embedding"].tolist() == [2.0, 2.0, 2.0]
+        assert op.producer != before and op.producer == producer_hash([_Embed(scale=2.0)])
+        assert CALLS == ["d#1", "d#1"]
+        op.ops[0].scale = 1.0
+        back = op({RECORD_ID: "d#1"})  # the first setting's row was left where it was
+        assert back is not None and back["embedding"].tolist() == [1.0, 1.0, 1.0] and CALLS == ["d#1", "d#1"]
+        store = DerivedStore(root=str(tmp_path))
+        assert [store.table(name, "embedding").ids() for name in sorted({before, op.producer})] == [["d#1"]]
+        assert len(store.producers()) == 2 and all(p["outputs"] == {"embedding": 1} for p in store.producers())
+
+    def test_settings_left_alone_keep_the_name(self, tmp_path: Path) -> None:
+        op = _op(tmp_path, scale=3.0)
+        names = {op.producer}
+        for record_id in ("d#1", "d#2", "d#1"):
+            op({RECORD_ID: record_id})
+            names.add(op.producer)
+        assert names == {producer_hash([_Embed(scale=3.0)])} and CALLS == ["d#1", "d#2"]
 
     def test_an_output_missing_for_a_record_runs_the_ops_for_it(self, tmp_path: Path) -> None:
         _op(tmp_path)({RECORD_ID: "d#1"})

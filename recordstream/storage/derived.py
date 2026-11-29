@@ -11,18 +11,25 @@ with its settings and its weights. The store keeps each such value under three n
 On disk a producer is a folder, an output a folder inside it (a *table*), and a table an ``index.json`` plus
 numbered ``.npz`` shards, each written once and never changed::
 
-    <root>/<producer>/producer.yaml          what the producer is, for a person
-    <root>/<producer>/<output>/index.json    {record id: [shard, row]}
-    <root>/<producer>/<output>/000000.npz    the values of one flush
+    <root>/<producer>/producer.yaml               what the producer is, for a person
+    <root>/<producer>/<output>/index.json         {record id: [shard, row]}
+    <root>/<producer>/<output>/000000.npz         the values of one flush
+    <root>/<producer>/<output>/pending.<…>.bin    one writer's values not yet in a shard, each appended as it is put
 
-Values go through :mod:`recordstream.io`, so a typed item comes back as its type. One process writes a table at
-a time; any number read it.
+A value is on disk the moment it is put: nothing tells a table that a run ended, so a value never waits for a
+flush or a close. A pending file is appended to and never rewritten; a flush packs its values into a shard and
+removes it. Values go through :mod:`recordstream.io`, so a typed item comes back as its type. One process writes
+a table at a time; any number read it.
 """
 
 import hashlib
+import io
 import json
 import os
 import shutil
+import struct
+import uuid
+import zipfile
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
@@ -40,10 +47,11 @@ logger = get_logger(__name__)
 #: The on-disk layout's name, written in every index; another layout is refused, never guessed at.
 DERIVED_FORMAT = "derived-v1"
 
-#: How many values a table holds in memory before it writes a shard on its own.
+#: How many pending values a table packs into a shard on its own. Each is on disk before that, in a pending file.
 FLUSH_EVERY = 256
 
 _INDEX = "index.json"
+_PENDING = "pending"
 _PRODUCER_FILE = "producer.yaml"
 _MISSING: Any = object()
 
@@ -151,22 +159,64 @@ def _decode(meta: Dict[str, Any], arrays: Dict[str, np.ndarray]) -> Any:
     return decode_item(EncodedItem(type_name=meta["type"], payload=payload, attrs=attrs))
 
 
+def _pending_entry(record_id: str, meta: Dict[str, Any], arrays: Dict[str, np.ndarray]) -> bytes:
+    """One value as an entry of a pending file: its length, then the value as a shard of one row would hold it."""
+    buffer = io.BytesIO()
+    held = {f"v.{name}": array for name, array in arrays.items()}
+    np.savez(buffer, meta=np.array(json.dumps({"id": record_id, "meta": meta})), **held)  # type: ignore[arg-type]
+    blob = buffer.getvalue()
+    return struct.pack("<Q", len(blob)) + blob
+
+
+def _read_pending(file: Path) -> Dict[str, Any]:
+    """``{record id: value}`` of a pending file, in the order put. An entry cut short — the process that wrote
+    it died while it did — ends the reading: what was whole before it is kept."""
+    found: Dict[str, Any] = {}
+    data = file.read_bytes()
+    at = 0
+    while at + 8 <= len(data):
+        (length,) = struct.unpack_from("<Q", data, at)
+        blob = data[at + 8 : at + 8 + length]
+        if len(blob) < length:
+            break
+        try:
+            with np.load(io.BytesIO(blob), allow_pickle=False) as arrays:
+                document = json.loads(str(arrays["meta"]))
+                own = {name[2:]: arrays[name] for name in arrays.files if name.startswith("v.")}
+                found[document["id"]] = _decode(document["meta"], own)
+        except (ValueError, OSError, KeyError, zipfile.BadZipFile) as unreadable:
+            logger.debug(f"DerivedStore: {file} holds an entry that cannot be read ({unreadable}); the rest is left")
+            break
+        at += 8 + length
+    return found
+
+
 class DerivedTable:
     """One output of one producer: a value per record id.
 
-    Made by :meth:`DerivedStore.table`. ``put`` holds a value in memory until :meth:`flush` (or
-    :data:`FLUSH_EVERY` values) writes a shard; a value put is readable at once, flushed or not.
+    Made by :meth:`DerivedStore.table`. A value put is ON DISK at once: ``put`` appends it to this writer's
+    pending file, so it outlives a process that never flushes or closes — nothing tells a table that a run ended —
+    and another process reads it. Every :data:`FLUSH_EVERY` values (and on :meth:`flush`) the pending values are
+    packed into one shard, with those an earlier writer left pending.
     """
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
         self._rows: Optional[Dict[str, List[int]]] = None
         self._pending: Dict[str, Any] = {}
+        self._left: Dict[str, Any] = {}  # what other writers left pending, read with the rows
+        self._left_files: List[Path] = []
+        self._token = uuid.uuid4().hex[:8]
         self._shards: Dict[int, Tuple[List[Dict[str, Any]], Any]] = {}
+
+    def _own_file(self) -> Path:
+        """This writer's pending file: one per process and table object, so two writers never share one."""
+        return self.folder / f"{_PENDING}.{os.getpid()}.{self._token}.bin"
 
     @property
     def rows(self) -> Dict[str, List[int]]:
-        """``{record id: [shard, row]}`` of what is on disk, read once."""
+        """``{record id: [shard, row]}`` of what is packed into shards, read once — and with it, once, what other
+        writers left pending."""
         if self._rows is None:
             index = self.folder / _INDEX
             if index.is_file():
@@ -179,29 +229,43 @@ class DerivedTable:
                 self._rows = {key: list(place) for key, place in document["rows"].items()}
             else:
                 self._rows = {}
+            own = self._own_file()
+            for file in sorted(self.folder.glob(f"{_PENDING}.*.bin")) if self.folder.is_dir() else []:
+                if file != own:
+                    self._left.update(_read_pending(file))
+                    self._left_files.append(file)
         return self._rows
 
     def __len__(self) -> int:
-        return len(self.rows) + sum(1 for key in self._pending if key not in self.rows)
+        return len(self.ids())
 
     def __contains__(self, record_id: object) -> bool:
-        return record_id in self._pending or record_id in self.rows
+        return record_id in self._pending or record_id in self.rows or record_id in self._left
 
     def ids(self) -> List[str]:
-        """Every record id that has a value, the kept ones first, each in the order it was put."""
-        return list(self.rows) + [key for key in self._pending if key not in self.rows]
+        """Every record id that has a value: the packed ones first, then the pending ones, each in the order it
+        was put."""
+        found = dict.fromkeys(self.rows)
+        found.update(dict.fromkeys(self._left))
+        found.update(dict.fromkeys(self._pending))
+        return list(found)
 
     def missing(self, record_ids: Iterable[str]) -> List[str]:
         """The ids of ``record_ids`` that have no value yet, in their order."""
         return [record_id for record_id in record_ids if record_id not in self]
 
     def put(self, record_id: str, value: Any) -> None:
-        """Keep ``value`` for ``record_id``; a value already kept for it is replaced."""
+        """Keep ``value`` for ``record_id``, on disk at once; a value already kept for it is replaced."""
         if not isinstance(record_id, str) or not record_id:
             raise DerivedStoreError(f"DerivedStore: a record id is a non-empty text, not {record_id!r}.")
-        _encode(value)  # an unstorable value is refused where it is put, not at a later flush
+        meta, arrays = _encode(value)  # an unstorable value is refused where it is put
+        self.rows  # read once what is packed and what earlier writers left pending: they are packed with this one's
+        self.folder.mkdir(parents=True, exist_ok=True)
+        with open(self._own_file(), "ab") as pending:
+            pending.write(_pending_entry(record_id, meta, arrays))
         self._pending[record_id] = value
-        if len(self._pending) >= FLUSH_EVERY:
+        self._left.pop(record_id, None)  # this value is the later one
+        if len(self._pending) + len(self._left) >= FLUSH_EVERY:
             self.flush()
 
     def get(self, record_id: str, default: Any = _MISSING) -> Any:
@@ -209,6 +273,8 @@ class DerivedTable:
         if record_id in self._pending:
             return self._pending[record_id]
         place = self.rows.get(record_id)
+        if record_id in self._left:
+            return self._left[record_id]
         if place is None:
             if default is _MISSING:
                 raise KeyError(record_id)
@@ -235,15 +301,17 @@ class DerivedTable:
         return held
 
     def flush(self) -> None:
-        """Write the values held in memory as one new shard and the index naming them."""
+        """Pack the pending values — this writer's, and what earlier writers left — into one new shard, write the
+        index naming them, and remove the pending files they were in. A table that put nothing packs nothing."""
         if not self._pending:
             return
         rows = self.rows
         self.folder.mkdir(parents=True, exist_ok=True)
         number = 1 + max((place[0] for place in rows.values()), default=-1)
+        packed = {**self._left, **self._pending}
         metas: List[Dict[str, Any]] = []
         arrays: Dict[str, np.ndarray] = {}
-        for row, value in enumerate(self._pending.values()):
+        for row, value in enumerate(packed.values()):
             meta, own = _encode(value)
             metas.append(meta)
             arrays.update({f"{row}.{name}": array for name, array in own.items()})
@@ -251,13 +319,15 @@ class DerivedTable:
         partial = self.folder / f"{number:06d}.partial.npz"
         np.savez(partial, meta=np.array(json.dumps(metas)), **arrays)  # type: ignore[arg-type]
         partial.replace(shard)
-        for row, record_id in enumerate(self._pending):
+        for row, record_id in enumerate(packed):
             rows[record_id] = [number, row]
         index = self.folder / _INDEX
         partial_index = self.folder / (_INDEX + ".partial")
         partial_index.write_text(json.dumps({"format": DERIVED_FORMAT, "rows": rows}))
         partial_index.replace(index)
-        self._pending = {}
+        for file in [self._own_file(), *self._left_files]:  # only once the shard and the index hold them
+            file.unlink(missing_ok=True)
+        self._pending, self._left, self._left_files = {}, {}, []
 
     def close(self) -> None:
         """Flush, and let go of the shards read."""
@@ -319,7 +389,7 @@ class DerivedStore(Storage):
             outputs = {
                 table.name: len(self.table(entry.name, table.name))
                 for table in sorted(entry.iterdir())
-                if table.is_dir() and (table / _INDEX).is_file()
+                if table.is_dir() and ((table / _INDEX).is_file() or any(table.glob(f"{_PENDING}.*.bin")))
             }
             description = entry / _PRODUCER_FILE
             found.append(

@@ -3042,3 +3042,83 @@ views_for(spec.fields)                  # {'image': [ImageView]}
 Not a second record read to "check" the first, not a walk of the dataset inside `describe`, and not a registry of
 views beside the category.
 
+
+## 43. A kept value is on disk when it is put, and `Derive` asks its ops every record (2026-11-28)
+
+**Context.** Two things `Derive` did were wrong, both measured. A table wrote its values every 256 or on `close()`,
+and nothing closes an op when a run ends — not a stream walked to its end, not `DatasetProcessor.run()`: of 300
+records computed, 256 were on disk and 44 were never written. And `Derive` named its producer once: after
+`value = 9` was set on a built op that had kept 7 for a record, that record still read 7, and a new record's 9 went
+under the earlier name — one table holding two settings.
+
+```python
+table.put("d#1", vector)                                  # on disk now, in pending.<pid>.<token>.bin
+DerivedStore(root=same).table(producer, "embedding").get("d#1")     # another process reads it, no flush between
+```
+
+**Decision.** A value is appended to the writer's own pending file when it is put; every `FLUSH_EVERY` pending
+values, and on `flush()`, they are packed into a shard as before and the file is removed, together with what
+earlier writers left pending. `Derive` writes its ops as a document before every record and makes the producer's
+name again when that text changed.
+
+**What was weighed.** Telling ops that a run ended: the engine has no such signal, a stream read by index has no
+end, and a worker process would need its own; the store would still lose rows to a kill. Flushing on every put
+with the shard layout: one shard and one rewritten index per value. For the settings: asking once per run (no
+signal says a run began), or a cheaper fingerprint of the ops' attributes (it misses a setting inside a nested
+object, and rows of two settings under one name are wrong data, not slow data).
+
+**Cost, measured.** An append: 16 µs for a number, 26 µs for 1,024 floats, 0.4 ms for a 0.8 MB feature map. Asking
+the ops: 0.08 ms for one small op, 0.3 ms for a model step holding a detector — on every record, so a record read
+from the store went from 1.5 µs to that. A pass over 10,000 kept records takes 1 to 3 s where it took 15 ms.
+
+**What you may change.** How often pending values are packed (`FLUSH_EVERY`). Not the order — a pending file is
+removed only after the shard and the index hold its values — and not the per-record question, unless a signal that
+settings changed exists and is proven to miss nothing. A file replaced under the same name while a process runs is
+still not noticed (`files` are hashed when the name is made), and two processes writing one table at once are not
+supported; both are their own decisions.
+
+
+## 44. A part of a picture is the whole picture resampled over it, and a mask's cells are the raster's (2026-11-28)
+
+**Context.** A viewer that pans and zooms asks for a part of a picture at the size of its window, and lays a mask of
+class ids over it. `ImageView.render` (§38) drew the whole picture, bounded. The application that already serves
+such parts does it with one resize of the whole array, the part as its box, and samples the mask at the centres of
+the window's cells; its y axis grows upward.
+
+**Decision.** `render(record, extent=, size=)`. `extent` is `(x0, y0, x1, y1)` in the stored picture's pixels, y
+downward, as a `Boxes` states its boxes; `size` is a number (the longest side, never enlarged) or `(width, height)`
+(exactly that many cells). A part is ONE resize of the whole array with the part as its box — never a crop resized:
+the cells at the part's edge read the pixels beyond it, so two neighbouring parts meet without a seam. A part of
+values keeps the whole plane's range, so every part of one picture is on one colour scale. An extent with no area
+or reaching outside the picture is refused: the viewer knows the picture's size and asks for the part inside.
+
+A `Mask` of class ids lies on a picture by the rule of §38 for a set of boxes (its own size its canvas), and is an
+`Overlay` of `kind` `mask`. Its `cells` are taken on the RASTER's grid — each raster cell the mask cell under its
+centre, nearest, a centre on a boundary the cell starting there — so they line up with the picture cell for cell at
+any size and extent, and two class ids are never mixed. Its rows are the classes the whole mask holds with their
+share: the legend, whatever part is drawn.
+
+**Consequences.** Held against that application's own functions on 2026-11-28, its rows flipped (300 by 480
+picture, 5 extents by 4 sizes): parts of a colour picture, of a grey one and of a plane of values 20 of 20 byte for
+byte each; the cells of a mask of the picture's size 19 of 20 and of one a quarter its size 20 of 20; the legend
+identical. The one mask tile differed in one row whose cells' centres lay exactly on a boundary between two mask
+rows (y = 125.0): the rule here takes the row starting there, the other's upward arithmetic rounded to the row
+before. A cell that is not finite is read as the nearest end of the range before a part is resampled (§38's rule
+for a smaller picture); the other spreads it over the neighbouring cells.
+
+A part reads the whole plane each time: its range, and the resize's own copy of it. A viewer serving many parts of
+one very large picture pays that per part; nothing is kept between calls, and the cost is the price of a view
+without state. A mask of several planes, uneven mask rows and cells centred on their positions are a domain's and
+are not drawn here.
+
+**Example.**
+
+```python
+tile = ImageView().render(record, extent=(100, 50, 340, 200), size=(256, 160))
+tile.data.shape                         # (160, 256, 3)
+tile.x.start, tile.x.step               # (100.0, 0.9375)
+[o.kind for o in tile.overlays]         # ['boxes', 'mask'] — the mask's cells: (160, 256)
+```
+
+**What you may change.** Add a resampling choice as a setting of the view. Not a crop resized (the seam comes
+back), not a mask interpolated, and not a range read from the part.
