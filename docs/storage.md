@@ -201,6 +201,13 @@ values of the earlier settings stay where they are, read again when the setting 
 to write the ops as a document — measured at 0.08 ms for one small op and 0.3 ms for a model step holding a detector
 — on every record, also one whose values are read from the store.
 
+That holds for an op whose class is `@configurable`: it is written from what it is now. An op of a plain class
+built from a config (`!class:`) is written as the arguments it was built with, whatever its attributes are now, so
+a setting changed on it afterwards is **not** noticed. Measured on 2026-11-29: with `channel` set from 1 to 2 on
+such an op the name stayed the same, a record already kept still read channel 1's value, and a new record's value
+went under channel 1's name. Change such an op's settings in the config, never on the built op — or make its class
+`@configurable`.
+
 Reading without the op:
 
 ```python

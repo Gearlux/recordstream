@@ -22,7 +22,9 @@ All notable changes to this project are documented here. The format follows
   as before; a run that is killed keeps what it had computed.
 - **`Derive` notices a setting changed on a built op**: it named its producer once, so after a change the earlier
   settings' value was read for a record already kept, and new values went under the earlier name. It now asks its
-  ops what they are before every record and keeps each setting's values under that setting's name.
+  ops what they are before every record and keeps each setting's values under that setting's name. This holds for
+  an op whose class is `@configurable`; a plain class built from a config is still named by the arguments it was
+  built with, so its settings must not be changed after it is built.
 
 ### Added
 - **A record has an id** — `record_ids(source)` names every record `<dataset>#<key>`, the same through any view of

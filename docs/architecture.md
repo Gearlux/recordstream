@@ -3078,6 +3078,13 @@ object, and rows of two settings under one name are wrong data, not slow data).
 the ops: 0.08 ms for one small op, 0.3 ms for a model step holding a detector — on every record, so a record read
 from the store went from 1.5 µs to that. A pass over 10,000 kept records takes 1 to 3 s where it took 15 ms.
 
+**Limit, measured 2026-11-29.** The question is answered by the document confluid writes for an op. For a
+`@configurable` class that is its attributes as they are now. For a plain class built from a config (`!class:`) it
+is the arguments the object was built with: with `channel` set from 1 to 2 on such an op the text still said
+`channel: 1`, the name did not change, a record already kept read channel 1's value and a new record's value went
+under channel 1's name. `Derive` does not detect that. An op whose settings change after it is built has to be
+`@configurable`; a plain class built in Python is refused as before.
+
 **What you may change.** How often pending values are packed (`FLUSH_EVERY`). Not the order — a pending file is
 removed only after the shard and the index hold its values — and not the per-record question, unless a signal that
 settings changed exists and is proven to miss nothing. A file replaced under the same name while a process runs is

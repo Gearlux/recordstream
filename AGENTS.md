@@ -414,7 +414,10 @@ Gotchas:
   (`tests/test_derived_store.py::TestAValuePutIsOnDiskAtOnce`)
 - **`Derive` asks its ops what they are before EVERY record** (`_named`: `producer_text`, the name made again only
   when the text changed): a setting changed on a built op is another producer from the next record on, never rows of
-  two settings under one name. Never cache the producer for the op's life to save the dump.
+  two settings under one name. Never cache the producer for the op's life to save the dump. Holds for a
+  `@configurable` op ONLY: a plain class built from a config is written as the arguments it was built with (measured
+  2026-11-29: `channel` 1 → 2 on the built op, the name unchanged), so an op whose settings change after it is built
+  must be `@configurable`.
   (`tests/test_derived_store.py::TestDeriveRunsItsOpsOncePerRecord::test_a_setting_changed_on_a_built_op_is_computed_under_its_own_name`)
 - A sink whose `open()` replaces what it holds answers `planned_changes()` with one `delete …` line per thing gone
   (`HDF5Sink`, `ZarrBatchSink` under `overwrite`), sized by `storage.base.size_text`; the condition is the same one

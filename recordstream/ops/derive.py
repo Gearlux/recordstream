@@ -28,8 +28,11 @@ class Derive:
 
     The ops are asked what they are before EVERY record, so a setting changed on a built op — between two records
     of one run — is noticed at the next record: its values go under the new settings' name, and the values of the
-    earlier settings stay where they are. A kept value is on disk when its record leaves this op; nothing has to
-    be flushed or closed when a run ends.
+    earlier settings stay where they are. That holds for an op whose class is ``@configurable``. An op of a plain
+    class built from a config is written as the arguments it was built with, whatever its attributes are now: a
+    setting changed on it afterwards is NOT noticed, so leave its settings as they were built.
+
+    A kept value is on disk when its record leaves this op; nothing has to be flushed or closed when a run ends.
 
     The record must carry its id (read the dataset through
     :class:`~recordstream.sources.identified.IdentifiedSource`). A record the inner ops drop is dropped, and
