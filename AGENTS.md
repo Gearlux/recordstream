@@ -268,7 +268,10 @@ Gotchas:
   set — everywhere, or one box gets two ids in one store. The part after the `@` is WRITTEN by `box_region` and READ
   by `split_box_region` (`record_id.py`), nowhere else: `BoxesToRecords` (`ops/structure.py`) calls it, and so does
   a consumer that names a box itself — never an f-string or a `rpartition` of its own
-  (`tests/test_record_id.py::TestABoxIsNamedWithinItsRecord`). `BoxesToRecords` is the one-record-per-box step (an
+  (`tests/test_record_id.py::TestABoxIsNamedWithinItsRecord`). Which box a RECORD is, is `box_of(record)` (§47):
+  the region read off its id by its own `parent_id`, never by an `@` found in the id alone; no parent, or a region
+  that names no box, is `None` (`::test_a_boxs_record_says_which_box_of_its_parent_it_is`,
+  `::test_a_record_that_is_no_box_says_none`). `BoxesToRecords` is the one-record-per-box step (an
   `EXPANDS` op built on `derive`): a box's record holds its one-row `Boxes`, its row of each `rows` entry, each
   `keep` entry and the two ids, nothing else of its parent; no boxes = no record; it never copies the parent's
   payload into every child unasked (`tests/test_structure_ops.py::TestBoxesToRecordsMakesARecordPerBox`). A box's

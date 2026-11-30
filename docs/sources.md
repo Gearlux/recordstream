@@ -972,6 +972,17 @@ A picture `file:///data/captures#a/1.png` with two boxes under `target` gives tw
   split_box_region("target.1")                                          # ('target', 1)
   split_box_region("crop")                                              # None: names no box
   ```
+- **Which box a record is** is `box_of(record)`: the entry its set was under and its place, or `None` for a
+  picture and for a record made of another part. It reads the part after the `@` by the record's `parent_id`,
+  never by looking for an `@` in the id alone, since a file's own name may hold one:
+
+  ```python
+  from recordstream import box_of
+
+  boxes = BoxesToRecords(boxes="target")(picture)     # the picture above
+  box_of(boxes[1])                                    # ('target', 1)
+  box_of(picture)                                     # None
+  ```
 - A box's record holds its box under `box` (`output` renames it) — a one-row `Boxes` with its label, its score
   and its row of every per-box `extras` value — its row of each `rows` entry, each `keep` entry, and the two
   ids. Nothing else of the picture comes along: the picture is reached through `parent_id`.

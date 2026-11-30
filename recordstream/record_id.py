@@ -313,6 +313,30 @@ def split_box_region(region: str) -> Optional[Tuple[str, int]]:
     return entry, int(place)
 
 
+def box_of(record: Record) -> Optional[Tuple[str, int]]:
+    """Which box of its parent ``record`` is — the entry its set of boxes was under and its place — or ``None``.
+
+    A record ``BoxesToRecords`` made (any record :func:`derive` made with a :func:`box_region`) answers; a record
+    that is no box's — a picture, a record made of another part — answers ``None``. The region is read off the
+    record's id by its parent's id (``parent_id``), never by looking for an ``@`` in the id alone: a dataset's own
+    keys may hold one.
+
+    Args:
+        record: The record.
+
+    Example::
+
+        box_of({"record_id": "d#1.png@target.1", "parent_id": "d#1.png", ...})    # ('target', 1)
+    """
+    record_id, parent = record.get(RECORD_ID), record.get(PARENT_ID)
+    if not isinstance(record_id, str) or not isinstance(parent, str):
+        return None
+    start = derived_id(parent, "")
+    if not record_id.startswith(start):
+        return None
+    return split_box_region(record_id[len(start) :])
+
+
 class NoSuchRecord(RecordstreamError, KeyError):
     """A record was asked for by an id the stream holds no record of (:func:`read_record`)."""
 
@@ -378,6 +402,7 @@ __all__ = [
     "MadeFrom",
     "NoSuchRecord",
     "SupportsRecordKeys",
+    "box_of",
     "box_region",
     "dataset_part",
     "derive",

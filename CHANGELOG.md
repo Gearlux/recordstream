@@ -31,6 +31,10 @@ All notable changes to this project are documented here. The format follows
   built with, so its settings must not be changed after it is built.
 
 ### Added
+- **Which box a record is** (`recordstream.record_id.box_of`, also on the package root): the entry its set of boxes
+  was under and its place, `('target', 1)` for the record `BoxesToRecords` made of box 1 of `target`, and `None` for
+  a picture or a record made of another part. It reads the id by the record's `parent_id`, so a file name holding an
+  `@` is never taken for a box.
 - **A record made from another is read again by its id** (`recordstream.record_id.read_record`, `NoSuchRecord`): a
   box's record (`<picture>@target.1`), a burst cut from a capture — any record `derive` made, at any depth — is
   listed by no source. `read_record(stream, record_id)` reads the record its id begins with, runs that one record

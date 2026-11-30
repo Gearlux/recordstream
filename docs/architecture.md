@@ -3247,3 +3247,29 @@ payload_json(BoxSizes(entry="boxes").summarize(pictures))["payload"]        # 's
 **What you may change.** Add a summary, or a field a payload needs to be drawn without guessing (`Series.step` is
 one: the width of the bins its values count). Not a second JSON form for a payload, not bare arrays handed to a
 reader, and not a payload built without its checks.
+
+## 47. Which box a record is, is read by its parent's id (`box_of`, 2026-11-30)
+
+**Context.** A consumer that scores records needed to know whether a record is a box's record (`BoxesToRecords`), and
+of which set: a metric that matches the boxes of a picture with each other gives another value read one box at a
+time (measured 2026-11-30: 0.5 per picture, 1.0 per box for two annotated boxes under one detection), so it must
+refuse a box's record. The region a box is named by was written by `box_region` and read by `split_box_region`, but
+nothing gave the part after the `@` of a record's id. A consumer would have cut it with an `rpartition` of its own,
+which the record-id rule forbids, and which is wrong where a file's own name holds an `@`.
+
+**Decision.** `box_of(record)` in `record_id.py`: the record's id must begin with `derived_id(<its parent_id>, "")`,
+and the rest is read by `split_box_region`. A record without both ids, one whose id does not begin with its parent's,
+and a region that names no box all answer `None`. The id alone is never cut.
+
+**Consequences.** The one spelling stays here: `derived_id` writes it, `split_box_region` and `box_of` read it. A
+box's record made by anything but `derive` (and so without `parent_id`) is not known as a box.
+
+**Example.**
+
+```python
+boxes = BoxesToRecords(boxes="target")({"record_id": "d#k1", "target": Boxes(boxes=[[0, 0, 2, 2], [1, 1, 3, 3]])})
+box_of(boxes[1])                         # ('target', 1)
+box_of({"record_id": "d#photo@target.2"})   # None: no parent, so the id is not cut
+```
+
+**What you may change.** A record kind beside boxes, read the same way. Not a reading of the id without its parent's.

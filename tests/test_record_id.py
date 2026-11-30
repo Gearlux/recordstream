@@ -17,6 +17,7 @@ from recordstream import (
     RangeSource,
     Stream,
     SupportsRecordKeys,
+    box_of,
     box_region,
     derive,
     derived_id,
@@ -25,6 +26,8 @@ from recordstream import (
     record_ids,
     split_box_region,
 )
+from recordstream.items import Boxes
+from recordstream.ops.structure import BoxesToRecords
 from recordstream.record_id import ROOT_VARS, named_roots, rooted_id
 from recordstream.sources import FilesSource
 from recordstream.storage.query import MetadataFilterSource
@@ -307,3 +310,16 @@ class TestABoxIsNamedWithinItsRecord:
     @pytest.mark.parametrize("region", ["box3", "target", "target.", ".3", "target.x", "target.-1", "target.²", ""])
     def test_a_region_that_names_no_box_reads_as_none(self, region: str) -> None:
         assert split_box_region(region) is None
+
+    def test_a_boxs_record_says_which_box_of_its_parent_it_is(self) -> None:
+        picture = {RECORD_ID: "d#k1", "target": Boxes(boxes=[[0, 0, 2, 2], [1, 1, 3, 3]], labels=[3, 5])}
+        first, second = BoxesToRecords(boxes="target")(picture)
+        assert (box_of(first), box_of(second)) == (("target", 0), ("target", 1))
+        assert box_of(derive(second, box_region("symbols", 4))) == ("symbols", 4)  # a level deeper: its own box
+
+    def test_a_record_that_is_no_box_says_none(self) -> None:
+        assert box_of({RECORD_ID: "d#k1"}) is None  # a picture
+        assert box_of(derive({RECORD_ID: "d#k1"}, "crop")) is None  # made from one, and no box
+        assert box_of({"value": 1}) is None  # no id at all
+        # The id alone is never parsed: without its parent's id nothing says where the region begins.
+        assert box_of({RECORD_ID: "d#photo@target.2"}) is None
