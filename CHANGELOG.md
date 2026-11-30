@@ -40,6 +40,11 @@ All notable changes to this project are documented here. The format follows
   Rows kept under `#0`, `#1` are not found under the new ids.
 
 ### Added
+- **`ConfigureOp` sets several parameters in one step**: `param` and `source` may be lists of one length, the value
+  under the i-th source set as the i-th parameter before the target is applied once — an op that takes two values
+  from each record (a rate and a noise floor) is configured in a graph, where one parameter a step could not, since
+  every step applies its target. One name each works as before; a list beside a name, or lists of two lengths, are
+  refused naming both.
 - **The records of a source named by their ids** (`recordstream.sources.PickedSource(source, ids)`): a part of a
   dataset chosen by name — the records an app's filter kept — read as a dataset of its own, in the source's order.
   The ids are listed once and no record is read to find one; a key-restricted walk goes through the source's own.

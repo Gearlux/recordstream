@@ -108,7 +108,9 @@ Gotchas:
   `array_histogram` passes explicit `np.linspace` edges, never `bins=<int>` (numpy 2.2 fails above
   65 536 elements). matplotlib stays a lazy import. Domain rendering stays in its domain package.
 - `ConfigureOp` is the per-record-parameter op. Wiring between steps is step grammar (below), never
-  an op.
+  an op. One step sets SEVERAL parameters of its target when `param` and `source` are lists of one length (user
+  approval 2026-11-30): a step applies its target, so two steps can never configure one op — never a second op or a
+  parameter on the target for it. (`tests/test_configure_op.py`)
 
 ## Configuration surface
 
