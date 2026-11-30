@@ -285,6 +285,39 @@ class TestAProducerIsNamedByWhatItIs:
             producer_hash([_Opaque(scale=2.0)])
 
 
+class TestTheFilesAProducerNames:
+    """The files whose content decides a producer's values are the ones its text names: a model's weights."""
+
+    def test_every_written_path_to_a_file_is_named_once_in_order(self, tmp_path: Path) -> None:
+        weights = tmp_path / "encoder.pt"
+        weights.write_bytes(b"one")
+        other = tmp_path / "head.pt"
+        other.write_bytes(b"two")
+        text = (
+            f"model:\n  checkpoint_path: {weights}\n  head: '{other}'\n  again: \"{weights}\"\n"
+            f"  missing: {tmp_path / 'gone.pt'}\n  root: {tmp_path}\n  name: resnet18\n"
+        )
+        assert derived.named_files(text) == [weights, other]
+
+    def test_a_folder_counts_as_the_file_that_stands_for_it(self, tmp_path: Path) -> None:
+        package = tmp_path / "package"
+        package.mkdir()
+        (package / "package.yaml").write_text("format: 1\n")
+        plain = tmp_path / "data"
+        plain.mkdir()
+        text = f"path: {package}\nroot: {plain}\n"
+        assert derived.named_files(text) == []
+        assert derived.named_files(text, folder_files=["package.yaml"]) == [package / "package.yaml"]
+
+    def test_a_word_with_a_variable_or_a_home_is_read_as_its_path(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        weights = tmp_path / "encoder.pt"
+        weights.write_bytes(b"one")
+        monkeypatch.setenv("WEIGHTS_ROOT", str(tmp_path))
+        assert derived.named_files("checkpoint: $WEIGHTS_ROOT/encoder.pt") == [weights]
+
+
 class TestDeriveRunsItsOpsOncePerRecord:
     def test_the_second_read_comes_from_the_store(self, tmp_path: Path) -> None:
         op = _op(tmp_path)

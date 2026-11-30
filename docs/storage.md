@@ -196,6 +196,20 @@ its default and the same value written out are the same producer. An op whose se
 document (a class that is not `@configurable` and was not built from a config) is refused: two of them with
 different settings would be kept under one name.
 
+Which files a producer reads is in its text: `named_files(text)` lists every word of it that is a path to a file on
+this machine (`$VAR` and `~` read as the shell reads them), each once, in the order written — a model's weights named
+by a setting. A folder names nothing unless the caller says which file stands for it:
+`named_files(text, folder_files=["package.yaml"])` lists a model package's folder as its `package.yaml`. Nothing is
+read; hand the files to `producer_hash`, or compare their size and time where hashing them whole on every question
+would cost too much.
+
+```python
+from recordstream.storage.derived import named_files, producer_hash, producer_text
+
+text = producer_text(ops)
+producer = producer_hash(ops, files=named_files(text))
+```
+
 **A row kept from another kept row follows it.** The ops inside a `Derive` often read what an EARLIER `Derive`
 wrote: a step later in the list, or a step on the boxes made of a record.
 

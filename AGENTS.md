@@ -448,6 +448,9 @@ Gotchas:
   record id. The producer is `producer_hash(ops, files)`: never a file's time, never a record's content. A producer
   whose settings cannot be dumped is refused, never hashed as a placeholder. Shards are written once; values go through
   `io.py`. The store has no default root. `Derive` is the composing op over it (inner ops through `_apply_op`).
+  The files a producer's text names are `named_files(text, folder_files=)` — every word that is a path to a file, a
+  folder only as the file the caller says stands for it — the one rule whoever finds a producer's weights asks; it
+  reads nothing and knows no package (`tests/test_derived_store.py::TestTheFilesAProducerNames`).
 - **A value kept is on disk when `put` returns** (§43): appended to the writer's own pending file
   (`pending.<pid>.<token>.bin`), packed into a shard every `FLUSH_EVERY` values or on `flush()`, with what earlier
   writers left pending. Never a value held in memory until someone closes the table: nothing tells an op that a run

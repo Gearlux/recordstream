@@ -40,6 +40,10 @@ All notable changes to this project are documented here. The format follows
   Rows kept under `#0`, `#1` are not found under the new ids.
 
 ### Added
+- **`named_files(text, folder_files=())`** (`recordstream.storage.derived`): the files a producer's text names — every
+  word that is a path to a file on this machine, and a folder as the file that stands for it when asked
+  (`folder_files=["package.yaml"]`) — so whoever keeps values by what computed them finds its weights with one rule
+  ([`docs/storage.md`](https://github.com/Gearlux/recordstream/blob/main/docs/storage.md)).
 - **The parts of a record, made by the graph their set's type names** (`recordstream.parts`: `part_records`,
   `part_graph`, `Parts`, `PartError`; `docs/parts.md`): a set of boxes, regions or bursts is taken apart into one
   record per part — each named `<record id>@<set>.<place>` — by a graph the package owning the set's type ships and

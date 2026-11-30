@@ -26,6 +26,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import struct
 import uuid
@@ -113,6 +114,37 @@ def producer_hash(producer: Any, files: Sequence[Union[str, Path]] = ()) -> str:
         digest.update(b"\0")
         digest.update(_file_digest(file).encode())
     return digest.hexdigest()
+
+
+def named_files(text: str, folder_files: Sequence[str] = ()) -> List[Path]:
+    """The files a producer's text names — the files whose content decides its values, a model's weights — in the
+    order first written, each once: every word of the text that is a path to a file on this machine (``$VAR`` and
+    ``~`` read as the shell reads them), and every word that is a path to a folder holding one of ``folder_files``,
+    as that file. Nothing is read: a caller marks or hashes what it is handed (:func:`producer_hash`'s ``files``).
+
+    Args:
+        text: What the producer is, as text (:func:`producer_text`, a config's dump).
+        folder_files: The files that stand for a folder named in the text, in the order asked — a model package's
+            description file; none: a folder names nothing.
+
+    Example::
+
+        named_files(producer_text(ops))                                  # [Path('/runs/run003/best.pth')]
+        named_files(text, folder_files=["package.yaml"])                 # a package folder as its package.yaml
+    """
+    found: Dict[Path, None] = {}
+    for word in re.findall(r"[^\s'\"\[\]{},]+", text):
+        if "/" not in word and "\\" not in word:
+            continue
+        try:
+            path = Path(os.path.expanduser(os.path.expandvars(word)))
+            if path.is_file():
+                found[path] = None
+            elif path.is_dir():
+                found.update(dict.fromkeys(path / name for name in folder_files if (path / name).is_file()))
+        except (OSError, ValueError):
+            continue
+    return list(found)
 
 
 def _checked_name(name: str, what: str) -> str:
