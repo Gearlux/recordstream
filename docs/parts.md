@@ -151,7 +151,11 @@ source) asks it, so the rule is written once.
   touches; a box narrower than a pixel is that one pixel. `[2.5, 1.2, 5.1, 4.0]` cuts columns 2 to 5 and rows 1 to 3.
 - **What is cut** is the one renderer's raster of the picture (`describe.raster_of`): a colour picture as
   `(H, W, 3)`, a plane of values as it is (cut, never coloured), kept as an `Image` under `output`.
-- A box whose cells all lie outside the picture, or whose place is not a number, keeps its record without a picture.
+- **The box lies where it is drawn**: once its picture is cut, the record's `box` is stated on the cut picture — its
+  place in the picture's pixels moved by the cut, its `canvas` the cut's size. `[2.5, 1.2, 5.1, 4.0]` on an 8 x 10
+  picture becomes `[0.5, 0.2, 3.1, 3.0]` on its 3 x 4 cut, so a drawing view outlines it on the part's own picture.
+- A box whose cells all lie outside the picture, or whose place is not a number, keeps its record without a picture
+  (and its box as its set stated it).
 - `frame` (blank by default) names the frame the cut picture is in: the mapping from the picture as stored,
   `(1, 1, -x0, -y0)`, is then written into the box's record's `frames` entry, so a position on the cut picture
   can be taken back to the stored one.

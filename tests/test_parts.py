@@ -128,6 +128,18 @@ class TestThePartsOfARecord:
         part = part_records(record, "target").records[0]
         assert part[RECORD_ID] == "pictures#3@target.0" and "image" not in part
 
+    def test_its_box_is_stated_on_its_own_cut_picture(self) -> None:
+        record = _picture_record(target=Boxes(boxes=np.array([[2.5, 1.2, 5.1, 4.0]]), canvas=(8, 10)))
+        part = part_records(record, "target").records[0]
+        # cut from column 2 and row 1: the box moves by that much, on a 3 x 4 picture
+        assert part["box"].canvas == (3, 4)
+        assert np.allclose(np.asarray(part["box"].boxes), [[0.5, 0.2, 3.1, 3.0]])
+
+    def test_a_box_stated_on_another_canvas_is_stated_on_its_cut_picture_in_its_pixels(self) -> None:
+        record = _picture_record(target=Boxes(boxes=np.array([[4, 2, 12, 10]]), canvas=(16, 20)))
+        part = part_records(record, "target").records[0]
+        assert part["box"].canvas == (4, 4) and np.allclose(np.asarray(part["box"].boxes), [[0, 0, 4, 4]])
+
     def test_the_box_and_the_ids_travel_with_its_record(self) -> None:
         record = _picture_record(target=Boxes(boxes=np.array([[2, 1, 6, 5]]), labels=np.array([4]), canvas=(8, 10)))
         part = part_records(record, "target").records[0]

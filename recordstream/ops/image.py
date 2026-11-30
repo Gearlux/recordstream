@@ -1479,7 +1479,9 @@ class CutBoxes:
     (a stated ``canvas`` on the first picture of that size, else on the default picture, stretched over it); a box
     covers the cells its place falls in, half-open, as :meth:`~recordstream.payloads.Raster.outlined` draws it —
     every pixel it touches. The picture is the one renderer's raster of it (``describe.raster_of``: a colour picture
-    as ``(H, W, 3)``, a plane of values as it is), cut and kept as an ``Image``.
+    as ``(H, W, 3)``, a plane of values as it is), cut and kept as an ``Image``; the record's box is then stated on its
+    cut picture (its place in the picture's pixels moved by the cut, ``canvas`` the cut's size), so it lies where it
+    is drawn.
 
     A box whose cells all lie outside the picture, or whose place is no number, keeps its record without a picture;
     a set lying on no picture gives records without one. An EXPANDING op: a record without boxes gives no record,
@@ -1531,7 +1533,13 @@ class CutBoxes:
                 bottom = max(top + 1, math.ceil(max(box[1], box[3])))
                 x0, y0, x1, y1 = max(left, 0), max(top, 0), min(right, size[1]), min(bottom, size[0])
                 if x1 > x0 and y1 > y0:
-                    child = {**child, self.output: ImageItem(np.ascontiguousarray(pixels[y0:y1, x0:x1]))}
+                    # the box is stated on its own cut picture: placed in the picture's pixels, moved by the cut
+                    moved = np.array([[box[0] - x0, box[1] - y0, box[2] - x0, box[3] - y0]], dtype=np.float64)
+                    child = {
+                        **child,
+                        self.output: ImageItem(np.ascontiguousarray(pixels[y0:y1, x0:x1])),
+                        "box": replace(child["box"], boxes=moved, canvas=(y1 - y0, x1 - x0)),
+                    }
                     if self.frame:
                         child = add_step(child, self.frame, (1.0, 1.0, float(-x0), float(-y0)))
             cut.append(child)
