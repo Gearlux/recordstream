@@ -17,7 +17,7 @@ from confluid import configurable, output
 from recordstream.items import Boxes, Label, Record
 from recordstream.record_id import box_region, derive
 
-__all__ = ["RenameField", "DropField", "CopyField", "SelectFields", "BoxesToRecords"]
+__all__ = ["RenameField", "DropField", "CopyField", "SelectFields", "BoxesToRecords", "box_rows"]
 
 
 @configurable(category="op", group="structure")
@@ -187,6 +187,40 @@ def _row_count(value: Any) -> Optional[int]:
     return int(shape[0]) if shape is not None and len(shape) > 0 else None
 
 
+def box_rows(found: Boxes) -> List[Boxes]:
+    """Each box of a set as a set of its own, in the set's order.
+
+    A row is a one-row ``Boxes``: the box with its label, its score and its row of every per-box ``extras``
+    value; ``canvas``, ``classes`` and what ``extras`` says of the whole set are kept. It is what a box's record
+    holds (:class:`BoxesToRecords`), for a caller that needs the rows and no records. A list stays a list and
+    an array an array; the set handed in is left as it was.
+
+    Args:
+        found: The set of boxes.
+
+    Example::
+
+        first, second = box_rows(Boxes(boxes=[[0, 0, 2, 2], [1, 1, 3, 3]], labels=[3, 5]))
+        second.boxes, second.labels        # ([[1, 1, 3, 3]], [5])
+    """
+    count = _row_count(found.boxes) or 0
+    rows: List[Boxes] = []
+    for place in range(count):
+        one = slice(place, place + 1)
+        rows.append(
+            replace(
+                found,
+                boxes=found.boxes[one],
+                labels=None if found.labels is None else found.labels[one],
+                scores=None if found.scores is None else found.scores[one],
+                extras={
+                    name: (value[one] if _row_count(value) == count else value) for name, value in found.extras.items()
+                },
+            )
+        )
+    return rows
+
+
 @configurable(category="op", group="structure")
 class BoxesToRecords:
     """One record per box: a record holding N boxes becomes N records, each a box and what belongs to it.
@@ -239,7 +273,8 @@ class BoxesToRecords:
         found = record[self.boxes]
         if not isinstance(found, Boxes):
             raise ValueError(f"BoxesToRecords: {self.boxes!r} holds a {type(found).__name__}, not a Boxes")
-        count = _row_count(found.boxes) or 0
+        boxes = box_rows(found)
+        count = len(boxes)
         for entry in self.rows:
             held = _row_count(record[entry])
             if held != count:
@@ -248,17 +283,7 @@ class BoxesToRecords:
                     "entry named in `rows` holds one row per box"
                 )
         made: List[Record] = []
-        for place in range(count):
-            one = slice(place, place + 1)
-            box = replace(
-                found,
-                boxes=found.boxes[one],
-                labels=None if found.labels is None else found.labels[one],
-                scores=None if found.scores is None else found.scores[one],
-                extras={
-                    name: (value[one] if _row_count(value) == count else value) for name, value in found.extras.items()
-                },
-            )
+        for place, box in enumerate(boxes):
             entries: Record = {self.output: box}
             entries.update({name: record[entry][place] for entry, name in self.rows.items()})
             entries.update({name: record[name] for name in self.keep})

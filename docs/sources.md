@@ -975,6 +975,16 @@ A picture `file:///data/captures#a/1.png` with two boxes under `target` gives tw
 - A box's record holds its box under `box` (`output` renames it) — a one-row `Boxes` with its label, its score
   and its row of every per-box `extras` value — its row of each `rows` entry, each `keep` entry, and the two
   ids. Nothing else of the picture comes along: the picture is reached through `parent_id`.
+- The boxes alone, without records, are `box_rows(boxes)` (`recordstream.ops.structure`): each box of a set as the
+  one-row `Boxes` its record holds, in the set's order. It is for code that needs one box of a set (the one that
+  scores highest) and makes no records, so it needs no id:
+
+  ```python
+  from recordstream.ops.structure import box_rows
+
+  first, second = box_rows(Boxes(boxes=[[0, 0, 2, 2], [1, 1, 3, 3]], labels=[3, 5], canvas=(4, 4)))
+  second.boxes, second.labels, second.canvas    # ([[1, 1, 3, 3]], [5], (4, 4))
+  ```
 - A picture without boxes gives no record. A record without a `record_id`, an entry that is not a `Boxes`, and
   a `rows` entry that does not hold one row per box are refused, each naming the entry.
 - It is a step that makes several records from one: the steps after it run once per box, and a pipeline

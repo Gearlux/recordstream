@@ -271,7 +271,10 @@ Gotchas:
   (`tests/test_record_id.py::TestABoxIsNamedWithinItsRecord`). `BoxesToRecords` is the one-record-per-box step (an
   `EXPANDS` op built on `derive`): a box's record holds its one-row `Boxes`, its row of each `rows` entry, each
   `keep` entry and the two ids, nothing else of its parent; no boxes = no record; it never copies the parent's
-  payload into every child unasked (`tests/test_structure_ops.py::TestBoxesToRecordsMakesARecordPerBox`).
+  payload into every child unasked (`tests/test_structure_ops.py::TestBoxesToRecordsMakesARecordPerBox`). A box's
+  one-row `Boxes` is cut by `box_rows` alone: the step builds its records from it, and code that needs one box of a
+  set and no record calls it — never a slice of a set's rows of its own
+  (`::test_the_rows_alone_are_what_each_boxs_record_holds`).
 - A record made from another is READ AGAIN by `read_record(stream, record_id)` (`record_id.py`, user approval
   2026-11-29), never by a reader of its own: a record the source lists is `stream[i]`; any other is found from the
   listed id it begins with, then `@` (the longest), that one record run through a COPY of the stream over a

@@ -2952,6 +2952,13 @@ and every consumer call them. No id changed: measured on the entries `target`, `
 three writers gave one id and it read back as its entry and place before and after. The reader takes ASCII digits
 only, so a region that is no box's reads as `None` and never raises.
 
+Amended 2026-11-30: the cut of a box out of its set is written once too. A reader of a model's detections that wants
+ONE box of a picture (the one that scores highest) needs the one-row `Boxes` a box's record holds, but no record:
+the picture it reads may carry no id. `box_rows(boxes)` (`recordstream.ops.structure`) gives each box as that one-row
+`Boxes`, and the step builds its records from it, so the two cannot drift. No record changed: the step's tests pass
+as they were. Measured on 2026-11-30 on one detector's answer of six boxes: `box_rows` gave six boxes equal to the
+boxes of the six records the step made, and the highest-scoring one was read from a picture that carried no id.
+
 **Consequences.** A box is an ordinary record with a parent, so the level of an analysis is whatever the chain of
 parents says. The picture's payload does not ride in every box's record: a box reaches it through `parent_id`, and a
 config that wants an entry beside the box names it in `keep`. A pipeline holding the step can only be iterated. The

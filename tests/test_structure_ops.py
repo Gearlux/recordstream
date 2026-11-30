@@ -13,6 +13,7 @@ from recordstream.ops.structure import (
     RandomNumber,
     RenameField,
     SelectFields,
+    box_rows,
 )
 
 
@@ -198,6 +199,17 @@ class TestBoxesToRecordsMakesARecordPerBox:
         _, second = BoxesToRecords()(picture)
         assert isinstance(second["box"].boxes, np.ndarray) and second["box"].boxes.tolist() == [[1.0, 1.0, 3.0, 3.0]]
         assert second["box"].labels.tolist() == [5] and second["box"].scores is None
+
+    def test_the_rows_alone_are_what_each_boxs_record_holds(self) -> None:
+        picture = self._picture()
+        picture["target"].extras.update({"area": [512.0, 1536.0], "note": "abc"})
+        rows = box_rows(picture["target"])
+        assert rows == [record["box"] for record in BoxesToRecords()(picture)]  # one rule, written once
+        assert rows[1].boxes == [[16.0, 32.0, 64.0, 64.0]] and rows[1].labels == [5] and rows[1].scores == [0.4]
+        assert rows[1].extras == {"area": [1536.0], "note": "abc"}
+        assert rows[1].canvas == (64, 64) and rows[1].classes == ["a", "b"]
+        assert box_rows(Boxes(boxes=[], canvas=(64, 64))) == []
+        assert len(picture["target"].boxes) == 2  # the set handed in is left as it was
 
     def test_two_sets_of_boxes_of_one_picture_never_share_an_id(self) -> None:
         picture = self._picture(predictions=Boxes(boxes=[[1.0, 1.0, 2.0, 2.0]]))

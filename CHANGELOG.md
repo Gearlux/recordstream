@@ -57,7 +57,8 @@ All notable changes to this project are documented here. The format follows
   `<the record's id>@<entry>.<place>` and its parent's id
   ([`docs/sources.md`](https://github.com/Gearlux/recordstream/blob/main/docs/sources.md)).
   `box_region(entry, place)` writes the part after the `@` and `split_box_region(region)` reads it back
-  (`recordstream.record_id`), for code that names a box itself.
+  (`recordstream.record_id`), for code that names a box itself. `box_rows(boxes)` (`recordstream.ops.structure`)
+  gives each box of a set as the one-row `Boxes` its record holds, for code that needs one box and no record.
 - **What ops compute is kept by record id** — `DerivedStore` (`recordstream.storage.derived`) keeps values by
   producer, output name and record id, the producer a hash of the ops, their settings and the files they read
   (`producer_hash`). The `Derive` op wraps ops whose outputs are kept: they run once per record and are read from the
