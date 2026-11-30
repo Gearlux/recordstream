@@ -267,7 +267,8 @@ small.box_colours()                                    # {'boxes': (255, 64, 64)
 - An axis may fall (a negative `step`: a waterfall's frequency, highest in the top row, drawn by a domain's view).
   A box then covers the cells from its higher edge's to its lower edge's.
 - Each set of boxes has its colour (`box_colours()`, from `BOX_COLOURS`: red, green, blue, yellow, then round
-  again), by its place among the raster's sets; a later set is drawn over an earlier one. A mask is not drawn.
+  again), by its place among the raster's sets; a later set is drawn over an earlier one. A mask is not drawn
+  here: `tinted` draws it (the next section).
 - On a part of the picture a box reaching out of it is cut at its edge: only its sides inside the part are drawn.
 - The colours handed in are never drawn on: `outlined` answers a new array.
 
@@ -306,6 +307,22 @@ whole mask whatever part is drawn: they are the legend.
 A mask is laid over a picture when it is one plane of class ids — whole numbers, or yes/no cells (the classes 0
 and 1). A mask of several planes, or of numbers that are no ids, is not; a mask drawn as the picture itself
 (`ImageView(entry="mask")`) is not laid over itself.
+
+For a reader that only looks at the picture, the masks are tinted over the colours, before the boxes are
+outlined:
+
+```python
+drawn = raster.outlined(raster.tinted(raster.rgb("viridis")))   # the classes tinted, then the boxes outlined
+raster.mask_colours()                  # {'mask': {0: (31, 119, 180), 2: (44, 160, 44)}}
+```
+
+- A cell of class `id` becomes half its colour and half the class's, a half rounded up:
+  `(colour + class colour + 1) // 2` per channel. A cell of a negative id (background) keeps its colour.
+- Each class has its colour by its id (`MASK_COLOURS`: blue, orange, green, red, purple, brown, pink, grey, olive,
+  cyan, then round again), the same in every mask. `mask_colours()` names the colour of every class the WHOLE mask
+  holds — its rows, the legend — whatever part is drawn.
+- Several masks are tinted in the record's order, each over the one before.
+- The colours handed in are never drawn on: `tinted` answers a new array.
 
 ## Which views a dataset allows (`views_for`)
 

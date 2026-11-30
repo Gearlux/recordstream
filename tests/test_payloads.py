@@ -10,6 +10,7 @@ from recordstream.frames import IDENTITY
 from recordstream.ops.image import Colormap, ConvertToImage, value_to_image
 from recordstream.payloads import (
     BOX_COLOURS,
+    MASK_COLOURS,
     Axis,
     Overlay,
     PayloadError,
@@ -231,6 +232,76 @@ class TestTheBoxesAreOutlinedOverTheColouredRaster:
         raster = self._raster((6, 8), _boxes("found", [1, 1, 3, 3]))
         with pytest.raises(PayloadError, match=r"colours of shape \(8, 6, 3\) — this raster is coloured \(6, 8, 3\)"):
             raster.outlined(np.zeros((8, 6, 3), dtype=np.uint8))
+
+
+def _mask(name: str, cells: "list[list[int]]", values: "list[int] | None" = None) -> Overlay:
+    """A mask lying on a raster of its own size; ``values`` are the classes its rows name (the whole mask's)."""
+    ids = np.array(cells, dtype=np.int64)
+    columns = {"value": list(values)} if values is not None else {}
+    return Overlay(name=name, boxes=np.zeros((0, 4)), canvas=ids.shape, kind="mask", cells=ids, columns=columns)
+
+
+class TestTheMasksAreTintedOverTheColouredRaster:
+    def _grey(self, shape: "tuple[int, int]" = (2, 3)) -> np.ndarray:
+        """A picture of one colour, (100, 101, 0) in every cell."""
+        return np.broadcast_to(np.array([100, 101, 0], dtype=np.uint8), shape + (3,)).copy()
+
+    def test_a_cell_is_half_its_colour_and_half_its_classs_a_half_rounded_up(self) -> None:
+        raster = Raster(data=self._grey(), overlays=[_mask("mask", [[0, 1, 0], [1, 0, 1]])])
+        tinted = raster.tinted(raster.rgb())
+        # class 0: (100 + 31 + 1) // 2, (101 + 119 + 1) // 2, (0 + 180 + 1) // 2
+        # class 1: (100 + 255 + 1) // 2, (101 + 127 + 1) // 2, (0 + 14 + 1) // 2
+        assert MASK_COLOURS[0] == (31, 119, 180) and MASK_COLOURS[1] == (255, 127, 14)
+        assert tinted[0, 0].tolist() == [66, 110, 90] and tinted[1, 1].tolist() == [66, 110, 90]
+        assert tinted[0, 1].tolist() == [178, 114, 7] and tinted[1, 0].tolist() == [178, 114, 7]
+
+    def test_a_negative_id_is_background_and_keeps_its_colour(self) -> None:
+        raster = Raster(data=self._grey(), overlays=[_mask("mask", [[-1, 0, -1], [-1, -1, -1]])])
+        tinted = raster.tinted(raster.rgb())
+        assert tinted[0, 1].tolist() == [66, 110, 90]
+        untouched = np.ones((2, 3), dtype=bool)
+        untouched[0, 1] = False
+        assert (tinted[untouched] == [100, 101, 0]).all()
+
+    def test_each_class_has_its_colour_by_its_id_and_past_the_last_the_colours_come_round_again(self) -> None:
+        last = len(MASK_COLOURS)
+        mask = _mask("mask", [[0, 1, last]], values=[0, 1, last])
+        raster = Raster(data=self._grey((1, 3)), overlays=[_boxes("found", [0, 0, 1, 1]), mask])
+        assert raster.mask_colours() == {"mask": {0: MASK_COLOURS[0], 1: MASK_COLOURS[1], last: MASK_COLOURS[0]}}
+        tinted = raster.tinted(raster.rgb())
+        assert tinted[0, 2].tolist() == tinted[0, 0].tolist()
+
+    def test_the_colours_are_every_class_the_whole_mask_holds_whatever_part_is_drawn(self) -> None:
+        # the part drawn holds class 0 alone; the mask's rows name 0 and 2
+        raster = Raster(data=self._grey((1, 2)), overlays=[_mask("mask", [[0, 0]], values=[0, 2])])
+        assert raster.mask_colours() == {"mask": {0: MASK_COLOURS[0], 2: MASK_COLOURS[2]}}
+
+    def test_a_mask_without_rows_is_coloured_by_the_classes_its_cells_hold(self) -> None:
+        raster = Raster(data=self._grey(), overlays=[_mask("mask", [[3, -1, 3], [5, 5, -1]])])
+        assert raster.mask_colours() == {"mask": {3: MASK_COLOURS[3], 5: MASK_COLOURS[5]}}
+
+    def test_masks_are_tinted_in_the_records_order_each_over_the_one_before(self) -> None:
+        first, second = _mask("first", [[0]]), _mask("second", [[1]])
+        raster = Raster(data=self._grey((1, 1)), overlays=[first, second])
+        # (100, 101, 0) half with class 0 gives (66, 110, 90); that half with class 1 gives (161, 119, 52)
+        assert raster.tinted(raster.rgb())[0, 0].tolist() == [161, 119, 52]
+
+    def test_a_raster_without_a_mask_is_its_colours_as_they_are(self) -> None:
+        pixels = np.random.default_rng(5).integers(0, 255, (6, 8, 3), dtype=np.uint8)
+        raster = Raster(data=pixels, overlays=[_boxes("found", [1, 1, 4, 4])])
+        assert raster.mask_colours() == {} and np.array_equal(raster.tinted(raster.rgb()), pixels)
+
+    def test_the_colours_handed_in_and_the_raster_are_never_drawn_on(self) -> None:
+        pixels = self._grey()
+        raster = Raster(data=pixels, overlays=[_mask("mask", [[0, 0, 0], [0, 0, 0]])])
+        coloured = raster.rgb()  # a colour picture's colours are its own pixels
+        assert not np.array_equal(raster.tinted(coloured), pixels)
+        assert (coloured == [100, 101, 0]).all() and (raster.data == [100, 101, 0]).all()
+
+    def test_colours_of_another_raster_are_refused(self) -> None:
+        raster = Raster(data=self._grey(), overlays=[_mask("mask", [[0, 0, 0], [0, 0, 0]])])
+        with pytest.raises(PayloadError, match=r"colours of shape \(3, 2, 3\) — this raster is coloured \(2, 3, 3\)"):
+            raster.tinted(np.zeros((3, 2, 3), dtype=np.uint8))
 
 
 class TestASeriesIsLinesOverOneAxis:

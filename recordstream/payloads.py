@@ -3,8 +3,8 @@
 A view does not hand back pixels in a colormap. It hands back WHAT is drawn: the raster as it was photographed or
 measured, the axes its cells lie on, the range its values span and the boxes lying on it. Colouring is a second
 step (:meth:`Raster.rgb`), so another colormap or another range draws the same payload again without going back
-to the record; outlining its boxes over the colours (:meth:`Raster.outlined`) is a third, for a reader that only
-looks at the picture:
+to the record; tinting its masks (:meth:`Raster.tinted`) and outlining its boxes (:meth:`Raster.outlined`) over the
+colours are a third and a fourth, for a reader that only looks at the picture:
 
 * :class:`Axis` — where a raster's cells lie along one direction;
 * :class:`Overlay` — what lies on a raster: a set of boxes, each box with its columns, or a mask of class ids;
@@ -44,6 +44,21 @@ RasterKind = Literal["picture", "values"]
 #: The colour each set of boxes is outlined in (:meth:`Raster.outlined`), by its place among the raster's sets of
 #: boxes: red, green, blue, yellow, then round again.
 BOX_COLOURS: Tuple[Tuple[int, int, int], ...] = ((255, 64, 64), (64, 255, 64), (64, 160, 255), (255, 208, 0))
+
+#: The colour a mask's class is tinted in (:meth:`Raster.tinted`), by its id: ten colours told apart at a glance
+#: (blue, orange, green, red, purple, brown, pink, grey, olive, cyan), then round again.
+MASK_COLOURS: Tuple[Tuple[int, int, int], ...] = (
+    (31, 119, 180),
+    (255, 127, 14),
+    (44, 160, 44),
+    (214, 39, 40),
+    (148, 103, 189),
+    (140, 86, 75),
+    (227, 119, 194),
+    (127, 127, 127),
+    (188, 189, 34),
+    (23, 190, 207),
+)
 
 
 @dataclass(frozen=True)
@@ -177,6 +192,47 @@ class Raster:
         """The colour :meth:`outlined` draws each set of boxes in, by the set's name; a mask has none."""
         sets = [overlay.name for overlay in self.overlays if overlay.kind == "boxes"]
         return {name: BOX_COLOURS[index % len(BOX_COLOURS)] for index, name in enumerate(sets)}
+
+    def mask_colours(self) -> Dict[str, Dict[int, Tuple[int, int, int]]]:
+        """The colour :meth:`tinted` gives each class of each mask, by the mask's name and the class's id: every class
+        the WHOLE mask holds (its rows' ``value``; a mask without rows, the classes its cells hold), whatever part of
+        it the raster shows. A negative id is background and has none; a set of boxes has none."""
+        colours: Dict[str, Dict[int, Tuple[int, int, int]]] = {}
+        for overlay in self.overlays:
+            if overlay.kind != "mask":
+                continue
+            values = overlay.columns.get("value")
+            if values is None:
+                cells = np.asarray(overlay.cells if overlay.cells is not None else [], dtype=np.int64)
+                values = np.unique(cells).tolist()
+            ids = sorted({int(value) for value in values if int(value) >= 0})
+            colours[overlay.name] = {value: MASK_COLOURS[value % len(MASK_COLOURS)] for value in ids}
+        return colours
+
+    def tinted(self, rgb: np.ndarray) -> np.ndarray:
+        """``rgb`` — this raster coloured (:meth:`rgb`) — with every mask's cells tinted, as a new array.
+
+        A cell of class ``id`` becomes half its colour and half the class's (``MASK_COLOURS[id]``, round again past
+        the last), a half rounded up: ``(colour + class colour + 1) // 2`` per channel. A negative id is background
+        and keeps its colour. The masks are tinted in the record's order, each over the one before; the cells are
+        the mask's own on the raster's grid (``Overlay.cells``). Boxes are not drawn here (:meth:`outlined` draws
+        them, after).
+
+        Args:
+            rgb: The raster coloured, ``(H, W, 3)`` uint8 — never drawn on.
+        """
+        shape = (*self.data.shape[:2], 3)
+        if rgb.shape != shape:
+            raise PayloadError(f"colours of shape {rgb.shape} — this raster is coloured {shape}")
+        drawn = np.array(rgb, dtype=np.uint16, copy=True)  # two uint8 values and one add room in 16 bits
+        palette = np.array(MASK_COLOURS, dtype=np.uint16)
+        for overlay in self.overlays:
+            if overlay.kind != "mask" or overlay.cells is None:
+                continue
+            ids = np.asarray(overlay.cells, dtype=np.int64)
+            where = ids >= 0
+            drawn[where] = (drawn[where] + palette[ids[where] % len(MASK_COLOURS)] + 1) // 2
+        return drawn.astype(np.uint8)
 
     def outlined(self, rgb: np.ndarray) -> np.ndarray:
         """``rgb`` — this raster coloured (:meth:`rgb`) — with every set of boxes outlined over it, as a new array.
@@ -511,6 +567,7 @@ def payload_from_json(form: Mapping[str, Any]) -> Payload:  # a form as payload_
 
 __all__ = [
     "BOX_COLOURS",
+    "MASK_COLOURS",
     "Axis",
     "Overlay",
     "OverlayKind",

@@ -52,6 +52,10 @@ All notable changes to this project are documented here. The format follows
   raster over its colours, one cell wide on the cells each box's place falls in, each set in its own colour
   (`Raster.box_colours()`, `payloads.BOX_COLOURS`). A box reaching out of a part of the picture is cut at its edge;
   a mask is not drawn; the colours handed in are left as they are.
+- **A mask's classes tinted over a coloured raster**: `Raster.tinted(rgb)` gives every cell of a mask's class half its
+  colour and half the class's (`payloads.MASK_COLOURS`, by the class's id; a negative id is background and untouched),
+  so a reader that only looks at the picture sees where each class lies. `Raster.mask_colours()` names the colour of
+  every class the whole mask holds. Tint first, then outline the boxes: `raster.outlined(raster.tinted(raster.rgb()))`.
 - **Which box a record is** (`recordstream.record_id.box_of`, also on the package root): the entry its set of boxes
   was under and its place, `('target', 1)` for the record `BoxesToRecords` made of box 1 of `target`, and `None` for
   a picture or a record made of another part. It reads the id by the record's `parent_id`, so a file name holding an

@@ -473,6 +473,12 @@ Usage: [`docs/views.md`](docs/views.md); reasons: §38.
   (`::test_on_an_axis_that_falls_a_box_is_outlined_on_the_cells_it_covers`); a side outside the raster is not
   drawn; each set in `box_colours()` (`BOX_COLOURS` by its place among the sets of boxes); a mask not drawn; the
   array handed in never drawn on. A reader that outlines boxes calls it — never a box-to-cell reading of its own. (`tests/test_payloads.py::TestTheBoxesAreOutlinedOverTheColouredRaster`)
+  Tinting the masks is the step before it (`Raster.tinted(rgb)`, user approval 2026-11-30): a cell of class `id`
+  half its colour and half `MASK_COLOURS[id]` (round again past the last), `(colour + class colour + 1) // 2`, a
+  negative id untouched, the masks in the record's order, on their own `cells` (the raster's grid, so no axis is
+  read); `mask_colours()` names the colour of every class the WHOLE mask holds (its rows). A reader that shows a
+  mask's classes on the picture calls it — never a palette or a blend of its own.
+  (`tests/test_payloads.py::TestTheMasksAreTintedOverTheColouredRaster`)
 - **The pixels are the one renderer's.** `render(record).rgb(colormap)` is byte for byte
   `value_to_image(value, colormap=colormap, max_size=0)`; the colours come from `normalize_to_uint8` and
   `ops.image`'s colormap table, never a second quantizer or table. Exactly three things differ, each on purpose: an
