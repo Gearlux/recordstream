@@ -29,6 +29,12 @@ All notable changes to this project are documented here. The format follows
   ops what they are before every record and keeps each setting's values under that setting's name. This holds for
   an op whose class is `@configurable`; a plain class built from a config is still named by the arguments it was
   built with, so its settings must not be changed after it is built.
+- **`ConfigStreamSource` names its records as the dataset it reads**: a record was `#0`, `#1`, … in every config,
+  so the `train_set` and `val_set` of one config shared ids, and one `Derive` store over both answered `val_set`
+  with `train_set`'s kept rows (measured: 10 where the files hold 200). A record now has its dataset's id —
+  `file:///data/train#a.png`, or `$DATA_ROOT#train/a.png` under a named root. With `apply_ops: true` each record
+  has the id of the record its ops were run on; ops that make several records of one give none, as before.
+  Rows kept under `#0`, `#1` are not found under the new ids.
 
 ### Added
 - **Which box a record is** (`recordstream.record_id.box_of`, also on the package root): the entry its set of boxes

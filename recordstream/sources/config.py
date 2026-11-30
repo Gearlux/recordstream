@@ -6,6 +6,7 @@ from confluid import configurable
 from loggair import get_logger
 
 from recordstream.items import Record
+from recordstream.record_id import has_record_keys, record_ids
 
 logger = get_logger(__name__)
 
@@ -80,6 +81,29 @@ class ConfigStreamSource:
         """What the records come from — :attr:`records`, so the free functions that follow ``.source``
         (``dataset_uri``) name the config's dataset."""
         return self.records
+
+    def _named(self) -> Any:
+        """What names the records: :attr:`records`; with ``apply_ops``, the source under the stream's ops — record
+        ``i`` of a stream read by place is made from record ``i`` of its source — unless an op makes several records
+        of one."""
+        from recordstream.core.families import _op_expands
+
+        records = self.records
+        ops = getattr(records, "ops", None) if self.apply_ops else None
+        under = getattr(records, "source", None)
+        if isinstance(ops, (list, tuple)) and under is not None and not any(_op_expands(op) for op in ops):
+            return under
+        return records
+
+    def record_ids(self) -> List[str]:
+        """Every record's id: the one the dataset the config reads gives it (``file:///data/train#a.png``,
+        ``$DATA_ROOT#train/a.png``), so two datasets of one config share no id. Its ops change no record's id."""
+        return record_ids(self._named())
+
+    @property
+    def record_ids_are_keys(self) -> bool:
+        """Whether the ids are the dataset's own names for its records, not their places."""
+        return has_record_keys(self._named())
 
     @property
     def produces(self) -> Dict[str, str]:

@@ -256,7 +256,10 @@ Gotchas:
   the source's `record_keys()` (`SupportsRecordKeys`, one cheap listing, no record read), else the record's place in the
   ROOT source. `record_ids` follows a view through its `indices` / `matches`, so a new view exposes `indices` and
   writes no id code. The id rides in the record as the plain entry `record_id` (`IdentifiedSource`), a derived record's
-  parent as `parent_id`; an id is never parsed and never computed from a record's content.
+  parent as `parent_id`; an id is never parsed and never computed from a record's content. A source that reads
+  ANOTHER definition of a dataset (`ConfigStreamSource`) answers `record_ids()` with that dataset's ids — with its
+  ops, the source's under them while no op expands — never `#<n>`, which every unnamed source shares
+  (`tests/test_config_stream_source.py::TestItsRecordsAreNamedAsTheDatasetItReadsNamesThem`).
 - A FILE under a named root is `$NAME#<its path under the root>` (§41; `record_id.ROOT_VARS`: `PROJECT_ROOT`,
   `DATA_ROOT`, `MODEL_ROOT`, the longest path first) whichever source lists it — `FilesSource.record_ids()` asks
   `rooted_ids`, and a new source that names records by file does the same, never an id built from the folder it

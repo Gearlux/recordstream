@@ -2774,6 +2774,13 @@ read back out of the id. An id that is a place holds only while the source does 
 which sort a source gives, so a consumer can warn. A stream with ops is counted as its own records, since ops may
 drop or add some; the id has to be put in the record below the ops.
 
+*Amendment 2026-11-30.* A source that reads a dataset defined elsewhere — `ConfigStreamSource`, a config's
+`train_set` — answers `record_ids()` with that dataset's ids. Unnamed, it was `#0`, `#1`, … in every config, and one
+`Derive` store over a config's `train_set` and `val_set` answered `val_set` with `train_set`'s rows (measured: 10
+where the files hold 200). Read with the stream's ops it takes the ids of the source under them: a stream read by
+place makes record `i` from its source's record `i`, and an op that drops it raises rather than shift the rest. An
+op that makes several records of one leaves no ids by place, so the stream is named as any stream is.
+
 **What you may change.** Give another source `record_keys()`. Give a new view `indices`. Not an id computed from a
 record's content (it would read every record to name it), and not a second entry name for the id.
 
