@@ -37,6 +37,11 @@ All notable changes to this project are documented here. The format follows
   Rows kept under `#0`, `#1` are not found under the new ids.
 
 ### Added
+- **What a model gives has a type of its own** (`recordstream.items`): `Embedding` (a record's vector in a model's
+  space), `FeatureMap` (planes first, with the `stride` one cell spans), `Logits` and `Probabilities` (a score per
+  class, with the `classes` they name). They are the types a model package's stages name, kept and read back by the
+  derived store like any item. `ModelPredict(kind="embedding")` writes an encoder's one vector per record as an
+  `Embedding`, and refuses a row that is no vector, naming its shape.
 - **The boxes outlined over a coloured raster**: `Raster.outlined(rgb)` draws every set of boxes lying on the
   raster over its colours, one cell wide on the cells each box's place falls in, each set in its own colour
   (`Raster.box_colours()`, `payloads.BOX_COLOURS`). A box reaching out of a part of the picture is cut at its edge;

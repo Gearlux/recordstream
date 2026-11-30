@@ -51,6 +51,19 @@ Label("drone_x", classes=["noise", "drone_x"])       # ONE class for this record
 MultiLabel(["drone_x", "jammer"], classes=[...])     # SEVERAL classes for this record
 ```
 
+What a model gives at a named point is an item too, so a reader knows how to read it: a vector placed in a space, a
+feature map pooled over a box, scores turned into classes. A model package's stages name them (`type: Embedding`), and
+`ModelPredict(kind="embedding")` writes an encoder's vector as one.
+
+```python
+from recordstream import Embedding, FeatureMap, Logits, Probabilities
+
+Embedding(vector)                                    # one dimension: the record's place in a model's space
+FeatureMap(planes_chw, stride=32)                    # planes first; one cell spans 32 pixels of the network's input
+Logits(scores, classes=["cat", "dog"])               # a score per class, before probabilities
+Probabilities(p, classes=["cat", "dog"])             # a probability per class, each 0..1
+```
+
 `Label` / `MultiLabel` hold either class **names** or already-encoded **ids** — `.is_encoded`
 (built on the free function `is_class_id`) is the single rule that decides which, and
 [`LabelMap.to_ids`](projection.md) is the single way to get ids out. Multi-label is its own

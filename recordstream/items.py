@@ -55,6 +55,10 @@ __all__ = [
     "NDArrayItem",
     "Image",
     "Mask",
+    "Embedding",
+    "FeatureMap",
+    "Logits",
+    "Probabilities",
     "Boxes",
     "Label",
     "MultiLabel",
@@ -190,6 +194,49 @@ class Mask(NDArrayItem):
             background. The convention of ``Label.classes`` and ``Boxes.classes``: the vocabulary travels WITH the
             mask, so a viewer can name and colour one whose source declares no class list. ``None``: the values are
             ids of whatever vocabulary the consumer holds.
+    """
+
+    _item_attrs: Tuple[str, ...] = ("classes",)
+    classes: Optional[List[str]] = None
+
+
+# What a model gives at a named point (a model package's stage: ``type: Embedding``), as array items: what each is
+# says how it is read — a vector placed in a space, a feature map pooled over a box, scores turned into classes.
+@register_item
+class Embedding(NDArrayItem):
+    """A record's vector in a model's space: one dimension, the record's place in that space."""
+
+
+@register_item
+class FeatureMap(NDArrayItem):
+    """Planes a network computed over a picture, ``[C, H, W]`` — planes first.
+
+    Attributes:
+        stride: How many pixels of the network's input one cell spans along each axis; ``None``: not stated.
+    """
+
+    _item_attrs: Tuple[str, ...] = ("stride",)
+    stride: Optional[int] = None
+
+
+@register_item
+class Logits(NDArrayItem):
+    """A model's score per class before they are made probabilities, ``[C]`` (or one row per sample).
+
+    Attributes:
+        classes: The class NAME of each score, id order; ``None``: ids of whatever vocabulary the reader holds.
+    """
+
+    _item_attrs: Tuple[str, ...] = ("classes",)
+    classes: Optional[List[str]] = None
+
+
+@register_item
+class Probabilities(NDArrayItem):
+    """A model's probability per class, ``[C]``, each in 0..1 (or one row per sample).
+
+    Attributes:
+        classes: The class NAME of each probability, id order; ``None``: ids of whatever vocabulary the reader holds.
     """
 
     _item_attrs: Tuple[str, ...] = ("classes",)

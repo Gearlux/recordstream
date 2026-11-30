@@ -16,12 +16,12 @@ from annotated_types import Interval
 from confluid import configurable
 from loggair import get_logger
 
-from recordstream.items import Boxes, Label
+from recordstream.items import Boxes, Embedding, Label
 
 logger = get_logger(__name__)
 
 #: What a model's output means — how it is stamped back onto the record.
-PredictKind = Literal["classification", "detection", "segmentation", "restoration"]
+PredictKind = Literal["classification", "detection", "segmentation", "restoration", "embedding"]
 
 #: Where a torch model runs. ``auto`` picks the best AVAILABLE device (cuda > mps > cpu);
 #: a named one runs there when this machine has it, else on the machine's best device.
@@ -121,12 +121,14 @@ class ModelPredict:
       ``boxes``/``scores``/``labels``, pixel xyxy);
     - ``segmentation``: ``<output>_mask`` = an int class mask ``[H, W]`` (argmax over
       ``[C, H, W]`` logits when needed);
-    - ``restoration``: ``output`` = the restored image array (channels-first is moved last).
+    - ``restoration``: ``output`` = the restored image array (channels-first is moved last);
+    - ``embedding``: ``output`` = the record's row as an :class:`~recordstream.items.Embedding` (an encoder's one
+      vector per record; a row that is no vector is refused).
 
     Args:
         model: The callable model (a checkpointed wrapper; solidified on first use).
         kind: What the model's output means — ``classification`` / ``detection`` /
-            ``segmentation`` / ``restoration``.
+            ``segmentation`` / ``restoration`` / ``embedding``.
         key: Record field fed to the model.
         output: Record field stamped with the prediction (``segmentation`` stamps
             ``<output>_mask``).
@@ -340,6 +342,8 @@ class ModelPredict:
                 one = {**record, self.output: self._detection(out, record[self.key], index, record)}
             elif self.kind == "segmentation":
                 one = {**record, f"{self.output}_mask": self._segmentation(out, index)}
+            elif self.kind == "embedding":
+                one = {**record, self.output: self._embedding(out, index)}
             else:
                 one = {**record, self.output: self._restoration(out, index)}
             if self.raw:
@@ -452,6 +456,15 @@ class ModelPredict:
             values = _fields(out, "mask", "logits", "probs")
         arr = _to_numpy(_nth(values, index))
         return np.argmax(arr, axis=0).astype(np.int64) if arr.ndim == 3 else arr.astype(np.int64)
+
+    def _embedding(self, out: Any, index: int = 0) -> Embedding:
+        row = _to_numpy(_nth(out, index))
+        if row.ndim != 1:
+            raise ValueError(
+                f"ModelPredict: kind embedding writes one vector per record, and the model gave {tuple(row.shape)} for "
+                "a record — pool it inside the model, or tap the module that gives the vector (taps)"
+            )
+        return Embedding(row)
 
     def _restoration(self, out: Any, index: int = 0) -> np.ndarray:
         values = out

@@ -8,18 +8,23 @@ tested without importing a domain package.
 
 import pickle
 from dataclasses import dataclass
-from typing import Type
+from typing import List, Type
 
 import numpy as np
 import pytest
 
 from recordstream import FlowGraph, Record, Stream, Transform
+from recordstream.io import decode_item, encode_item
 from recordstream.items import (
     Boxes,
+    Embedding,
+    FeatureMap,
     Image,
     Label,
+    Logits,
     Mask,
     NDArrayItem,
+    Probabilities,
     get_item_type,
     is_item,
     item_data,
@@ -87,6 +92,35 @@ class _EchoAndBuild(Transform):
 
     def __call__(self, record: Record) -> Record:
         return {**record, "seen_layout": record["image"].layout, "built": Image(np.zeros((3, 2, 2)), layout="CHW")}
+
+
+class TestWhatAModelGivesHasATypeOfItsOwn:
+    """A model's vector, feature map, logits and probabilities: array items a stage names (``type: Embedding``)."""
+
+    def test_the_four_are_registered_under_the_names_a_stage_writes(self) -> None:
+        names = ("Embedding", "FeatureMap", "Logits", "Probabilities")
+        assert [get_item_type(name) for name in names] == [Embedding, FeatureMap, Logits, Probabilities]
+
+    def test_each_keeps_what_it_says_of_itself_through_storage(self) -> None:
+        planes = FeatureMap(np.zeros((8, 7, 7), dtype=np.float32), stride=32)
+        scores = Logits(np.array([2.0, -1.0, 0.5]), classes=["cat", "dog", "bird"])
+        kept: List[NDArrayItem] = [
+            Embedding(np.arange(4, dtype=np.float32)),
+            planes,
+            scores,
+            Probabilities(np.array([0.7, 0.1, 0.2]), classes=["cat", "dog", "bird"]),
+        ]
+        for item in kept:
+            back = decode_item(encode_item(item))
+            assert type(back) is type(item) and np.array_equal(back, item)
+            assert {name: getattr(back, name) for name in type(item)._item_attrs} == {
+                name: getattr(item, name) for name in type(item)._item_attrs
+            }
+        assert planes.stride == 32 and scores.classes == ["cat", "dog", "bird"]
+
+    def test_a_feature_map_of_unknown_stride_and_scores_of_no_named_classes_say_none(self) -> None:
+        assert FeatureMap(np.zeros((2, 3, 3))).stride is None
+        assert Logits(np.zeros(3)).classes is None and Probabilities(np.zeros(3)).classes is None
 
 
 class TestPickle:

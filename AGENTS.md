@@ -340,6 +340,10 @@ Gotchas:
   stays task-free. §10. (`tests/test_keras_sequence.py`)
 - `recordstream.loaders` is torch-only and not root-exported; `loader_slots` refuses `shuffle` as
   a shared kwarg and `persistent_workers=True` with zero workers (`tests/test_loaders.py`).
+- What a model gives at a stage is an array item (`Embedding`, `FeatureMap(stride)`, `Logits(classes)`,
+  `Probabilities(classes)`, `items.py`): the names a package's `stages:` write. `ModelPredict(kind="embedding")` writes
+  one vector per record as an `Embedding` and refuses any other shape in words — never a flatten of a feature map
+  (`tests/test_items.py::TestWhatAModelGivesHasATypeOfItsOwn`, `tests/test_ops_predict.py::TestModelPredict`).
 - Model boundary (§8b): the `outputs` contracts are generic in the array type;
   detection has no builder; `RestorationOutput` is the one key `image`, with no `residual` key and
   no clamping in the builder. `DataSink.write(record)` and `PredictionsSink.write(prediction,

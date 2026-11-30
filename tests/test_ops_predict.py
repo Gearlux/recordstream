@@ -10,7 +10,7 @@ from typing import Any, Dict
 import numpy as np
 import pytest
 
-from recordstream.items import Boxes, Label
+from recordstream.items import Boxes, Embedding, Label
 from recordstream.ops.predict import CutScores, ModelPredict
 
 
@@ -63,6 +63,21 @@ class TestModelPredict:
     def test_restoration_moves_channels_last(self) -> None:
         out = ModelPredict(model=lambda b: np.ones((1, 3, 4, 6)), kind="restoration")({"image": np.zeros((4, 6))})
         assert out["predict"].shape == (4, 6, 3)
+
+    def test_an_embedding_is_each_records_row_as_an_embedding(self) -> None:
+        def encoder(batch: Any) -> Any:
+            return np.stack([np.full(4, float(picture.sum())) for picture in batch])
+
+        op = ModelPredict(model=encoder, kind="embedding", output="latent")
+        first, second = op.predict_batch([{"image": np.ones((2, 2))}, {"image": np.zeros((2, 2))}])
+        assert isinstance(first["latent"], Embedding) and first["latent"].tolist() == [4.0, 4.0, 4.0, 4.0]
+        assert second["latent"].tolist() == [0.0, 0.0, 0.0, 0.0]
+        assert "score" not in first, "a confidence is a classifier's"
+
+    def test_an_embedding_that_is_no_vector_is_refused_in_words(self) -> None:
+        op = ModelPredict(model=lambda batch: np.zeros((1, 8, 7, 7)), kind="embedding")
+        with pytest.raises(ValueError, match=r"embedding.*one vector per record.*\(8, 7, 7\)"):
+            op({"image": np.zeros((2, 2))})
 
     def test_bad_kind_and_missing_pieces_are_located_value_errors(self) -> None:
         with pytest.raises(ValueError, match="kind"):
