@@ -16,6 +16,7 @@ Submodules:
     - recordstream.sources.identified: IdentifiedSource (a source's records, each carrying its record id)
     - recordstream.sources.split: DatasetSplit (+ the SplitName Literal)
     - recordstream.sources.range: RangeSource (a contiguous ``[start:stop)`` slice)
+    - recordstream.sources.picked: PickedSource (the records of a source named by their ids)
     - recordstream.sources.concat: ConcatSource (several indexable sources end to end)
     - recordstream.sources.difference: DifferenceSource (one source less the records another carries)
     - recordstream.sources.draw: DrawSource (a generator's settings drawn anew per record)
@@ -35,6 +36,7 @@ from recordstream.sources.files import FilesSource
 from recordstream.sources.grouped import GroupedFilesSource, GroupedSource
 from recordstream.sources.huggingface import METADATA_ALL_FEATURES, HuggingFaceSource
 from recordstream.sources.identified import IdentifiedSource
+from recordstream.sources.picked import PickedSource
 from recordstream.sources.range import RangeSource
 from recordstream.sources.selection import FileSelection
 from recordstream.sources.split import DatasetSplit, SplitName
@@ -53,6 +55,7 @@ __all__ = [
     "IdentifiedSource",
     "FilesSource",
     "METADATA_ALL_FEATURES",
+    "PickedSource",
     "RangeSource",
     "SplitName",
 ]

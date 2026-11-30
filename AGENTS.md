@@ -281,6 +281,10 @@ Gotchas:
   one-row `Boxes` is cut by `box_rows` alone: the step builds its records from it, and code that needs one box of a
   set and no record calls it — never a slice of a set's rows of its own
   (`::test_the_rows_alone_are_what_each_boxs_record_holds`).
+- The records of a source named by their ids are `PickedSource(source, ids)` (`sources/picked.py`): the source's
+  `record_ids` listed once, the places kept as `indices` (so ids and a key-restricted walk come through the source,
+  as for every view), in the source's order; an id it holds no record of is `NoSuchRecord` naming it. A reader that
+  keeps a dataset's records by id uses it — never a loop matching ids of its own (`tests/test_picked_source.py`).
 - A record made from another is READ AGAIN by `read_record(stream, record_id)` (`record_id.py`, user approval
   2026-11-29), never by a reader of its own: a record the source lists is `stream[i]`; any other is found from the
   listed id it begins with, then `@` (the longest), that one record run through a COPY of the stream over a

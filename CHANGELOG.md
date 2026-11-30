@@ -40,6 +40,9 @@ All notable changes to this project are documented here. The format follows
   Rows kept under `#0`, `#1` are not found under the new ids.
 
 ### Added
+- **The records of a source named by their ids** (`recordstream.sources.PickedSource(source, ids)`): a part of a
+  dataset chosen by name — the records an app's filter kept — read as a dataset of its own, in the source's order.
+  The ids are listed once and no record is read to find one; a key-restricted walk goes through the source's own.
 - **What a model gives has a type of its own** (`recordstream.items`): `Embedding` (a record's vector in a model's
   space), `FeatureMap` (planes first, with the `stride` one cell spans), `Logits` and `Probabilities` (a score per
   class, with the `classes` they name). They are the types a model package's stages name, kept and read back by the

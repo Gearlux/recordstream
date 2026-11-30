@@ -426,6 +426,17 @@ val_set: !class:recordstream.sources.split.DatasetSplit()
       stop: 5000
     ```
 
+- **`PickedSource(source, ids)`** — the records of a source named by their ids ([record ids](#identifying-a-record)),
+  in the source's order: a part of a dataset chosen by name — the records an app's filter kept, a slice — read as a
+  dataset of its own. The source's ids are listed once and no record is read to find one; a key-restricted walk goes
+  through the source's own, and each record keeps its id. An id named twice is one record; an id the source holds no
+  record of is `NoSuchRecord`, naming it, when the records are first asked for.
+
+    ```python
+    ids = record_ids(files)
+    kept = PickedSource(source=files, ids=[ids[2], ids[0]])   # the first and the third record, in that order
+    ```
+
 - **`ConcatSource(sources)`** — joins multiple indexable sources into one longer indexable source (the indexable counterpart to `JointStream`, which is iteration-only). Because it's indexable, a `ConcatSource` can itself be wrapped by `DatasetSplit` / `RangeSource`.
 
     ```yaml
