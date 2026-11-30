@@ -302,7 +302,8 @@ Gotchas:
   over it (confluid's broadcasting), feeds it the ONE record, runs its ops up to and including the first `EXPANDS`
   one, then the rest once per part — a part that fails there fails alone (`Parts.failed`), a failure before is a
   `PartError` — and keeps each record under the place its id names (`<record id>@<entry>.<place>`), refusing one that
-  names no part of the set. `read_record` goes one `@` at a time: a level the stream's own ops make is theirs, a
+  names no part of the set; `parts_of(record, graph)` runs a host's OWN loaded graph once over every set it takes
+  (the same run, by entry). `read_record` goes one `@` at a time: a level the stream's own ops make is theirs, a
   level they never made is `part_records` with THAT level's set's type's graph — any depth. Never a rule of a box, a
   region or a burst in a reader (a viewer, an MCP tool, an app), never a second reader of "the record of this id",
   never a list of part graphs kept anywhere: the type names its own. `Boxes` names `graphs/box.yaml` (shipped as

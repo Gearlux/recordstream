@@ -45,7 +45,8 @@ All notable changes to this project are documented here. The format follows
   record per part — each named `<record id>@<set>.<place>` — by a graph the package owning the set's type ships and
   names on the type (`part_graph`, `part_graph_reads`), so a viewer, a tool or an app shows a part with no rule of its
   own. A part the graph fails on fails alone, with its reason. `Boxes` names recordstream's own: each box's picture
-  cut out (`recordstream.ops.image.CutBoxes`).
+  cut out (`recordstream.ops.image.CutBoxes`), its box stated on the cut. `parts_of(record, graph)` runs a host's
+  own copy of a part graph once, over every set it takes.
 - **`read_record` reads a part the dataset never cut**: below the records the stream's own ops make, each further `@`
   of an id is one level of parts, made by its set's type's graph — `<capture>@regions.2@bursts.0`, at any depth.
   `listed_root(listed_ids, record_id)` (`recordstream.record_id`) is the rule it starts from, public: the listed id

@@ -18,8 +18,8 @@ from recordstream.core.stream import Stream
 from recordstream.frames import FRAMES
 from recordstream.ops.image import CutBoxes
 from recordstream.ops.structure import BoxesToRecords
-from recordstream.parts import PartError, part_graph, part_records
-from recordstream.record_id import RECORD_ID, NoSuchRecord, listed_root, read_record, record_ids
+from recordstream.parts import PartError, part_graph, part_records, parts_of
+from recordstream.record_id import RECORD_ID, NoSuchRecord, box_region, derive, listed_root, read_record, record_ids
 from recordstream.sources.identified import IdentifiedSource
 
 MODULE = __name__
@@ -57,6 +57,31 @@ class FailOnTheSecond:
         if str(record[RECORD_ID]).endswith(".1"):
             raise ValueError("this part cannot be drawn")
         return record
+
+
+class EverySet:
+    """Makes a record of every box of the sets ``a`` and ``b`` — a host's own graph, taking any set it knows."""
+
+    EXPANDS = True
+
+    def __init__(self, names: "List[str] | None" = None) -> None:
+        self.names = list(names or ["a", "b"])
+
+    def __call__(self, record: Dict[str, Any]) -> List[Dict[str, Any]]:
+        made = []
+        for name in self.names:
+            for place, _ in enumerate(np.asarray(record[name].boxes).reshape(-1, 4)):
+                made.append(derive(record, box_region(name, place), {"set": name}))
+        return made
+
+
+class NamesAnother:
+    """Makes one record named for a set ``z`` its record does not hold."""
+
+    EXPANDS = True
+
+    def __call__(self, record: Dict[str, Any]) -> List[Dict[str, Any]]:
+        return [derive(record, box_region("z", 0))]
 
 
 def _graph(folder: Path, name: str, ops: str) -> str:
@@ -166,6 +191,29 @@ class TestAPartThatFailsFailsAlone:
         parts = part_records(record, "bands")
         assert sorted(parts.records) == [0, 2]
         assert parts.failed == {1: "this part cannot be drawn"}
+
+
+class TestEveryPartAGivenGraphMakes:
+    def test_one_run_gives_the_parts_of_every_set_by_its_entry(self, tmp_path: Path) -> None:
+        import confluid
+
+        graph = confluid.load(_graph(tmp_path, "every", f"    - !class:{MODULE}.EverySet {{}}\n"))
+        record = {
+            RECORD_ID: "d#1",
+            "a": Boxes(boxes=np.array([[0, 0, 1, 1], [1, 1, 2, 2]])),
+            "b": Boxes(boxes=np.array([[2, 2, 3, 3]])),
+        }
+        parts = parts_of(record, graph)
+        assert sorted(parts) == ["a", "b"]
+        assert sorted(parts["a"].records) == [0, 1] and list(parts["b"].records) == [0]
+        assert parts["b"].records[0][RECORD_ID] == "d#1@b.0"
+
+    def test_a_record_naming_a_set_the_record_does_not_hold_is_refused(self, tmp_path: Path) -> None:
+        import confluid
+
+        graph = confluid.load(_graph(tmp_path, "another", f"    - !class:{MODULE}.NamesAnother {{}}\n"))
+        with pytest.raises(PartError, match=r"names no part of a set d#1 holds — its record_id is 'd#1@z.0'"):
+            parts_of({RECORD_ID: "d#1", "a": Boxes(boxes=np.array([[0, 0, 1, 1]]))}, graph)
 
 
 class TestCuttingBoxes:

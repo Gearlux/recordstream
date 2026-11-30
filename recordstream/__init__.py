@@ -92,7 +92,7 @@ from recordstream.outputs import (
     restoration_output,
     segmentation_output,
 )
-from recordstream.parts import PartError, Parts, part_graph, part_records
+from recordstream.parts import PartError, Parts, part_graph, part_records, parts_of
 from recordstream.payloads import (
     Axis,
     Overlay,
@@ -289,6 +289,7 @@ __all__ = [
     "Parts",
     "part_graph",
     "part_records",
+    "parts_of",
     # ---- describing a dataset and a record, and drawing a record as a payload ----
     "DatasetSpec",
     "DescribeError",

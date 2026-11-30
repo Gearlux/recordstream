@@ -144,6 +144,53 @@ def _two_steps(ops: List[Any]) -> Tuple[List[Any], List[Any]]:
     return ops[:cut], ops[cut:]
 
 
+def _named(record: Record) -> str:
+    """The id of ``record`` — refused in words for one without, whose parts could not be named."""
+    parent = record.get(RECORD_ID)
+    if not isinstance(parent, str) or not parent:
+        raise PartError(
+            f"the record carries no {RECORD_ID!r}, so its parts cannot be named — read the dataset through "
+            "IdentifiedSource"
+        )
+    return parent
+
+
+def _run(ops: List[Any], record: Record, name: str, sets: List[str]) -> Dict[str, Parts]:
+    """The parts the graph's ``ops`` make of ``record``, by the entry of the set each names — each named
+    ``<record id>@<set>.<place>`` for a set among ``sets``; one naming any other is refused."""
+    from recordstream.core.stream import Stream
+
+    parent = _named(record)
+    first, rest = _two_steps(ops)
+    try:
+        made = [dict(child) for child in Stream(source=[dict(record)], ops=first)]
+    except PartError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - the graph's own failure, on the record: named by graph and record
+        raise PartError(f"{name}: {parent}: {exc}") from exc
+    parts: Dict[str, Parts] = {}
+    prefix = f"{parent}@"
+    for child in made:
+        named = child.get(RECORD_ID)
+        region = split_box_region(named[len(prefix) :]) if isinstance(named, str) and named.startswith(prefix) else None
+        if region is None or region[0] not in sets:
+            which = repr(sets[0]) if len(sets) == 1 else "a set"
+            raise PartError(
+                f"{name}: a record the graph made names no part of {which} {parent} holds — its {RECORD_ID} is "
+                f"{named!r}; a step making one record per part names each with derive(record, box_region(...))"
+            )
+        entry, place = region
+        held = parts.setdefault(entry, Parts(records={}, failed={}))
+        try:
+            drawn = list(Stream(source=[child], ops=rest)) if rest else [child]
+        except Exception as exc:  # noqa: BLE001 - one part the graph cannot finish: it alone has no record
+            held.failed[place] = str(exc) or type(exc).__name__
+            continue
+        if drawn:
+            held.records[place] = dict(drawn[0])
+    return parts
+
+
 def part_records(record: Record, entry: str, graph: Any = None) -> Parts:
     """The record of each part of the set ``record`` holds under ``entry``, made by the graph the set's type names.
 
@@ -161,14 +208,7 @@ def part_records(record: Record, entry: str, graph: Any = None) -> Parts:
         PartError: The record carries no id, holds no ``entry``, or its set's type names no graph; the graph is no
             part graph; a record it makes names no part of ``entry``; or it fails before the parts have records.
     """
-    from recordstream.core.stream import Stream
-
-    parent = record.get(RECORD_ID)
-    if not isinstance(parent, str) or not parent:
-        raise PartError(
-            f"the record carries no {RECORD_ID!r}, so its parts cannot be named — read the dataset through "
-            "IdentifiedSource"
-        )
+    _named(record)
     if entry not in record:
         raise PartError(f"the record holds no {entry!r} (it holds: {', '.join(sorted(map(str, record)))})")
     if graph is None:
@@ -176,33 +216,27 @@ def part_records(record: Record, entry: str, graph: Any = None) -> Parts:
     else:
         name = getattr(graph, "name", "") or "the part graph"
         ops = _chain(graph, name, record)
-    first, rest = _two_steps(ops)
-    try:
-        made = [dict(child) for child in Stream(source=[dict(record)], ops=first)]
-    except PartError:
-        raise
-    except Exception as exc:  # noqa: BLE001 - the graph's own failure, on the record: named by graph and record
-        raise PartError(f"{name}: {parent}: {exc}") from exc
-    records: Dict[int, Record] = {}
-    failed: Dict[int, str] = {}
-    prefix = f"{parent}@"
-    for child in made:
-        named = child.get(RECORD_ID)
-        region = split_box_region(named[len(prefix) :]) if isinstance(named, str) and named.startswith(prefix) else None
-        if region is None or region[0] != entry:
-            raise PartError(
-                f"{name}: a record the graph made names no part of {entry!r} of {parent} — its {RECORD_ID} is "
-                f"{named!r}; a step making one record per part names each with derive(record, box_region(...))"
-            )
-        place = region[1]
-        try:
-            drawn = list(Stream(source=[child], ops=rest)) if rest else [child]
-        except Exception as exc:  # noqa: BLE001 - one part the graph cannot finish: it alone has no record
-            failed[place] = str(exc) or type(exc).__name__
-            continue
-        if drawn:
-            records[place] = dict(drawn[0])
-    return Parts(records=records, failed=failed)
+    return _run(ops, record, name, [entry]).get(entry, Parts(records={}, failed={}))
 
 
-__all__ = ["PART_GRAPH", "PART_GRAPH_READS", "PartError", "Parts", "part_graph", "part_records"]
+def parts_of(record: Record, graph: Any) -> Dict[str, Parts]:
+    """Every part a GIVEN graph makes of ``record``, by the entry of the set each is a part of — one run over the
+    record, for a host whose own graph takes several sets at once (a workspace's copy of a type's graph).
+
+    Each record the graph makes must name a part of a set the record holds (``<record id>@<entry>.<place>``); a set
+    it made no part of is absent. :func:`part_records` asks the graph the set's TYPE names, for one set.
+
+    Args:
+        record: The record, carrying its id (``record_id``).
+        graph: The part graph, loaded — a graph document, or its ``GraphContract``.
+
+    Raises:
+        PartError: The record carries no id; the graph is no part graph; a record it makes names no part of a set
+            the record holds; or it fails before the parts have records.
+    """
+    _named(record)
+    name = getattr(graph, "name", "") or "the part graph"
+    return _run(_chain(graph, name, record), record, name, [str(key) for key in record])
+
+
+__all__ = ["PART_GRAPH", "PART_GRAPH_READS", "PartError", "Parts", "part_graph", "part_records", "parts_of"]

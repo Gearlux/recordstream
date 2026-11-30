@@ -46,6 +46,11 @@ parts.failed                           # {}
 A part the graph made no record of (a step dropped it) is in neither. The record must carry its id: read the dataset
 through `IdentifiedSource`, or give it a `record_id`.
 
+A host that holds its OWN copy of a part graph — a type's graph with a person's settings over it, one graph taking
+every set it knows — runs it once with `parts_of(record, graph)`: every part it makes, by the entry of the set each
+is a part of (`{"regions": Parts(...), "predictions": Parts(...)}`), a set it made no part of absent. `part_records`
+also takes such a graph (`graph=`) for one set. Both run the graph the same way (next sections).
+
 ## The graph a type names (`part_graph`)
 
 A set's type says which graph takes it apart with two class attributes, written by the package that owns the type:
