@@ -176,6 +176,12 @@ class TestTheBoxesAreOutlinedOverTheColouredRaster:
         # columns 1.5 to 4: cells 1 to 3; rows 1.5 to 3.5: cells 1 to 3
         assert np.array_equal(raster.outlined(raster.rgb()), _ring((6, 8), 1, 1, 3, 3, BOX_COLOURS[0]))
 
+    def test_on_an_axis_that_falls_a_box_is_outlined_on_the_cells_it_covers(self) -> None:
+        # a waterfall's frequency, highest at the top: row i covers 10 - i down to 9 - i, so 3 to 6 is rows 4 to 6
+        falling = Axis(label="frequency", unit="Hz", start=10.0, step=-1.0)
+        raster = self._raster((10, 16), _boxes("found", [2, 3, 8, 6]), y=falling)
+        assert np.array_equal(raster.outlined(raster.rgb()), _ring((10, 16), 2, 4, 7, 6, BOX_COLOURS[0]))
+
     def test_a_box_smaller_than_a_cell_is_the_one_cell_it_lies_in(self) -> None:
         raster = self._raster((6, 8), _boxes("found", [2.2, 3.1, 2.4, 3.3]))
         assert np.array_equal(raster.outlined(raster.rgb()), _ring((6, 8), 2, 3, 2, 3, BOX_COLOURS[0]))

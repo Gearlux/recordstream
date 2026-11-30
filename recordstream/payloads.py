@@ -50,6 +50,8 @@ BOX_COLOURS: Tuple[Tuple[int, int, int], ...] = ((255, 64, 64), (64, 255, 64), (
 class Axis:
     """One axis of a raster: cell ``i`` covers ``[start + i * step, start + (i + 1) * step)``.
 
+    A negative ``step`` is an axis whose values fall along its cells — a waterfall's frequency, highest in the top row.
+
     Attributes:
         label: What the axis measures (``x``, ``time``).
         unit: The unit of ``start`` and ``step`` (``px``, ``s``).
@@ -181,9 +183,10 @@ class Raster:
 
         A box is outlined one cell wide on the cells its place falls in (``placed()`` through the raster's axes):
         half-open, so a box covering pixels 4 to 19 at two pixels a cell is outlined on cells 2 to 9, and one smaller
-        than a cell on the one cell it lies in. A box reaching out of the raster (a part of the picture) is cut at
-        its edge: only the sides inside the raster are drawn. Each set is drawn in its colour (:meth:`box_colours`),
-        in the record's order; a mask is not drawn, nor a box whose place is not a number.
+        than a cell on the one cell it lies in. On an axis that falls, the cells run from its higher edge's. A box
+        reaching out of the raster (a part of the picture) is cut at its edge: only the sides inside the raster are
+        drawn. Each set is drawn in its colour (:meth:`box_colours`), in the record's order; a mask is not drawn, nor
+        a box whose place is not a number.
 
         Args:
             rgb: The raster coloured, ``(H, W, 3)`` uint8 — never drawn on.
@@ -200,11 +203,13 @@ class Raster:
             placed = overlay.placed()
             placed = placed[np.isfinite(placed).all(axis=1)]
             # the cells each box covers, both ends included: the first its leading edge falls in, the last before
-            # its trailing edge
-            left = np.floor(self.x.cell(placed[:, 0])).astype(np.int64)
-            top = np.floor(self.y.cell(placed[:, 1])).astype(np.int64)
-            right = np.maximum(left, np.ceil(self.x.cell(placed[:, 2])).astype(np.int64) - 1)
-            bottom = np.maximum(top, np.ceil(self.y.cell(placed[:, 3])).astype(np.int64) - 1)
+            # its trailing edge — on an axis that falls, the box's highest value is its leading edge
+            across = self.x.cell(placed[:, [0, 2]])
+            down = self.y.cell(placed[:, [1, 3]])
+            left = np.floor(across.min(axis=1)).astype(np.int64)
+            top = np.floor(down.min(axis=1)).astype(np.int64)
+            right = np.maximum(left, np.ceil(across.max(axis=1)).astype(np.int64) - 1)
+            bottom = np.maximum(top, np.ceil(down.max(axis=1)).astype(np.int64) - 1)
             for x0, y0, x1, y1 in zip(left, top, right, bottom):
                 if x1 < 0 or y1 < 0 or x0 >= width or y0 >= height:
                     continue  # not on the raster

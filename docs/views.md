@@ -264,6 +264,8 @@ small.box_colours()                                    # {'boxes': (255, 64, 64)
 
 - A box is outlined one cell wide on the cells its place falls in, half-open: the box above covers cells 2 to 9
   across and 3 to 14 down. A box smaller than a cell is the one cell it lies in.
+- An axis may fall (a negative `step`: a waterfall's frequency, highest in the top row, drawn by a domain's view).
+  A box then covers the cells from its higher edge's to its lower edge's.
 - Each set of boxes has its colour (`box_colours()`, from `BOX_COLOURS`: red, green, blue, yellow, then round
   again), by its place among the raster's sets; a later set is drawn over an earlier one. A mask is not drawn.
 - On a part of the picture a box reaching out of it is cut at its edge: only its sides inside the part are drawn.

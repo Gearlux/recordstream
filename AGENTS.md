@@ -464,10 +464,11 @@ Usage: [`docs/views.md`](docs/views.md); reasons: §38.
   pixels or values BEFORE any colour, their axes, the plane's range, its `Overlay`s) and the payload is coloured
   afterwards (`Raster.rgb`). A view never takes a colormap or a range, and a payload never goes back to the record.
   Outlining the boxes over the colours is a third step on the payload alone (`Raster.outlined(rgb)`, user approval
-  2026-11-30): each box one cell wide on the cells its `placed()` falls in through the raster's axes, half-open; a
-  side outside the raster is not drawn; each set in `box_colours()` (`BOX_COLOURS` by its place among the sets of
-  boxes); a mask not drawn; the array handed in never drawn on. A reader that outlines boxes calls it — never a
-  box-to-cell reading of its own. (`tests/test_payloads.py::TestTheBoxesAreOutlinedOverTheColouredRaster`)
+  2026-11-30): each box one cell wide on the cells its `placed()` falls in through the raster's axes, half-open — on
+  an axis that falls (a negative `step`, a domain view's waterfall frequency) from its higher edge's cell
+  (`::test_on_an_axis_that_falls_a_box_is_outlined_on_the_cells_it_covers`); a side outside the raster is not
+  drawn; each set in `box_colours()` (`BOX_COLOURS` by its place among the sets of boxes); a mask not drawn; the
+  array handed in never drawn on. A reader that outlines boxes calls it — never a box-to-cell reading of its own. (`tests/test_payloads.py::TestTheBoxesAreOutlinedOverTheColouredRaster`)
 - **The pixels are the one renderer's.** `render(record).rgb(colormap)` is byte for byte
   `value_to_image(value, colormap=colormap, max_size=0)`; the colours come from `normalize_to_uint8` and
   `ops.image`'s colormap table, never a second quantizer or table. Exactly three things differ, each on purpose: an

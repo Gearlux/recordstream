@@ -20,6 +20,9 @@ All notable changes to this project are documented here. The format follows
   where it took 245 µs with five. The names kept under are the same. Needs a confluid that has `dump_key`.
 
 ### Fixed
+- **A box is outlined on an axis that falls**: `Raster.outlined` read a box's first edge as its first cell, so on an
+  axis whose `step` is negative (a waterfall's frequency, highest in the top row) a box was outlined on one row. It
+  now covers the cells between its two edges' whichever way the axis runs.
 - **A kept value no longer waits for a flush**: `DerivedStore` wrote a table's values every 256 or on `close()`, and
   nothing closes an op when a run ends, so the last rows of a run — 44 of 300, measured — were never written.
   A value is now appended to a pending file when it is put, read from there by any process, and packed into a shard
