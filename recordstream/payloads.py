@@ -3,7 +3,8 @@
 A view does not hand back pixels in a colormap. It hands back WHAT is drawn: the raster as it was photographed or
 measured, the axes its cells lie on, the range its values span and the boxes lying on it. Colouring is a second
 step (:meth:`Raster.rgb`), so another colormap or another range draws the same payload again without going back
-to the record:
+to the record; outlining its boxes over the colours (:meth:`Raster.outlined`) is a third, for a reader that only
+looks at the picture:
 
 * :class:`Axis` — where a raster's cells lie along one direction;
 * :class:`Overlay` — what lies on a raster: a set of boxes, each box with its columns, or a mask of class ids;
@@ -39,6 +40,10 @@ from recordstream.ops.image import Colormap, _apply_colormap, normalize_to_uint8
 #: What a raster holds: a ``picture`` (bytes or yes/no cells, or several planes of colour) or ``values`` (one plane of
 #: measured numbers, kept as numbers so a viewer can state and re-range them).
 RasterKind = Literal["picture", "values"]
+
+#: The colour each set of boxes is outlined in (:meth:`Raster.outlined`), by its place among the raster's sets of
+#: boxes: red, green, blue, yellow, then round again.
+BOX_COLOURS: Tuple[Tuple[int, int, int], ...] = ((255, 64, 64), (64, 255, 64), (64, 160, 255), (255, 208, 0))
 
 
 @dataclass(frozen=True)
@@ -165,6 +170,56 @@ class Raster:
         bottom = self.low if low is None else float(low)
         top = self.high if high is None else float(high)
         return np.array(_apply_colormap(normalize_to_uint8(self.data, bottom, top), colormap))
+
+    def box_colours(self) -> Dict[str, Tuple[int, int, int]]:
+        """The colour :meth:`outlined` draws each set of boxes in, by the set's name; a mask has none."""
+        sets = [overlay.name for overlay in self.overlays if overlay.kind == "boxes"]
+        return {name: BOX_COLOURS[index % len(BOX_COLOURS)] for index, name in enumerate(sets)}
+
+    def outlined(self, rgb: np.ndarray) -> np.ndarray:
+        """``rgb`` — this raster coloured (:meth:`rgb`) — with every set of boxes outlined over it, as a new array.
+
+        A box is outlined one cell wide on the cells its place falls in (``placed()`` through the raster's axes):
+        half-open, so a box covering pixels 4 to 19 at two pixels a cell is outlined on cells 2 to 9, and one smaller
+        than a cell on the one cell it lies in. A box reaching out of the raster (a part of the picture) is cut at
+        its edge: only the sides inside the raster are drawn. Each set is drawn in its colour (:meth:`box_colours`),
+        in the record's order; a mask is not drawn, nor a box whose place is not a number.
+
+        Args:
+            rgb: The raster coloured, ``(H, W, 3)`` uint8 — never drawn on.
+        """
+        shape = (*self.data.shape[:2], 3)
+        if rgb.shape != shape:
+            raise PayloadError(f"colours of shape {rgb.shape} — this raster is coloured {shape}")
+        drawn = np.array(rgb, copy=True)
+        height, width = shape[:2]
+        colours = self.box_colours()
+        for overlay in self.overlays:
+            if overlay.kind != "boxes":
+                continue
+            placed = overlay.placed()
+            placed = placed[np.isfinite(placed).all(axis=1)]
+            # the cells each box covers, both ends included: the first its leading edge falls in, the last before
+            # its trailing edge
+            left = np.floor(self.x.cell(placed[:, 0])).astype(np.int64)
+            top = np.floor(self.y.cell(placed[:, 1])).astype(np.int64)
+            right = np.maximum(left, np.ceil(self.x.cell(placed[:, 2])).astype(np.int64) - 1)
+            bottom = np.maximum(top, np.ceil(self.y.cell(placed[:, 3])).astype(np.int64) - 1)
+            for x0, y0, x1, y1 in zip(left, top, right, bottom):
+                if x1 < 0 or y1 < 0 or x0 >= width or y0 >= height:
+                    continue  # not on the raster
+                columns = slice(max(x0, 0), min(x1, width - 1) + 1)
+                rows = slice(max(y0, 0), min(y1, height - 1) + 1)
+                colour = colours[overlay.name]
+                if y0 >= 0:
+                    drawn[y0, columns] = colour
+                if y1 < height:
+                    drawn[y1, columns] = colour
+                if x0 >= 0:
+                    drawn[rows, x0] = colour
+                if x1 < width:
+                    drawn[rows, x1] = colour
+        return drawn
 
 
 class PayloadError(RecordstreamError, ValueError):
@@ -450,6 +505,7 @@ def payload_from_json(form: Mapping[str, Any]) -> Payload:  # a form as payload_
 
 
 __all__ = [
+    "BOX_COLOURS",
     "Axis",
     "Overlay",
     "OverlayKind",

@@ -9,6 +9,7 @@ import pytest
 from recordstream.frames import IDENTITY
 from recordstream.ops.image import Colormap, ConvertToImage, value_to_image
 from recordstream.payloads import (
+    BOX_COLOURS,
     Axis,
     Overlay,
     PayloadError,
@@ -137,6 +138,93 @@ class TestAMaskAsAnOverlay:
     def test_a_set_of_boxes_is_the_kind_an_overlay_is_unless_told(self) -> None:
         boxes = Overlay(name="b", boxes=np.array([[0.0, 0.0, 1.0, 1.0]]), canvas=(4, 4))
         assert boxes.kind == "boxes" and boxes.cells is None and boxes.classes is None
+
+
+def _boxes(name: str, *rows: "list[float]") -> Overlay:
+    return Overlay(name=name, boxes=np.array(rows, dtype=np.float64).reshape(-1, 4), canvas=(1000, 1000))
+
+
+def _ring(shape: "tuple[int, int]", left: int, top: int, right: int, bottom: int, colour: Any) -> np.ndarray:
+    """A black picture with one outline drawn by hand: the cells from ``left`` to ``right`` and ``top`` to ``bottom``,
+    both ends included."""
+    drawn = np.zeros(shape + (3,), dtype=np.uint8)
+    drawn[top, left : right + 1] = colour
+    drawn[bottom, left : right + 1] = colour
+    drawn[top : bottom + 1, left] = colour
+    drawn[top : bottom + 1, right] = colour
+    return drawn
+
+
+class TestTheBoxesAreOutlinedOverTheColouredRaster:
+    def _raster(self, shape: "tuple[int, int]", *overlays: Overlay, x: Axis = Axis(), y: Axis = Axis()) -> Raster:
+        return Raster(data=np.zeros(shape + (3,), dtype=np.uint8), x=x, y=y, overlays=list(overlays))
+
+    def test_a_box_is_outlined_on_the_cells_it_covers(self) -> None:
+        raster = self._raster((12, 16), _boxes("found", [2, 3, 8, 7]))
+        # half-open: the box covers columns 2 to 7 and rows 3 to 6
+        assert np.array_equal(raster.outlined(raster.rgb()), _ring((12, 16), 2, 3, 7, 6, BOX_COLOURS[0]))
+
+    def test_on_a_smaller_raster_it_is_outlined_on_the_cells_its_place_falls_in(self) -> None:
+        # a 1024-cell picture drawn 256 cells wide: one cell is 4 of its pixels
+        quarter = Axis(label="x", unit="px", step=4.0)
+        raster = self._raster((256, 256), _boxes("found", [100, 40, 300, 200]), x=quarter, y=quarter)
+        assert np.array_equal(raster.outlined(raster.rgb()), _ring((256, 256), 25, 10, 74, 49, BOX_COLOURS[0]))
+
+    def test_a_box_part_of_a_cell_wide_is_the_cells_it_touches(self) -> None:
+        halves = Axis(step=2.0)
+        raster = self._raster((6, 8), _boxes("found", [3, 3, 8, 7]), x=halves, y=halves)
+        # columns 1.5 to 4: cells 1 to 3; rows 1.5 to 3.5: cells 1 to 3
+        assert np.array_equal(raster.outlined(raster.rgb()), _ring((6, 8), 1, 1, 3, 3, BOX_COLOURS[0]))
+
+    def test_a_box_smaller_than_a_cell_is_the_one_cell_it_lies_in(self) -> None:
+        raster = self._raster((6, 8), _boxes("found", [2.2, 3.1, 2.4, 3.3]))
+        assert np.array_equal(raster.outlined(raster.rgb()), _ring((6, 8), 2, 3, 2, 3, BOX_COLOURS[0]))
+
+    def test_on_a_part_of_the_picture_a_box_reaching_out_of_it_is_cut_at_its_edge(self) -> None:
+        # the part from x = 8 to 16: the box from 4 to 12 has no left side in it; a box from 20 to 24 is not in it
+        part = Axis(label="x", unit="px", start=8.0, step=1.0)
+        raster = self._raster((8, 8), _boxes("found", [4, 2, 12, 6], [20, 2, 24, 6]), x=part)
+        expected = np.zeros((8, 8, 3), dtype=np.uint8)
+        expected[2, 0:4] = BOX_COLOURS[0]
+        expected[5, 0:4] = BOX_COLOURS[0]
+        expected[2:6, 3] = BOX_COLOURS[0]
+        assert np.array_equal(raster.outlined(raster.rgb()), expected)
+
+    def test_each_set_of_boxes_is_outlined_in_its_own_colour_and_a_mask_in_none(self) -> None:
+        mask = Overlay(name="mask", boxes=np.zeros((0, 4)), canvas=(12, 16), kind="mask", cells=np.ones((12, 16)))
+        truth, found = _boxes("truth", [1, 1, 5, 5]), _boxes("found", [8, 4, 14, 10])
+        raster = self._raster((12, 16), truth, mask, found)
+        assert raster.box_colours() == {"truth": BOX_COLOURS[0], "found": BOX_COLOURS[1]}
+        expected = _ring((12, 16), 1, 1, 4, 4, BOX_COLOURS[0]) + _ring((12, 16), 8, 4, 13, 9, BOX_COLOURS[1])
+        assert np.array_equal(raster.outlined(raster.rgb()), expected)
+
+    def test_past_the_last_colour_the_colours_come_round_again(self) -> None:
+        sets = [_boxes(f"set{index}", [0, 0, 1, 1]) for index in range(len(BOX_COLOURS) + 1)]
+        colours = self._raster((4, 4), *sets).box_colours()
+        assert list(colours.values()) == [*BOX_COLOURS, BOX_COLOURS[0]]
+
+    def test_a_raster_without_boxes_is_its_colours_as_they_are(self) -> None:
+        pixels = np.random.default_rng(4).integers(0, 255, (6, 8, 3), dtype=np.uint8)
+        plain = Raster(data=pixels)
+        empty = Raster(data=pixels, overlays=[_boxes("none")])
+        assert plain.box_colours() == {} and np.array_equal(plain.outlined(plain.rgb()), pixels)
+        assert np.array_equal(empty.outlined(empty.rgb()), pixels)
+
+    def test_the_colours_handed_in_and_the_raster_are_never_drawn_on(self) -> None:
+        pixels = np.zeros((6, 8, 3), dtype=np.uint8)
+        raster = Raster(data=pixels, overlays=[_boxes("found", [1, 1, 4, 4])])
+        coloured = raster.rgb()  # a colour picture's colours are its own pixels
+        assert raster.outlined(coloured).any()
+        assert not coloured.any() and not raster.data.any()
+
+    def test_a_box_whose_place_is_not_a_number_is_not_drawn(self) -> None:
+        raster = self._raster((6, 8), _boxes("found", [np.nan, 1, 4, 4], [1, 1, 3, 3]))
+        assert np.array_equal(raster.outlined(raster.rgb()), _ring((6, 8), 1, 1, 2, 2, BOX_COLOURS[0]))
+
+    def test_colours_of_another_raster_are_refused(self) -> None:
+        raster = self._raster((6, 8), _boxes("found", [1, 1, 3, 3]))
+        with pytest.raises(PayloadError, match=r"colours of shape \(8, 6, 3\) — this raster is coloured \(6, 8, 3\)"):
+            raster.outlined(np.zeros((8, 6, 3), dtype=np.uint8))
 
 
 class TestASeriesIsLinesOverOneAxis:

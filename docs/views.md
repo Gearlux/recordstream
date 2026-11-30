@@ -255,6 +255,20 @@ small.x.cell(x0), small.y.cell(y0)                     # 2.0, 3.0
 small.x.cell(x1), small.y.cell(y1)                     # 10.0, 15.0
 ```
 
+For a reader that only looks at the picture, the boxes are outlined over the colours as a third step:
+
+```python
+drawn = small.outlined(small.rgb("viridis"))           # (24, 32, 3): the colours, each set of boxes outlined
+small.box_colours()                                    # {'boxes': (255, 64, 64), 'far': (64, 255, 64)}
+```
+
+- A box is outlined one cell wide on the cells its place falls in, half-open: the box above covers cells 2 to 9
+  across and 3 to 14 down. A box smaller than a cell is the one cell it lies in.
+- Each set of boxes has its colour (`box_colours()`, from `BOX_COLOURS`: red, green, blue, yellow, then round
+  again), by its place among the raster's sets; a later set is drawn over an earlier one. A mask is not drawn.
+- On a part of the picture a box reaching out of it is cut at its edge: only its sides inside the part are drawn.
+- The colours handed in are never drawn on: `outlined` answers a new array.
+
 ### A mask on a picture
 
 A record's `Mask` of class ids lies on a picture as a set of boxes does: on the first picture of the mask's own

@@ -37,6 +37,10 @@ All notable changes to this project are documented here. The format follows
   Rows kept under `#0`, `#1` are not found under the new ids.
 
 ### Added
+- **The boxes outlined over a coloured raster**: `Raster.outlined(rgb)` draws every set of boxes lying on the
+  raster over its colours, one cell wide on the cells each box's place falls in, each set in its own colour
+  (`Raster.box_colours()`, `payloads.BOX_COLOURS`). A box reaching out of a part of the picture is cut at its edge;
+  a mask is not drawn; the colours handed in are left as they are.
 - **Which box a record is** (`recordstream.record_id.box_of`, also on the package root): the entry its set of boxes
   was under and its place, `('target', 1)` for the record `BoxesToRecords` made of box 1 of `target`, and `None` for
   a picture or a record made of another part. It reads the id by the record's `parent_id`, so a file name holding an
