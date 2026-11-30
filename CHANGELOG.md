@@ -40,6 +40,16 @@ All notable changes to this project are documented here. The format follows
   Rows kept under `#0`, `#1` are not found under the new ids.
 
 ### Added
+- **The parts of a record, made by the graph their set's type names** (`recordstream.parts`: `part_records`,
+  `part_graph`, `Parts`, `PartError`; `docs/parts.md`): a set of boxes, regions or bursts is taken apart into one
+  record per part — each named `<record id>@<set>.<place>` — by a graph the package owning the set's type ships and
+  names on the type (`part_graph`, `part_graph_reads`), so a viewer, a tool or an app shows a part with no rule of its
+  own. A part the graph fails on fails alone, with its reason. `Boxes` names recordstream's own: each box's picture
+  cut out (`recordstream.ops.image.CutBoxes`).
+- **`read_record` reads a part the dataset never cut**: below the records the stream's own ops make, each further `@`
+  of an id is one level of parts, made by its set's type's graph — `<capture>@regions.2@bursts.0`, at any depth.
+  `listed_root(listed_ids, record_id)` (`recordstream.record_id`) is the rule it starts from, public: the listed id
+  an id begins with, then `@`, the longest.
 - **`ConfigureOp` sets several parameters in one step**: `param` and `source` may be lists of one length, the value
   under the i-th source set as the i-th parameter before the target is applied once — an op that takes two values
   from each record (a rate and a noise floor) is configured in a graph, where one parameter a step could not, since

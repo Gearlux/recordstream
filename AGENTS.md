@@ -292,7 +292,23 @@ Gotchas:
   listed id it begins with, then `@` (the longest), that one record run through a COPY of the stream over a
   one-record `RangeSource` (the stream asked keeps its source), the record of that id kept — at any depth. An id no
   record begins, or one its root's records do not hold, is `NoSuchRecord` (also a `KeyError`), naming what they
-  hold; an op's own error stays its own. (`tests/test_read_record.py`)
+  hold; an op's own error stays its own. (`tests/test_read_record.py`) Which listed record an id comes from is
+  `listed_root(listed_ids, record_id)` (user approval 2026-11-30), the one spelling of that rule — whoever finds it
+  asks it, never a match of its own.
+- **A record's parts are made by the graph their SET'S TYPE names** (§48, user approval 2026-11-30: "the graph
+  belongs to the project … only a mechanism to include it", "any hierarchical representation"; `recordstream/parts.py`):
+  a type sets `part_graph` (a path beside the module that sets it, or absolute) and `part_graph_reads` (the graph's
+  setting that takes the set's entry); `part_records(record, entry)` loads that graph with `{<reads>: entry}` laid
+  over it (confluid's broadcasting), feeds it the ONE record, runs its ops up to and including the first `EXPANDS`
+  one, then the rest once per part — a part that fails there fails alone (`Parts.failed`), a failure before is a
+  `PartError` — and keeps each record under the place its id names (`<record id>@<entry>.<place>`), refusing one that
+  names no part of the set. `read_record` goes one `@` at a time: a level the stream's own ops make is theirs, a
+  level they never made is `part_records` with THAT level's set's type's graph — any depth. Never a rule of a box, a
+  region or a burst in a reader (a viewer, an MCP tool, an app), never a second reader of "the record of this id",
+  never a list of part graphs kept anywhere: the type names its own. `Boxes` names `graphs/box.yaml` (shipped as
+  package data): `CutBoxes` — `BoxesToRecords`' records, each given the pixels its box covers, placed by
+  `describe_record`'s rule and cut by `Raster.outlined`'s cell rule from `describe.raster_of`'s raster, a box outside
+  the picture keeping its record without one. (`tests/test_parts.py`)
 - A number a graph's setting takes WITH its unit is a `Quantity` node wired into it (`recordstream.quantity`, user
   request 2026-10-09): a `float` subclass reading `parse_quantity`, `kind` (`rate`/`frequency`/`time`/`any`) refusing
   another kind's unit — the unit itself stays in the value (the `Grid` ruling below); never a unit reading inside a step, never a confluid spelling for it, never a builder

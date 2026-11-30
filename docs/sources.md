@@ -1026,3 +1026,7 @@ A picture `file:///data/captures#a/1.png` with two boxes under `target` gives tw
   box = read_record(stream, "file:///data/captures#a/1.png@target.1")   # one picture read
   read_record(stream, "file:///data/captures#a/1.png@target.7")         # NoSuchRecord: it holds target.0, target.1
   ```
+
+  A part the stream's ops never cut is read too: each `@` past the records they make is one level of parts, made by
+  the graph the set's type names — [docs/parts.md](parts.md). Which listed record an id starts from is
+  `listed_root(record_ids(source), record_id)`.

@@ -211,7 +211,7 @@ where = ["."]
 include = ["recordstream*"]
 
 [tool.setuptools.package-data]
-recordstream = ["py.typed"]
+recordstream = ["py.typed", "graphs/*.yaml"]
 
 [tool.black]
 line-length = 120

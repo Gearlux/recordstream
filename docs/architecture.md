@@ -3280,3 +3280,52 @@ box_of({"record_id": "d#photo@target.2"})   # None: no parent, so the id is not 
 ```
 
 **What you may change.** A record kind beside boxes, read the same way. Not a reading of the id without its parent's.
+
+## 48. A record's parts are made by the graph their set's type names (`part_records`, 2026-11-30)
+
+**Context.** A record may hold parts: a picture its boxes, a capture its regions, a region the bursts inside it. A
+reader that shows one part — an app's view of one box, a tool that draws a record — needs the part as a record of its
+own, with a picture of its own. Each reader had its own rule: one cut a box out of the record's picture by reading
+where the box lay — a box stated in pixels, or a domain's region carrying its pixel box and its picture's size under
+`extras`, a convention a domain wrote for that one reader — another drew no part at all. A third kind of part, or a
+third level (the bursts of a region), would have needed a third rule in every reader. The user's rulings (2026-11-30): a part is extracted by a graph that returns it, the graph belongs to the
+project that owns the data, the readers only include it — "do not write project specific code, only implement a
+mechanism to include it" — and it works for any hierarchical representation, not image and boxes alone.
+
+**Decision.**
+
+- **The set's type names its graph.** A class attribute `part_graph` — a path beside the module that sets it, or an
+  absolute one — and `part_graph_reads`, the graph's setting that takes the set's entry. The package that owns the
+  type writes both; recordstream keeps no list of graphs and no registry: the type itself is asked, as a drawing
+  view is found by its category and never by a list.
+- **One run, `part_records(record, entry)`.** The graph is loaded with `{<part_graph_reads>: entry}` laid over it —
+  confluid's own broadcasting, one precedence rule — fed the one record, and run in two steps: its ops up to and
+  including the first that makes several records of one make the parts' records; the rest run once per part, so a
+  part that fails fails alone, its reason kept. A part is kept under the place its id names
+  (`<record id>@<entry>.<place>`, `derive` with `box_region`), never by its place among what the graph made.
+- **One reader at any depth.** `read_record` already read a record the stream's own ops made, at any depth. It now
+  goes one `@` at a time: what the stream's ops make of the listed record is theirs; below the deepest record they
+  made that the id begins with, each `@` is one level of parts made by `part_records` with that level's set's type's
+  graph. No second function answers "the record of this id"; the rule for the listed record an id starts from is
+  `listed_root`, public, so a reader that only needs the listed record asks it instead of matching ids.
+- **`Boxes` names recordstream's own graph** (`graphs/box.yaml`, package data): `CutBoxes`, one record per box
+  (`BoxesToRecords`' records) given the pixels its box covers — placed by `describe_record`'s rule for the picture a
+  set lies on, cut by `Raster.outlined`'s cell rule from `describe.raster_of`'s raster. Nothing new decides where a
+  box is or which pixels it covers.
+
+**Consequences.** A reader shows a part with no rule of its own: it asks `part_records` or `read_record`. A domain
+whose regions are not pixels ships the graph that turns one into a record (its samples cut out, a spectrogram drawn)
+and names it on its type; the readers change nothing. A type that names no graph has no parts, refused in words. The
+graph is loaded on every call: a reader that shows many parts of one record asks `part_records` once and keeps the
+records. A part a graph makes is named by the set's entry, so a set renamed between two reads names other parts.
+
+**Example.**
+
+```python
+parts = part_records({"record_id": "pictures#3", "image": Image(picture), "target": Boxes(...)}, "target")
+parts.records[0]["record_id"], parts.records[0]["image"].shape     # ('pictures#3@target.0', (24, 16, 3))
+read_record(captures, "$DATA_ROOT#a.sigmf-meta@regions.2@bursts.0")  # two levels of parts, each by its type's graph
+```
+
+**What you may change.** Another step in a type's graph, another type naming a graph, a reader asking for parts.
+Not a rule of a part in a reader, not a list of graphs kept beside the types, not a second reader of an id.

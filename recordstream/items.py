@@ -39,7 +39,7 @@ through ``__new__``, which fights confluid's ``__init__`` validation wrap).
 """
 
 from dataclasses import dataclass, field, fields, is_dataclass, replace
-from typing import Any, Dict, List, Literal, Optional, Tuple, Type, TypeVar, cast, overload
+from typing import Any, ClassVar, Dict, List, Literal, Optional, Tuple, Type, TypeVar, cast, overload
 
 import numpy as np
 
@@ -270,7 +270,14 @@ class Boxes:
             convention as ``Label.classes``: the vocabulary travels WITH the encoded data, so
             an annotation surface can offer the classes up front and a viewer can name a box
             without a side channel.
+
+    Its parts are its boxes, each a record of its own with its picture cut out (:mod:`recordstream.parts`):
+    ``part_graph`` names the graph that makes them, beside this module, and ``part_graph_reads`` the setting of
+    that graph that takes the set's entry.
     """
+
+    part_graph: ClassVar[str] = "graphs/box.yaml"
+    part_graph_reads: ClassVar[str] = "boxes"
 
     boxes: Any = field(default_factory=list)
     labels: Optional[Any] = None

@@ -341,29 +341,78 @@ class NoSuchRecord(RecordstreamError, KeyError):
     """A record was asked for by an id the stream holds no record of (:func:`read_record`)."""
 
 
+def listed_root(listed_ids: Sequence[str], record_id: str) -> Optional[str]:
+    """The listed id ``record_id`` begins with: the id itself when listed, else the longest listed id it begins with
+    followed by ``@`` — the record every record made from it (:func:`derive`) is read from. ``None`` for an id no
+    listed record begins.
+
+    The one place the rule is written: whoever finds where a derived record comes from asks it.
+
+    Args:
+        listed_ids: The ids a source lists (:func:`record_ids`), or any ids known to be records of their own.
+        record_id: The id of the record wanted.
+
+    Example::
+
+        listed_root(["d#1", "d#10"], "d#1@target.0@parts.2")    # 'd#1' — never 'd#10', the id goes on with an @
+    """
+    begun = [listed for listed in listed_ids if record_id == listed or record_id.startswith(derived_id(listed, ""))]
+    return max(begun, key=len) if begun else None
+
+
+def _parts_down(record: Record, record_id: str) -> Record:
+    """The record ``record_id`` names below ``record`` — one level of parts per ``@``, each level made by the part
+    graph of its set's type (:func:`recordstream.parts.part_records`)."""
+    from recordstream.parts import PartError, part_records
+
+    reached = str(record.get(RECORD_ID))
+    for region in record_id[len(derived_id(reached, "")) :].split("@"):
+        part = split_box_region(region)
+        if part is None:
+            raise NoSuchRecord(f"read_record: {record_id!r}: {region!r} names no part of {reached!r} (<set>.<place>)")
+        entry, place = part
+        try:
+            parts = part_records(record, entry)
+        except PartError as exc:
+            raise NoSuchRecord(f"read_record: {record_id!r}: {reached!r}: {exc}") from exc
+        wanted = derived_id(reached, region)
+        if place in parts.failed:
+            raise NoSuchRecord(f"read_record: {wanted!r} could not be made: {parts.failed[place]}")
+        if place not in parts.records:
+            held = ", ".join(str(made.get(RECORD_ID)) for made in parts.records.values()) or "none"
+            raise NoSuchRecord(f"read_record: {reached!r} has no part {wanted!r} — its parts of {entry!r}: {held}")
+        record, reached = parts.records[place], wanted
+    return record
+
+
 def read_record(stream: Any, record_id: str) -> Record:
-    """The record of ``stream`` named ``record_id``, read again on its own.
+    """The record of ``stream`` named ``record_id``, read again on its own — at any depth.
 
     A record its source lists is the stream's record at its place (``stream[i]``). A record made from another (a box
-    of a picture, a burst of a capture: :func:`derive`) is listed by no source: its ROOT is the record of the source
-    whose id it begins with, then ``@`` (:func:`derived_id`; the longest such id), that one record is run alone
-    through the stream's ops — a copy of the stream over a one-record :class:`~recordstream.sources.range.RangeSource`
-    of its source, the stream asked left as it was — and the record they make under ``record_id`` is answered, at
-    any depth (``<picture>@target.1@symbols.0``). The ops must name what they make: the records carry their ids
-    (read the dataset through :class:`~recordstream.sources.IdentifiedSource`).
+    of a picture, a burst of a capture: :func:`derive`) is listed by no source: its ROOT is the listed record its id
+    begins with (:func:`listed_root`), and that one record is run alone through the stream's ops — a copy of the
+    stream over a one-record :class:`~recordstream.sources.range.RangeSource` of its source, the stream asked left as
+    it was. A record those ops make under ``record_id`` is answered. Below the deepest record they make that the id
+    begins with, each further ``@`` is one level of PARTS the stream's ops never made (``<capture>@regions.2`` of a
+    dataset that never cut its regions): made by the part graph its set's type names
+    (:func:`recordstream.parts.part_records`), one level at a time. The ops and the graphs must name what they make:
+    the records carry their ids (read the dataset through :class:`~recordstream.sources.IdentifiedSource`).
 
     Args:
         stream: A ``Stream`` over an indexable source.
         record_id: The id of the record wanted.
 
     Raises:
-        NoSuchRecord: No record of the source is the record or begins its id; or its root's records hold no
-            record of that id (naming the ones they hold). A ``KeyError`` too; an op's own error is its own.
+        NoSuchRecord: No record of the source is the record or begins its id; its root's records hold no record of
+            that id and none it continues from; or a level of parts cannot be made (a set the record does not hold,
+            a type naming no part graph, a place its set does not hold, a part its graph failed on — with the
+            reason). A ``KeyError`` too; an op's own error is its own.
 
     Example::
 
         boxes = Stream(source=IdentifiedSource(source=pictures), ops=[GiveBoxes(), BoxesToRecords(boxes="target")])
         read_record(boxes, "file:///data/pictures#a/1.png@target.1")  # one picture read, its second box's record
+        read_record(captures, "$DATA_ROOT#a.sigmf-meta@regions.2@bursts.0")   # parts made by their sets' graphs
     """
     import copy
 
@@ -375,22 +424,24 @@ def read_record(stream: Any, record_id: str) -> Record:
     expands = any(_op_expands(op) for op in stream.ops or [])
     if record_id in roots and not expands:
         return dict(stream[roots.index(record_id)])
-    begun = [root for root in roots if record_id == root or record_id.startswith(f"{root}@")]
-    if not begun:
+    root = listed_root(roots, record_id)
+    if root is None:
         raise NoSuchRecord(f"read_record: no record of {type(source).__name__} is {record_id!r} or begins its id")
-    root = max(begun, key=len)
     place = roots.index(root)
     alone = copy.copy(stream)
     alone.source = RangeSource(source, start=place, stop=place + 1)
-    made: List[str] = []
+    made: Dict[str, Record] = {}
     for record in alone:
         if record.get(RECORD_ID) == record_id:
             return dict(record)
-        made.append(str(record.get(RECORD_ID)))
-    raise NoSuchRecord(
-        f"read_record: {root!r} holds no record {record_id!r} — the stream's ops make of it: "
-        f"{', '.join(made) or 'none'}"
-    )
+        made[str(record.get(RECORD_ID))] = dict(record)
+    deepest = listed_root(list(made), record_id)
+    if deepest is None:
+        raise NoSuchRecord(
+            f"read_record: {root!r} holds no record {record_id!r} — the stream's ops make of it: "
+            f"{', '.join(made) or 'none'}"
+        )
+    return _parts_down(made[deepest], record_id)
 
 
 __all__ = [
@@ -408,6 +459,7 @@ __all__ = [
     "derive",
     "derived_id",
     "has_record_keys",
+    "listed_root",
     "named_roots",
     "read_record",
     "record_ids",

@@ -107,6 +107,9 @@ ops:
 when given one (or when the source item already holds it); a trainer wanting normalized
 cxcywh converts at its own sink/collate — never by storing non-canonical rows in a `Boxes`.
 
+A box's own picture — the picture cut to each box, one record per box — is `CutBoxes`, the step of the graph a
+`Boxes` names for its parts: [docs/parts.md](parts.md#boxes-the-picture-cut-to-each-box-cutboxes).
+
 ## Padding a picture to a size (`PadImage`)
 
 A picture shorter than its fixed size — a recording that ends before the picture's span does — is padded where it

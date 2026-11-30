@@ -1,0 +1,16 @@
+# The parts of a set of boxes: one record per box, holding the picture the box lies on cut to the box.
+# Hand-written, and recordstream's own: `Boxes` names this graph (`part_graph`), and `recordstream.parts` hands it
+# ONE record with `boxes:` set to the entry its set is under (`part_graph_reads`). Each record it makes is named
+# `<record id>@<boxes>.<place>`.
+stream: !class:recordstream.core.stream.Stream
+  ops:
+    - !class:recordstream.ops.image.CutBoxes
+      boxes: target       # the set's entry: replaced by the one asked for
+      picture: image      # the record's default picture: where a set stating no picture's size lies
+      output: image       # each box's record holds its cut picture here
+contract: !class:recordstream.ops.contract.GraphContract
+  name: a box's own picture
+  inputs: {records: Stream}
+  outputs: {stream: Stream}
+  delivered:
+    stream: !ref:stream

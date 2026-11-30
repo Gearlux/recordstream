@@ -1468,6 +1468,76 @@ class StitchImages(Transform):
         return {**record, self.output: ImageItem(canvas, layout="HWC")}
 
 
+@configurable(category="op", group="image")
+class CutBoxes:
+    """One record per box, holding the picture the box lies on cut to the box: a box's own picture.
+
+    The parts of a set of boxes as :mod:`recordstream.parts` makes them — what ``Boxes``' own part graph
+    (``graphs/box.yaml``) runs. The records are :class:`~recordstream.ops.structure.BoxesToRecords`' — each named
+    ``<the picture's id>@<boxes>.<place>``, holding its one-row box and the two ids — and each is given the pixels its
+    box covers. Which picture a set lies on, and where, is :func:`~recordstream.describe.describe_record`'s one rule
+    (a stated ``canvas`` on the first picture of that size, else on the default picture, stretched over it); a box
+    covers the cells its place falls in, half-open, as :meth:`~recordstream.payloads.Raster.outlined` draws it —
+    every pixel it touches. The picture is the one renderer's raster of it (``describe.raster_of``: a colour picture
+    as ``(H, W, 3)``, a plane of values as it is), cut and kept as an ``Image``.
+
+    A box whose cells all lie outside the picture, or whose place is no number, keeps its record without a picture;
+    a set lying on no picture gives records without one. An EXPANDING op: a record without boxes gives no record,
+    and the record must carry its id.
+
+    Args:
+        boxes: The record entry holding the boxes (a ``Boxes``).
+        picture: The entry holding the record's default picture — where a set of boxes stating no picture's size
+            lies.
+        output: The entry a box's record holds its cut picture under.
+        frame: The name of the frame the cut picture is in. When set, the mapping from the picture as stored is
+            written into the box's record's ``frames`` entry (``recordstream.frames``). Blank (default) writes none.
+    """
+
+    EXPANDS = True
+
+    def __init__(self, boxes: str = "target", picture: str = "image", output: str = "image", frame: str = "") -> None:
+        self.boxes = boxes
+        self.picture = picture
+        self.output = output
+        self.frame = frame
+
+    def __call__(self, record: Record) -> List[Record]:
+        from recordstream.describe import describe_record, raster_of
+        from recordstream.frames import add_step
+        from recordstream.ops.structure import BoxesToRecords
+        from recordstream.views import _overlay
+
+        if self.boxes not in record:
+            raise ValueError(f"CutBoxes: record has no field {self.boxes!r} (fields: {sorted(record)})")
+        found = record[self.boxes]
+        if not isinstance(found, Boxes):
+            raise ValueError(f"CutBoxes: {self.boxes!r} holds a {type(found).__name__}, not a Boxes")
+        made = BoxesToRecords(boxes=self.boxes)(record)
+        where = describe_record(record, picture=self.picture)[self.boxes]
+        pixels = raster_of(record[where.frame]) if where.frame is not None else None
+        if not made or pixels is None:
+            return made
+        size = (int(pixels.shape[0]), int(pixels.shape[1]))
+        stated = where.canvas or size
+        placed = _overlay(self.boxes, found, stated, size).placed()
+        cut: List[Record] = []
+        for child, box in zip(made, placed):
+            if np.isfinite(box).all():
+                # the cells the box covers, as Raster.outlined reads them: the first its leading edge falls in, up to
+                # the last before its trailing edge — every pixel it touches, a box narrower than a pixel the one
+                left, top = math.floor(min(box[0], box[2])), math.floor(min(box[1], box[3]))
+                right = max(left + 1, math.ceil(max(box[0], box[2])))
+                bottom = max(top + 1, math.ceil(max(box[1], box[3])))
+                x0, y0, x1, y1 = max(left, 0), max(top, 0), min(right, size[1]), min(bottom, size[0])
+                if x1 > x0 and y1 > y0:
+                    child = {**child, self.output: ImageItem(np.ascontiguousarray(pixels[y0:y1, x0:x1]))}
+                    if self.frame:
+                        child = add_step(child, self.frame, (1.0, 1.0, float(-x0), float(-y0)))
+            cut.append(child)
+        return cut
+
+
 __all__ = [
     "Colormap",
     "COLORMAPS",
@@ -1479,6 +1549,7 @@ __all__ = [
     "IMAGE_MODES",
     "ConvertToImage",
     "ConvertToMask",
+    "CutBoxes",
     "PadImage",
     "normalize_to_uint8",
     "value_to_image",

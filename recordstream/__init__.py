@@ -92,6 +92,7 @@ from recordstream.outputs import (
     restoration_output,
     segmentation_output,
 )
+from recordstream.parts import PartError, Parts, part_graph, part_records
 from recordstream.payloads import (
     Axis,
     Overlay,
@@ -126,6 +127,7 @@ from recordstream.record_id import (
     derive,
     derived_id,
     has_record_keys,
+    listed_root,
     read_record,
     record_ids,
     split_box_region,
@@ -278,9 +280,15 @@ __all__ = [
     "derive",
     "derived_id",
     "has_record_keys",
+    "listed_root",
     "read_record",
     "record_ids",
     "split_box_region",
+    # ---- the parts of a record, made by the graph their set's type names ----
+    "PartError",
+    "Parts",
+    "part_graph",
+    "part_records",
     # ---- describing a dataset and a record, and drawing a record as a payload ----
     "DatasetSpec",
     "DescribeError",
