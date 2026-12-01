@@ -545,7 +545,12 @@ Usage: [`docs/views.md`](docs/views.md); reasons: §38.
   picture's pixels, y downward (as `Boxes`); `size` a number (the longest side, never enlarged) or `(width, height)`
   (exactly that many cells); an extent with no area or reaching outside the picture is a `ViewError`. A part of
   values keeps the WHOLE plane's `low` / `high`. `render(record)` and `render(record, size=<number>)` keep their own
-  path (`_bounded`), byte for byte. (`tests/test_views.py::TestAPartOfAPicture`)
+  path (`_bounded`), byte for byte. (`tests/test_views.py::TestAPartOfAPicture`) A caller drawing many parts HOLDS
+  the picture (§44 amendment 2026-12-01): `ImageView.held(record)` reads the raster, the plane's range and where its
+  overlays lie once, and `HeldPicture.render(size=, extent=)` makes the resize's copy on the first part and keeps
+  it. `ImageView.render` IS `held(record).render(...)`: one path — never a second part code beside it, and never a
+  cache inside the view (a view keeps no state; the caller keeps the held picture).
+  (`tests/test_views.py::TestAHeldPicture`)
 - **A mask lies on a picture as a set of boxes does, and its cells are the raster's** (§44): one plane of class ids
   (whole numbers or yes/no cells; never several planes, never numbers that are no ids) gets `frame` / `canvas` from
   `describe_record` by the boxes' rule, and is an `Overlay(kind="mask")` whose `cells` have the raster's own shape —

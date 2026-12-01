@@ -40,6 +40,13 @@ All notable changes to this project are documented here. The format follows
   Rows kept under `#0`, `#1` are not found under the new ids.
 
 ### Added
+- **A viewer drawing many parts of one picture holds it** (`ImageView.held(record)` → `HeldPicture`): its
+  `render(size=, extent=)` answers what `ImageView.render(record, size=, extent=)` answers, byte for byte, but the
+  plane's range is read once and the picture made ready for resizing on the first part and kept, so each further
+  part costs only its resize. Measured, a 512 × 512 part of a 24-megapixel picture: values 8.2 → 0.46 ms, values
+  with missing cells 33.1 → 0.49 ms, colour 8.4 → 1.17 ms, grey 1.0 → 0.56 ms. Holding costs four bytes a pixel for
+  a colour picture or a plane of values, none for a grey one. `ImageView.render` now goes through it, and no longer
+  checks a plane for missing cells twice.
 - **Tags, kept beside the data** (`recordstream.storage.tags`, `recordstream.sources.tagged`): `TagStore(folder=...)`
   keeps words (`hard`, `ambiguous`) for any id — a dataset's `dataset_uri`, a record's, a box's — in one file per
   machine, each change one line added, so two programs and two synced machines lose nothing; `TaggedSource` gives each

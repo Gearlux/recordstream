@@ -221,6 +221,20 @@ tile.y                     # Axis(label='y', unit='px', start=12.0, step=0.125)
 An extent with no area, or reaching outside the picture, is refused; the picture's size is the `raster` of its
 field (`describe_record`).
 
+A viewer drawing many parts of one picture — its tiles — holds the picture once and asks each part of it:
+
+```python
+picture = ImageView().held(record)
+tile = picture.render(extent=(16, 12, 48, 36), size=(256, 192))   # what ImageView().render(record, ...) answers
+whole = picture.render()                                           # and the whole picture, as render(record)
+```
+
+The plane's range is read when the picture is held, and the picture is made ready for resizing on the first part
+and kept, so every further part costs only its resize: a 512 × 512 part of a 24-megapixel colour picture took
+8.4 ms each without holding it and 1.2 ms held. Holding costs memory — four bytes a pixel for a colour picture or a
+plane of values, none for a grey picture — so let it go with the record. Hold it while the record's arrays stay as
+they are: a part drawn after they changed may show them as they were.
+
 ### The boxes on a picture
 
 ```python

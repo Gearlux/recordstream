@@ -3142,9 +3142,8 @@ before. A cell that is not finite is read as the nearest end of the range before
 for a smaller picture); the other spreads it over the neighbouring cells.
 
 A part reads the whole plane each time: its range, and the resize's own copy of it. A viewer serving many parts of
-one very large picture pays that per part; nothing is kept between calls, and the cost is the price of a view
-without state. A mask of several planes, uneven mask rows and cells centred on their positions are a domain's and
-are not drawn here.
+one very large picture pays that per part (the amendment below lets it hold the picture instead). A mask of several
+planes, uneven mask rows and cells centred on their positions are a domain's and are not drawn here.
 
 **Example.**
 
@@ -3157,6 +3156,40 @@ tile.x.start, tile.x.step               # (100.0, 0.9375)
 
 **What you may change.** Add a resampling choice as a setting of the view. Not a crop resized (the seam comes
 back), not a mask interpolated, and not a range read from the part.
+
+### Amendment: a caller drawing many parts holds the picture (2026-12-01)
+
+**Context.** Every part read the WHOLE picture again: the plane's range, a second check for missing cells, and the
+copy PIL resizes from. Measured on a 24-megapixel picture, one 512 × 512 part: a plane of values 8.2 ms (the range
+3.2, the second check 1.3, the copy 2.7, the resize 0.4), one with missing cells 33.1 ms (its gaps filled over the
+whole plane each time), a colour picture 8.4 ms (the copy 6.9, the resize 1.0), a grey one 1.0 ms (its copy shares
+the memory). A viewer serving tiles pays that for every tile.
+
+**Decision.** `ImageView.held(record)` reads the picture once — the entry's raster, its plane's range, where its
+boxes and masks lie — and answers a `HeldPicture`, whose `render(size=, extent=)` answers what
+`ImageView.render(record, size=, extent=)` answers. The resize's copy is made on the first part asked and kept.
+`ImageView.render` is `held(record).render(...)`: one path, so the two cannot differ. The view still keeps no
+state; the caller keeps the held picture for as long as it draws parts of it. Rejected: cutting a window around the
+part before resizing it — a colour part 7 times faster, but 1 493 of 2 000 random colour parts came out different
+(PIL rounds the box's coordinates differently once they are moved) and parts of values by up to 1.3e-3; and the
+range handed in as an argument, which saves the range and not the copy, most of a colour part's cost.
+
+**Consequences.** Measured on the same picture, 300 random parts each compared with `render`'s: values 8.2 → 0.46
+ms, values with missing cells 33.1 → 0.49 ms, colour 8.4 → 1.17 ms, grey 1.0 → 0.56 ms, every part byte for byte;
+held in 11, 40, 8 and 2 ms. The kept copy costs four bytes a pixel for a colour picture (PIL keeps three planes in
+four bytes) or a plane of values (PIL copies it), none for a grey picture. A held picture is the record as it was
+when held: a part drawn after its arrays changed may show them as they were.
+
+**Example.**
+
+```python
+picture = ImageView().held(record)                              # the range read, nothing resized yet
+picture.render()                                                # = ImageView().render(record)
+tile = picture.render(extent=(100, 50, 340, 200), size=(256, 160))  # the copy made once; each part only resized
+```
+
+**What you may change.** Where a caller keeps a held picture and when it lets it go. Not a cache inside the view (a
+view keeps no state), and not a part that differs from `render`'s.
 
 ## 45. A kept row carries the name of what it was made from (`MadeFrom`, 2026-11-29)
 

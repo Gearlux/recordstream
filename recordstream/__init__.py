@@ -154,7 +154,7 @@ from recordstream.sources import (
 from recordstream.summaries import BoxSizes, ClassCounts, Histogram, Summary, SummaryError, summaries_for
 from recordstream.transform import FunctionTransform, Pipeline, Transform, as_transform
 from recordstream.uri import SupportsDatasetIdentity, dataset_uri, dataset_uris, dataset_url
-from recordstream.views import ImageView, View, ViewError, views_for
+from recordstream.views import HeldPicture, ImageView, View, ViewError, views_for
 from recordstream.workflow import AllOf, AnyOf, Conditional, Not, PathExists, Sequence, Switch
 
 try:
@@ -300,6 +300,7 @@ __all__ = [
     "Axis",
     "Overlay",
     "Raster",
+    "HeldPicture",
     "ImageView",
     "View",
     "ViewError",

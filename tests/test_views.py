@@ -13,6 +13,7 @@ from confluid import configurable
 from confluid.registry import get_registry
 from PIL import Image as PILImage
 
+from recordstream import views as views_module
 from recordstream.describe import Field, describe_record
 from recordstream.exceptions import RecordstreamError
 from recordstream.items import Boxes, Image, Mask, item_value
@@ -546,6 +547,98 @@ class TestAPartOfAPicture:
             ViewError, match=r"size is the longest side \(a number\) or \(width, height\), each 1 or more"
         ):
             ImageView().render({"image": Image(_pixels(60, 96, 3))}, size=size)
+
+
+def _held_records() -> Dict[str, Dict[str, Any]]:
+    """A record of each kind of picture 60 high and 96 wide, with boxes and a mask lying on it."""
+    planes = _pixels(3, 60, 96)
+    holed = _numbers(60, 96)
+    holed[5, 7], holed[30, 40], holed[59, 95] = np.nan, np.inf, -np.inf
+    lying = {
+        "boxes": Boxes(boxes=[[30, 20, 50, 30], [0, 0, 96, 60]], canvas=(60, 96)),
+        "mask": Mask(np.repeat(np.arange(6, dtype=np.int64), 10)[:, None].repeat(96, axis=1)),
+    }
+    return {
+        "colour": {"image": Image(_pixels(60, 96, 3)), **lying},
+        "grey": {"image": Image(_pixels(60, 96)), **lying},
+        "values": {"image": _numbers(60, 96), **lying},
+        "values not finite": {"image": holed, **lying},
+        "planes first": {"image": Image(planes, layout="CHW"), **lying},
+    }
+
+
+def _same_raster(held: Raster, rendered: Raster) -> None:
+    assert held.data.dtype == rendered.data.dtype and np.array_equal(held.data, rendered.data, equal_nan=True)
+    assert (held.kind, held.low, held.high, held.x, held.y) == (
+        rendered.kind,
+        rendered.low,
+        rendered.high,
+        rendered.x,
+        rendered.y,
+    )
+    assert [(o.name, o.kind) for o in held.overlays] == [(o.name, o.kind) for o in rendered.overlays]
+    for mine, theirs in zip(held.overlays, rendered.overlays):
+        assert np.array_equal(mine.placed(), theirs.placed())
+        if mine.cells is None or theirs.cells is None:
+            assert mine.cells is None and theirs.cells is None
+        else:
+            assert np.array_equal(mine.cells, theirs.cells)
+
+
+class TestAHeldPicture:
+    """A caller drawing many parts of one picture holds it: each part as ``render`` draws it, the whole picture read
+    once."""
+
+    @pytest.mark.parametrize("kind", list(_held_records()))
+    def test_every_part_of_one_held_picture_is_what_render_draws(self, kind: str) -> None:
+        record = _held_records()[kind]
+        held = ImageView().held(record)
+        for extent in EXTENTS:
+            for size in [*SIZES, 16, None]:
+                _same_raster(
+                    held.render(extent=extent, size=size), ImageView().render(record, extent=extent, size=size)
+                )
+        for size in [None, 16, (200, 50)]:
+            _same_raster(held.render(size=size), ImageView().render(record, size=size))
+
+    def test_a_held_picture_of_values_keeps_the_whole_planes_range_and_its_missing_cells_read_as_the_ends(self) -> None:
+        record = _held_records()["values not finite"]
+        plane = record["image"]
+        finite = plane[np.isfinite(plane)]
+        low, high = float(finite.min()), float(finite.max())
+        held = ImageView().held(record)
+        tile = held.render(extent=(0, 0, 12, 9), size=(24, 18))
+        folded = np.nan_to_num(plane, nan=low, posinf=high, neginf=low)
+        assert (tile.low, tile.high) == (low, high)
+        assert np.array_equal(tile.data, _part(folded, (0, 0, 12, 9), (24, 18)))
+
+    def test_the_range_is_read_and_the_picture_made_ready_for_resizing_once_for_every_part(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        counted = {"ranges": 0, "made ready": 0}
+        extremes, fromarray = views_module._extremes, PILImage.fromarray
+
+        def counting_extremes(plane: np.ndarray) -> Tuple[float, float]:
+            counted["ranges"] += 1
+            return extremes(plane)
+
+        def counting_fromarray(*args: Any, **kwargs: Any) -> PILImage.Image:
+            counted["made ready"] += 1
+            return fromarray(*args, **kwargs)
+
+        monkeypatch.setattr(views_module, "_extremes", counting_extremes)
+        monkeypatch.setattr(PILImage, "fromarray", counting_fromarray)
+        held = ImageView().held(_held_records()["values not finite"])
+        held.render()
+        held.render(extent=(20, 10, 68, 40))  # on whole pixels at its own size: cut out, nothing resized
+        assert counted == {"ranges": 1, "made ready": 0}
+        for extent in EXTENTS:
+            held.render(extent=extent, size=(64, 40))
+        assert counted == {"ranges": 1, "made ready": 1}
+
+    def test_holding_a_record_that_holds_no_picture_is_refused_as_render_refuses_it(self) -> None:
+        with pytest.raises(ViewError, match=r"the record has no entry 'other'"):
+            ImageView(entry="other").held({"image": Image(_pixels(8, 8, 3))})
 
 
 class TestAMaskOnAPicture:
