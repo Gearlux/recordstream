@@ -253,7 +253,11 @@ Gotchas:
   reads both sides' keys through `project` once (§31, `tests/test_difference_source.py`).
 - Identity (§13, `tests/test_dataset_uri.py`): `dataset_uri` is the canonical handle,
   `dataset_url` a link for a person or `None`. Both read stored config only. The free functions
-  follow `.source`; a wrapper never decorates the URI; `ConcatSource` answers `None`.
+  follow `.source`; a wrapper never decorates the URI; `ConcatSource` answers `None`. The name a dataset is KEPT under
+  (its tags) is `dataset_id(source)` (`record_id.py`, user approval 2026-12-01): `dataset_uri`, else the folder it
+  reads through its wrappers named by its root as a file is (`$DATA_ROOT#captures`, `$DATA_ROOT#` for the root), else
+  the folder's `file://` place; a source that reads no folder and has no URI names none (`TypeError`). It changes no record id — never give
+  `FilesSource` a `dataset_uri` for it (record ids would change) (`tests/test_record_id.py::TestADatasetsId`).
 - Record ids (§35, `tests/test_record_id.py`): an id is `<dataset>#<key>` — `dataset_uri`, else the folder the source reads (`root`), else its `name`;
   the source's `record_keys()` (`SupportsRecordKeys`, one cheap listing, no record read), else the record's place in the
   ROOT source. `record_ids` follows a view through its `indices` / `matches`, so a new view exposes `indices` and
@@ -468,7 +472,9 @@ Gotchas:
   size copies a file whole); the tags are every file's lines replayed by `at`; every read compares the files' sizes
   and times, never a cache past another writer. A line without its end is skipped and dropped by the next change on
   that machine; a whole line that is no change is a `TagError` naming file and line. A tag is `TAG_WORD`, checked by
-  `checked_tags` alone; no default folder (`tests/test_tags.py`).
+  `checked_tags` alone; no default folder, and a folder naming an unset variable is refused naming it (never a folder
+  called `$DATA_ROOT` made in the working directory). Programs sharing tags name `SHARED_FOLDER` (`$DATA_ROOT/tags`),
+  never a copy of the text (`tests/test_tags.py`).
 - `DerivedStore` (§36, `tests/test_derived_store.py`) keeps what was computed from records by producer, output name and
   record id. The producer is `producer_hash(ops, files)`: never a file's time, never a record's content. A producer
   whose settings cannot be dumped is refused, never hashed as a placeholder. Shards are written once; values go through

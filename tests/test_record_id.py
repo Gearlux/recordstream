@@ -323,3 +323,38 @@ class TestABoxIsNamedWithinItsRecord:
         assert box_of({"value": 1}) is None  # no id at all
         # The id alone is never parsed: without its parent's id nothing says where the region begins.
         assert box_of({RECORD_ID: "d#photo@target.2"}) is None
+
+
+class TestADatasetsId:
+    """``dataset_id``: the one name a dataset is tagged under — its ``dataset_uri``, else the folder it reads named by
+    its root, else that folder's own place."""
+
+    def test_a_source_with_a_uri_is_named_by_it(self) -> None:
+        from recordstream.record_id import dataset_id
+        from recordstream.sources import HuggingFaceSource
+
+        hub = HuggingFaceSource(path="stub/set", split="train")
+        assert dataset_id(hub) == "hf://datasets/stub/set?split=train"
+        assert dataset_id(RangeSource(source=hub, start=1)) == dataset_id(hub), "a view names its dataset"
+
+    def test_a_folder_under_a_named_root_is_named_by_the_root(self, tmp_path: Path, monkeypatch: Any) -> None:
+        from recordstream.record_id import dataset_id
+
+        (tmp_path / "captures" / "a").mkdir(parents=True)
+        (tmp_path / "captures" / "a" / "1.png").write_bytes(b"x")
+        monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+        files = FilesSource(root="$DATA_ROOT/captures", pattern="**/*.png")
+        assert dataset_id(files) == "$DATA_ROOT#captures"
+        assert dataset_id(Stream(source=files)) == "$DATA_ROOT#captures", "a stream names the dataset it reads"
+        assert dataset_id(FilesSource(root=str(tmp_path))) == "$DATA_ROOT#", "the root itself"
+
+    def test_a_folder_under_no_root_is_named_by_its_place(self, folder: Path) -> None:
+        from recordstream.record_id import dataset_id
+
+        assert dataset_id(FilesSource(root=str(folder))) == folder.resolve().as_uri()
+
+    def test_what_names_no_dataset_is_refused(self) -> None:
+        from recordstream.record_id import dataset_id
+
+        with pytest.raises(TypeError, match="names no dataset"):
+            dataset_id(ConcatSource(sources=[FilesSource(files=["a.txt"]), FilesSource(files=["b.txt"])]))

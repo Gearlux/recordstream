@@ -205,3 +205,20 @@ class TestNoFolderNoStore:
         monkeypatch.setenv("TAGS_HOME", str(tmp_path))
         TagStore(folder="$TAGS_HOME/tags").add(RECORD, "hard")
         assert TagStore(folder=str(tmp_path / "tags")).tags(RECORD) == ["hard"]
+
+
+class TestAFolderWithAnUnsetVariableIsRefused:
+    def test_an_unset_variable_is_named_and_nothing_is_made(self, tmp_path: Path, monkeypatch: Any) -> None:
+        monkeypatch.delenv("TAGS_NOWHERE", raising=False)
+        monkeypatch.chdir(tmp_path)
+        store = TagStore(folder="$TAGS_NOWHERE/tags")
+        with pytest.raises(TagError, match="TAGS_NOWHERE"):
+            store.add(RECORD, "hard")
+        with pytest.raises(TagError, match="TAGS_NOWHERE"):
+            store.tags(RECORD)
+        assert list(tmp_path.iterdir()) == [], "no folder named after the variable is made where the program runs"
+
+    def test_the_shared_folder_is_under_the_data_root(self, tmp_path: Path, monkeypatch: Any) -> None:
+        monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+        TagStore(folder=tags_module.SHARED_FOLDER).add(RECORD, "hard")
+        assert (tmp_path / "tags").is_dir()

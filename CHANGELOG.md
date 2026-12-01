@@ -56,11 +56,15 @@ All notable changes to this project are documented here. The format follows
   a colour picture or a plane of values, none for a grey one. `ImageView.render` now goes through it, and no longer
   checks a plane for missing cells twice.
 - **Tags, kept beside the data** (`recordstream.storage.tags`, `recordstream.sources.tagged`): `TagStore(folder=...)`
-  keeps words (`hard`, `ambiguous`) for any id — a dataset's `dataset_uri`, a record's, a box's — in one file per
-  machine, each change one line added, so two programs and two synced machines lose nothing; `TaggedSource` gives each
-  record its own tags under `tags` and, with `having` / `without`, keeps only the records that have (or lack) some
-  tags, picked by id without reading one. A source whose records are named by place is refused
+  keeps words (`hard`, `ambiguous`) for any id — a dataset's `dataset_id`, a record's, a box's — in one file per
+  machine, each change one line added, so two programs and two synced machines lose nothing; programs that share tags
+  keep them in `SHARED_FOLDER` (`$DATA_ROOT/tags`), and a folder naming an unset variable is refused. `TaggedSource`
+  gives each record its own tags under `tags` and, with `having` / `without`, keeps only the records that have (or
+  lack) some tags, picked by id without reading one. A source whose records are named by place is refused
   ([`docs/tags.md`](https://github.com/Gearlux/recordstream/blob/main/docs/tags.md)).
+- **`dataset_id(source)`** (`recordstream.record_id`): the one name a dataset is kept under — its `dataset_uri`, else
+  the folder it reads named by its root (`$DATA_ROOT#captures`, one name on every machine), else the folder's place.
+  No record id changes.
 - **A Hugging Face dataset pinned to a commit names its records** (`HuggingFaceSource.record_ids_are_keys`): with
   `revision` a 40-character commit hash, `has_record_keys` is true — the ids are the same texts as before — so its
   records can be tagged. A branch, a tag name or a local folder still names records by place only.

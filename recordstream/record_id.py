@@ -175,6 +175,46 @@ def dataset_part(node: Any) -> str:
     return name if isinstance(name, str) else ""
 
 
+def dataset_id(source: Any) -> str:
+    """The one name the dataset ``source`` reads is kept under (its tags): the same through every view of it and, for
+    a folder under a named root, on every machine.
+
+    Its :func:`~recordstream.uri.dataset_uri` when it has one (a Hub dataset); else the folder it reads (``root``,
+    through its wrappers) named by its root as a file is — ``$DATA_ROOT#captures``, ``$DATA_ROOT#`` for the root
+    itself —; else that folder's place, a ``file://`` URI that holds on this machine only. Record ids are not changed
+    by it: a folder named here is no record.
+
+    Args:
+        source: Any source, view or stream.
+
+    Raises:
+        TypeError: The source names no dataset (several datasets end to end, or a source with no folder and no URI).
+    """
+    from recordstream.uri import dataset_uri
+
+    uri = dataset_uri(source)
+    if uri:
+        return uri
+    node = _materialize(source)
+    for _ in range(MAX_WRAPPER_DEPTH):
+        root = getattr(node, "root", None)
+        if isinstance(root, str) and root:
+            folder = Path(os.path.expanduser(os.path.expandvars(root))).resolve()
+            for name, place in named_roots():
+                if folder == place:
+                    return f"${name}#"
+            start = _under(folder.parent, named_roots())
+            return start + folder.name if start is not None else folder.as_uri()
+        wrapped = getattr(node, "source", None)
+        if wrapped is None or wrapped is node:
+            break
+        node = _materialize(wrapped)
+    raise TypeError(
+        f"dataset_id: {type(source).__name__} names no dataset — it reads no folder and has no dataset_uri (several "
+        "datasets end to end name none)."
+    )
+
+
 def _resolve(node: Any, depth: int = 0) -> Tuple[List[str], bool]:
     """``node``'s record ids, and whether every one is the source's own name for its record."""
     node = _materialize(node)
@@ -455,6 +495,7 @@ __all__ = [
     "SupportsRecordKeys",
     "box_of",
     "box_region",
+    "dataset_id",
     "dataset_part",
     "derive",
     "derived_id",

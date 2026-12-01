@@ -54,6 +54,12 @@ TAG_WORD = re.compile(r"[a-z0-9][a-z0-9_:-]*")
 #: The ending of a tag file; a file with another one in the folder is not read.
 SUFFIX = ".jsonl"
 
+#: The folder programs that share their tags keep them in: one store beside the data, read on every machine that
+#: sets ``DATA_ROOT``. The one place it is written — every program that shares tags names it, never a copy.
+SHARED_FOLDER = "$DATA_ROOT/tags"
+
+_VARIABLE = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?")
+
 _KINDS = ("add", "remove")
 _BLOCK = 1 << 16
 
@@ -178,9 +184,16 @@ class TagStore:
 
     @property
     def path(self) -> Path:
-        """``folder`` as a path, ``~`` and ``$VAR`` expanded; refused when empty."""
+        """``folder`` as a path, ``~`` and ``$VAR`` expanded; refused when empty or naming a variable that is not set
+        — never a folder named after the variable, made where the program happens to run."""
         if not self.folder:
             raise TagError("TagStore: `folder` is empty — name the folder the tags are kept in.")
+        unset = [name for name in _VARIABLE.findall(self.folder) if not os.environ.get(name)]
+        if unset:
+            raise TagError(
+                f"TagStore: the folder {self.folder!r} names ${unset[0]}, which is not set — set it, or name another "
+                "folder for the tags."
+            )
         return Path(os.path.expanduser(os.path.expandvars(self.folder)))
 
     def _read(self) -> Dict[str, Dict[str, None]]:
@@ -275,4 +288,4 @@ class TagStore:
             os.close(fd)
 
 
-__all__ = ["SUFFIX", "TAG_WORD", "TagError", "TagStore", "checked_tags"]
+__all__ = ["SHARED_FOLDER", "SUFFIX", "TAG_WORD", "TagError", "TagStore", "checked_tags"]

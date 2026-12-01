@@ -886,6 +886,10 @@ Rationale: [docs/architecture.md §13](architecture.md#13-dataset-identity-is-a-
 
 > **Note on `!ref:`** — Confluid `!ref:` resolves to the same live object as the referenced key, so a single `HuggingFaceSource` is loaded once and shared. Write the marker again when you want an independent instance instead.
 
+The one name a dataset is kept under — its tags ([docs/tags.md](tags.md)) — is `dataset_id(source)`
+(`recordstream.record_id`): the `dataset_uri`, else the folder the source reads named by its root
+(`$DATA_ROOT#captures`, one id on every machine), else that folder's `file://` place.
+
 ## Identifying a record
 
 A record's place in a source says nothing once the source is split, sliced or filtered. `record_ids(source)` names

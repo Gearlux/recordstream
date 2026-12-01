@@ -13,11 +13,17 @@ Three things, each named by the id [record ids](sources.md#identifying-a-record)
 
 | a tag of | is kept under | example |
 |---|---|---|
-| a dataset | its `dataset_uri` | `hf://datasets/ylecun/mnist?split=train` |
+| a dataset | its `dataset_id` | `hf://datasets/ylecun/mnist?split=train`, `$DATA_ROOT#captures` |
 | a record | `<dataset>#<key>` | `$DATA_ROOT#captures/a/1.png` |
 | a part of a record (a box, a region) | `<record id>@<entry>.<place>` | `$DATA_ROOT#captures/a/1.png@target.2` |
 
 The three never meet: tagging a record tags neither its boxes nor its dataset.
+
+A dataset's id is `dataset_id(source)` (`recordstream.record_id`): its `dataset_uri` when it has one (a Hub dataset);
+else the folder it reads, named by its root as a file is — `$DATA_ROOT#captures`, `$DATA_ROOT#` for the root itself —
+so the folder has one id on every machine; else that folder's place, a `file://` URI that holds on this machine only.
+Something that reads no folder and has no URI (several datasets end to end) names no dataset and is refused. A record's
+id does not change: a folder named this way is no record.
 
 A tag is one word of lowercase letters, digits, `-`, `_` and `:`, starting with a letter or a digit. A filter reads
 `tags has hard, ambiguous` as two words, so a comma or a space inside a tag could never be searched for. `Hard`,
@@ -45,6 +51,10 @@ store.remove("$DATA_ROOT#captures/a/2.png", "suspect")
 - `by` names who makes the changes (a program's name); it is written with each change.
 - `folder` has `~` and `$VAR` expanded. There is no default: `TagStore()` builds, and using it without a folder is
   refused. A folder that does not exist holds no tags; the first change makes it.
+- A folder naming a variable that is not set is refused, naming the variable — never a folder called `$DATA_ROOT`
+  made where the program happens to run.
+- Programs that share their tags keep them in ONE folder, `SHARED_FOLDER` (`$DATA_ROOT/tags`): each names the
+  constant, never a copy of the text, so they cannot drift apart.
 - A store sees what another wrote: every read compares the files' sizes and times with the ones it read last.
 
 ### On disk
