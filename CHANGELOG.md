@@ -40,6 +40,15 @@ All notable changes to this project are documented here. The format follows
   Rows kept under `#0`, `#1` are not found under the new ids.
 
 ### Added
+- **Tags, kept beside the data** (`recordstream.storage.tags`, `recordstream.sources.tagged`): `TagStore(folder=...)`
+  keeps words (`hard`, `ambiguous`) for any id — a dataset's `dataset_uri`, a record's, a box's — in one file per
+  machine, each change one line added, so two programs and two synced machines lose nothing; `TaggedSource` gives each
+  record its own tags under `tags` and, with `having` / `without`, keeps only the records that have (or lack) some
+  tags, picked by id without reading one. A source whose records are named by place is refused
+  ([`docs/tags.md`](https://github.com/Gearlux/recordstream/blob/main/docs/tags.md)).
+- **A Hugging Face dataset pinned to a commit names its records** (`HuggingFaceSource.record_ids_are_keys`): with
+  `revision` a 40-character commit hash, `has_record_keys` is true — the ids are the same texts as before — so its
+  records can be tagged. A branch, a tag name or a local folder still names records by place only.
 - **`named_files(text, folder_files=())`** (`recordstream.storage.derived`): the files a producer's text names — every
   word that is a path to a file on this machine, and a folder as the file that stands for it when asked
   (`folder_files=["package.yaml"]`) — so whoever keeps values by what computed them finds its weights with one rule

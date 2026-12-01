@@ -291,3 +291,9 @@ vector of 1,024 floats and 0.4 ms for a feature map of 0.8 MB (measured).
 
 Where the store lives is the caller's choice: recordstream names no default folder. One root serves any number of
 datasets and producers, because a record id names its dataset.
+
+## Words kept for an id (`TagStore`)
+
+`TagStore(folder=...)` keeps tags — `hard`, `ambiguous` — for any id: a dataset's, a record's, a part's. One file
+per machine in the folder, each change one line added, never a file rewritten, so two programs and two synced
+machines lose nothing. Full guide: [docs/tags.md](tags.md).

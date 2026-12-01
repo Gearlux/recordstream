@@ -1030,3 +1030,11 @@ A picture `file:///data/captures#a/1.png` with two boxes under `target` gives tw
   A part the stream's ops never cut is read too: each `@` past the records they make is one level of parts, made by
   the graph the set's type names — [docs/parts.md](parts.md). Which listed record an id starts from is
   `listed_root(record_ids(source), record_id)`.
+
+## A record's tags (`TaggedSource`)
+
+`TaggedSource(source, store=...)` gives each record its own tags — words a person or a step keeps for its id, beside
+the data — under `tags`, and with `having` / `without` keeps only the records that have (or lack) some tags, picked by
+id without reading a record. A source whose ids are places is refused: a tag kept for a place would move to another
+record. A Hugging Face dataset pinned to a commit (`revision: <its 40-character hash>`) names its records by place
+for good, and can be tagged. Full guide: [docs/tags.md](tags.md).

@@ -3329,3 +3329,48 @@ read_record(captures, "$DATA_ROOT#a.sigmf-meta@regions.2@bursts.0")  # two level
 
 **What you may change.** Another step in a type's graph, another type naming a graph, a reader asking for parts.
 Not a rule of a part in a reader, not a list of graphs kept beside the types, not a second reader of an id.
+
+## 49. Tags are kept beside the data, by id, one file per machine, lines only added (2026-12-01)
+
+**Context.** A person reviewing a dataset, or a step scoring one, wants to say something ABOUT a thing — this record is
+`hard`, this box is `ambiguous`, this dataset is a `benchmark` — and to find the things said so later, in another
+program. The thing cannot hold it: a Hub dataset cannot be written to, a file is the original, and a tag written into
+a record's file would leak into everything that reads it. Several programs show the same data at once (a curation
+app, an annotation app) and each may tag; the data folder is synced between machines by a tool that compares sizes.
+The user's choice (2026-12-01): one store of tags, shared by every program, keyed by the ids recordstream already
+gives — never a store per app.
+
+**Decision.**
+
+- **A tag is a word kept for an id.** The ids are the ones that exist: `dataset_uri` for a dataset, `<dataset>#<key>`
+  for a record, `<record id>@<entry>.<place>` for a part. The store knows no level; the three never meet. A tag is one
+  word (`TAG_WORD`), because a filter reads a comma or a space as the end of a word.
+- **A change is a line added, never a file rewritten.** A writer that rewrote the file would lose what another
+  program wrote since it read. Each change of one id is one JSON line, added under `flock` with one `write`.
+- **One file per machine** (`<machine>.jsonl`). A file both machines add to would be copied whole, one over the
+  other, by a sync that compares sizes. A file that grows on one machine only survives it. The tags are every file's
+  lines replayed in time order.
+- **A reader is never stale.** Every read compares the files' sizes and times with the ones it read last.
+- **A line without its end is skipped; a whole line that is no change is refused.** The first is a write in progress
+  or a write a crash cut (the next change on that machine drops it); the second is a hand edit, and the refusal names
+  the file and the line.
+- **A record named by its place cannot be tagged.** `TaggedSource` refuses a source whose ids are places
+  (`has_record_keys` false): a tag kept for `#17` would be another record's once the records or their order change. A
+  Hub dataset pinned to a commit answers `record_ids_are_keys`: those places cannot change.
+
+**Consequences.** A tag set in one program is seen by the next read of every other, on every machine after a sync.
+The files only grow; a removed tag is a line, so a record's history is one search of the folder. A tag whose record
+was renamed stays under the old id until something lists it. A box is named by its place in its set, so a set a
+person edits renumbers its boxes: a program that lets a person edit boxes must move their tags when it writes the
+set, never leave them under the old places.
+
+**Example.**
+
+```python
+store = TagStore(folder="$DATA_ROOT/tags", by="review")
+store.add(["$DATA_ROOT#captures/a/1.png", "$DATA_ROOT#captures/a/1.png@target.2"], "suspect")
+list(TaggedSource(source=FilesSource(root="$DATA_ROOT/captures"), store="$DATA_ROOT/tags", having=["suspect"]))
+```
+
+**What you may change.** Another reader of the store, another word rule only together with the filter that reads it.
+Not a tag written into a record's data, not a file rewritten, not a store per program, not a tag kept for a place.

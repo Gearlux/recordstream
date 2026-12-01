@@ -25,7 +25,7 @@ from recordstream.ops.sink import RecordSinkOp
 from recordstream.ops.structure import CopyField, DropField, RenameField, SelectFields
 from recordstream.ops.target import CocoToTorchVisionDetection, DecodeTarget, EncodeTarget, MasksToDetectionBoxes
 from recordstream.ops.torch import ToTensor
-from recordstream.sources import ConcatSource, DatasetSplit, DrawSource, HuggingFaceSource, RangeSource
+from recordstream.sources import ConcatSource, DatasetSplit, DrawSource, HuggingFaceSource, RangeSource, TaggedSource
 from recordstream.storage.directory import DirectorySink
 from recordstream.storage.hdf5 import HDF5Sink, HDF5Source
 from recordstream.storage.zarr import ZarrBatchSink, ZarrGroupSink
@@ -50,6 +50,7 @@ def test_source_classes_tagged() -> None:
     assert RangeSource.__confluid_category__ == "source"
     assert ConcatSource.__confluid_category__ == "source"
     assert DrawSource.__confluid_category__ == "source"
+    assert TaggedSource.__confluid_category__ == "source"
 
 
 def test_op_classes_tagged() -> None:

@@ -19,8 +19,8 @@ document); storage sinks write them. On top sits the runnable layer: `recordstre
 | data model | `items.py`, `io.py` (codec), `dispatch.py`, `transform.py` (`Transform`, `Pipeline`), `algorithm.py` |
 | engine | `core/` (`families` → `mapstyle` → `wrappers` → `stream`), `flow/` (`steps` → `parse` → `execute` → `graph`, plus `subgraph`, `trace`) |
 | ops | `ops/`: `numpy`, `image`, `torch`, `target`, `structure`, `formula`, `formats` (`ReadFile`), `contract`, `predict`, `sink`, `debug`, the compose ops |
-| sources | `sources/`: `huggingface`, `files`, `selection`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `identified`; `draws.py`; `formats.py` (file-format registry) |
-| storage | `storage/`: `hdf5`, `zarr`, `directory`, `query`, `cache`, `derived` |
+| sources | `sources/`: `huggingface`, `files`, `selection`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `identified`, `picked`, `tagged`; `draws.py`; `formats.py` (file-format registry) |
+| storage | `storage/`: `hdf5`, `zarr`, `directory`, `query`, `cache`, `derived`, `tags` |
 | batching | `collate.py`, `batch.py` (read-back), `keras.py`, `loaders.py` |
 | boundaries | `projection.py`, `uri.py`, `record_id.py`, `frames.py`, `labels.py`, `outputs.py`, `predictions.py` |
 | drawing | `describe.py` (`describe`, `describe_record`), `payloads.py` (`Raster`, `Overlay`, `Axis`; `Series`, `Scatter`, `Table`, `payload_json`), `views.py` (`View`, `ImageView`, `views_for`), `summaries.py` (`Summary`, `ClassCounts`, `Histogram`, `BoxSizes`, `summaries_for`) |
@@ -287,6 +287,14 @@ Gotchas:
   `record_ids` listed once, the places kept as `indices` (so ids and a key-restricted walk come through the source,
   as for every view), in the source's order; an id it holds no record of is `NoSuchRecord` naming it. A reader that
   keeps a dataset's records by id uses it — never a loop matching ids of its own (`tests/test_picked_source.py`).
+- A record's tags are `TaggedSource(source, store, key="tags", having=, without=)` (`sources/tagged.py`, §49, user
+  choice 2026-12-01): the record's OWN tags under `key`, a list, empty when none — never its dataset's or its parts';
+  `having` keeps a record with ANY of its tags, `without` drops one with any; records picked by id through `indices`
+  (no record read), the tags alone projected without reading one; ids and tags read once, `reset()` again. A source
+  whose ids are places (`has_record_keys` false) is refused on first use, naming why — never a tag kept for a place
+  (`tests/test_tagged_source.py`). `HuggingFaceSource` answers `record_ids_are_keys` only for a Hub dataset whose
+  `revision` is a 40-character commit hash, with the SAME id texts as before; a branch, a tag name or a local folder
+  stays places (`tests/test_huggingface_source.py::TestAPinnedCommitNamesItsRecords`).
 - A record made from another is READ AGAIN by `read_record(stream, record_id)` (`record_id.py`, user approval
   2026-11-29), never by a reader of its own: a record the source lists is `stream[i]`; any other is found from the
   listed id it begins with, then `@` (the longest), that one record run through a COPY of the stream over a
@@ -444,6 +452,14 @@ Gotchas:
   `create_dataset`. `read_record_group(group, slices=…)` is the one HDF5 row decoder
   (`tests/test_typed_storage.py::TestReadRecordGroupSlices`).
 - A metadata scan never loads an array; `SupportsMetadataScan` is structural.
+- **Tags are kept beside the data, by id** (`storage/tags.py`, §49, user choice 2026-12-01: ONE store shared by every
+  program, never one per app): `TagStore(folder, by)` keeps words for any id — a dataset's `dataset_uri`, a record's,
+  a part's `<record id>@<entry>.<place>` — and never a level of its own. A change is one JSON line per id ADDED to
+  `<folder>/<machine>.jsonl` under `flock` with one `write`, never a file rewritten (two programs write; a sync by
+  size copies a file whole); the tags are every file's lines replayed by `at`; every read compares the files' sizes
+  and times, never a cache past another writer. A line without its end is skipped and dropped by the next change on
+  that machine; a whole line that is no change is a `TagError` naming file and line. A tag is `TAG_WORD`, checked by
+  `checked_tags` alone; no default folder (`tests/test_tags.py`).
 - `DerivedStore` (§36, `tests/test_derived_store.py`) keeps what was computed from records by producer, output name and
   record id. The producer is `producer_hash(ops, files)`: never a file's time, never a record's content. A producer
   whose settings cannot be dumped is refused, never hashed as a placeholder. Shards are written once; values go through

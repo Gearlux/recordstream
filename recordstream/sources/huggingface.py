@@ -1,5 +1,6 @@
 """``HuggingFaceSource`` — a Hugging Face dataset as a stream of record dicts."""
 
+import re
 from pathlib import Path
 from typing import Any, Collection, Dict, Iterator, List, Optional, Tuple
 from urllib.parse import quote, urlencode
@@ -22,6 +23,9 @@ HF_BROWSE_PREFIX = "https://huggingface.co/datasets/"
 
 #: The config name the Hub viewer uses when a dataset declares no named configs.
 HF_DEFAULT_CONFIG = "default"
+
+#: A git commit's full name — the one ``revision`` that cannot move (a branch or a tag can).
+_COMMIT = re.compile(r"[0-9a-f]{40}")
 
 # Sentinel for ``HuggingFaceSource.metadata_features`` meaning "every dataset column except the
 # input/target features" — the full-traceability option, kept OPT-IN (``None`` / ``[]`` still = no
@@ -264,6 +268,23 @@ class HuggingFaceSource:
             return page
         config = quote(str(self.name)) if self.name else HF_DEFAULT_CONFIG
         return f"{page}/viewer/{config}/{quote(str(self.split))}"
+
+    @property
+    def record_ids_are_keys(self) -> bool:
+        """Whether a record's place is its name: a Hub dataset pinned to a commit (``revision`` its 40-character
+        hash), whose records and their order cannot change. A branch or a tag name moves and a local folder can
+        change, so their records are named by a place only. Reads stored configuration only."""
+        if not self.path or Path(self.path).exists():
+            return False
+        return bool(_COMMIT.fullmatch(str(self.revision or "")))
+
+    def record_ids(self) -> List[str]:
+        """Every record's id, ``<dataset>#<place>`` — the texts :func:`~recordstream.record_id.record_ids` gives any
+        source named by place; :attr:`record_ids_are_keys` says whether the place is the record's name."""
+        from recordstream.record_id import dataset_part
+
+        prefix = dataset_part(self) + "#"
+        return [f"{prefix}{place}" for place in range(len(self))]
 
     @property
     @output

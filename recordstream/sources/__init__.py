@@ -17,6 +17,7 @@ Submodules:
     - recordstream.sources.split: DatasetSplit (+ the SplitName Literal)
     - recordstream.sources.range: RangeSource (a contiguous ``[start:stop)`` slice)
     - recordstream.sources.picked: PickedSource (the records of a source named by their ids)
+    - recordstream.sources.tagged: TaggedSource (a source's records, each carrying its tags from a tag store)
     - recordstream.sources.concat: ConcatSource (several indexable sources end to end)
     - recordstream.sources.difference: DifferenceSource (one source less the records another carries)
     - recordstream.sources.draw: DrawSource (a generator's settings drawn anew per record)
@@ -40,6 +41,7 @@ from recordstream.sources.picked import PickedSource
 from recordstream.sources.range import RangeSource
 from recordstream.sources.selection import FileSelection
 from recordstream.sources.split import DatasetSplit, SplitName
+from recordstream.sources.tagged import TaggedSource
 
 __all__ = [
     "CompareBy",
@@ -58,4 +60,5 @@ __all__ = [
     "PickedSource",
     "RangeSource",
     "SplitName",
+    "TaggedSource",
 ]

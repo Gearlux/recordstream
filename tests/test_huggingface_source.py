@@ -399,3 +399,40 @@ class TestTheDescriptionIsReadOncePerDataset:
         monkeypatch.setattr("datasets.load_dataset_builder", lambda path, name=None, revision=None: self._Builder(None))
         huggingface._DESCRIBED.clear()
         assert huggingface.described_columns("/data/folder") == ()
+
+
+class TestAPinnedCommitNamesItsRecords:
+    """A Hub dataset pinned to a commit cannot change, so a record's place is its name (``has_record_keys``) — what
+    lets a record of it be tagged. A branch or tag name moves, and a local folder can change: places only."""
+
+    COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+    def _source(self, revision: Optional[str], path: str = "stub/dataset") -> HuggingFaceSource:
+        source = HuggingFaceSource(path=path, revision=revision)
+        source._dataset = list(range(3))
+        return source
+
+    def test_the_ids_are_the_same_texts_and_now_keys(self) -> None:
+        from recordstream.record_id import has_record_keys, record_ids
+
+        pinned = self._source(self.COMMIT)
+        unpinned_ids = [f"{pinned.dataset_uri}#{place}" for place in range(3)]
+        assert record_ids(pinned) == unpinned_ids
+        assert has_record_keys(pinned)
+
+    @pytest.mark.parametrize("revision", [None, "main", "v1.0", COMMIT[:7], COMMIT.upper()])
+    def test_a_name_that_can_move_keeps_places(self, revision: Optional[str]) -> None:
+        from recordstream.record_id import has_record_keys, record_ids
+
+        source = self._source(revision)
+        assert record_ids(source) == [f"{source.dataset_uri}#{place}" for place in range(3)]
+        assert not has_record_keys(source)
+
+    def test_a_local_folder_keeps_places_whatever_its_revision(self, tmp_path: Any) -> None:
+        from recordstream.record_id import has_record_keys
+
+        assert not has_record_keys(self._source(self.COMMIT, path=str(tmp_path)))
+
+    def test_asking_downloads_nothing(self) -> None:
+        source = HuggingFaceSource(path="stub/dataset", revision=self.COMMIT)
+        assert source.record_ids_are_keys and source._dataset is None
