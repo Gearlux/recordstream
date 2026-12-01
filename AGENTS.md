@@ -262,6 +262,10 @@ Gotchas:
   ANOTHER definition of a dataset (`ConfigStreamSource`) answers `record_ids()` with that dataset's ids — with its
   ops, the source's under them while no op expands — never `#<n>`, which every unnamed source shares
   (`tests/test_config_stream_source.py::TestItsRecordsAreNamedAsTheDatasetItReadsNamesThem`).
+  A `DrawSource` is named by what draws its records (user choice 2026-12-01): `dataset_uri` is
+  `draw:<generator class>/<hash of the dumped generator, draws and seed>` — never `count`, which changes no record —
+  so two draws never share an id (measured before: two seeds were both `#0` … `#4` and a `Derive` handed the second
+  the first's kept values) (`tests/test_draw_source.py::TestARecordIsNamedByWhatDrawsIt`).
 - A FILE under a named root is `$NAME#<its path under the root>` (§41; `record_id.ROOT_VARS`: `PROJECT_ROOT`,
   `DATA_ROOT`, `MODEL_ROOT`, the longest path first) whichever source lists it — `FilesSource.record_ids()` asks
   `rooted_ids`, and a new source that names records by file does the same, never an id built from the folder it

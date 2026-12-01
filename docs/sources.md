@@ -728,6 +728,13 @@ more package installed — a second class called `Road` — could not load it ba
 script itself (`__main__`, as `Traffic` and `Road` are here) keeps its registry name. Record `i` depends only on
 `seed`, `i` and the draws, so any slice, worker split or machine produces the same records.
 
+**The records are named by what draws them.** `source.dataset_uri` is `draw:<generator class>/<hash>`, the hash of
+the generator, the draws and the seed — not `count` — so record 5 is `draw:Traffic/35dd78ed25f8fde6#5` on any
+machine. Another seed, draw or generator setting names other records, so a value kept by record id (a `Derive`
+step, a viewer's kept rows) is never handed to another draw's record; more records keep the names of those already
+drawn. Measured before (2026-12-01): two seeds were both `#0` … `#4`, and a `Derive` gave the second seed's records
+the first seed's kept values.
+
 ```yaml
 _target_: Traffic
 road:
@@ -895,9 +902,9 @@ record_ids(DatasetSplit(files, val_fraction=0.3, seed=7, split="val"))    # some
 
 An id is `<dataset>#<key>`:
 
-- **the dataset** is the source's `dataset_uri`; else, for a source that reads a folder (`root`), that folder as a
-  `file://` URI; else its `name`; else nothing. The folder comes before the name, so two sources left at one
-  default name never share an id;
+- **the dataset** is the source's `dataset_uri` (a drawn dataset's is made from its settings: `draw:Traffic/…`);
+  else, for a source that reads a folder (`root`), that folder as a `file://` URI; else its `name`; else nothing.
+  The folder comes before the name, so two sources left at one default name never share an id;
 - **the key** is the source's own name for the record — a source that has one implements `record_keys()`
   (`SupportsRecordKeys`; `FilesSource` answers each file's path under its `root`) — or the record's place in the
   ROOT source when it has none.

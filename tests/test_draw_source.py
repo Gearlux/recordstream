@@ -1,6 +1,7 @@
 """``DrawSource`` — one record per draw: the drawn generator's outputs and its settings file."""
 
 import os
+import re
 import subprocess
 import sys
 import textwrap
@@ -14,7 +15,7 @@ from recordstream.core.stream import Stream
 from recordstream.draws import Choice, Draw, Repeat, Uniform
 from recordstream.sources import DrawSource
 from recordstream.sources.draw import SETTINGS_ENTRY
-from tests._draw_toys import ToyGenerator, ToyNeedsInput, ToyWritesSettings
+from tests._draw_toys import ToyDouble, ToyGenerator, ToyNeedsInput, ToyWritesSettings
 
 SPEC: List[Draw] = [
     Choice(field="plan.width"),
@@ -150,3 +151,45 @@ def test_the_settings_file_reloads_beside_another_class_of_the_same_name() -> No
     )
     assert done.returncode == 0, done.stderr[-2000:]
     assert done.stdout.strip().splitlines()[-1] == "ToyGenerator"
+
+
+class TestARecordIsNamedByWhatDrawsIt:
+    """A drawn dataset is named by what makes its records — the generator, the draws and the seed — so two draws never
+    share an id (user choice 2026-12-01). Measured before: two seeds were both ``#0`` … ``#4``, and a ``Derive`` handed
+    the second seed's records the first seed's kept values."""
+
+    def test_its_records_are_named_by_the_generator_and_a_hash_of_its_settings(self) -> None:
+        from recordstream.record_id import record_ids
+
+        ids = record_ids(_source(count=3))
+        assert re.fullmatch(r"draw:ToyGenerator/[0-9a-f]{16}#0", ids[0]), ids[0]
+        assert [i.rsplit("#", 1)[1] for i in ids] == ["0", "1", "2"]
+        assert len({i.rsplit("#", 1)[0] for i in ids}) == 1
+
+    def test_the_same_settings_give_the_same_name_another_seed_draw_or_generator_another(self) -> None:
+        name = _source().dataset_uri
+        assert DrawSource(generator=ToyGenerator(), draws=list(SPEC), count=5, seed=3).dataset_uri == name
+        assert _source(seed=4).dataset_uri != name
+        assert DrawSource(generator=ToyGenerator(), draws=SPEC[:-1], count=5, seed=3).dataset_uri != name
+        assert DrawSource(generator=ToyGenerator(repeats=2), draws=SPEC, count=5, seed=3).dataset_uri != name
+
+    def test_more_records_keep_the_names_of_the_ones_already_drawn(self) -> None:
+        from recordstream.record_id import record_ids
+
+        assert record_ids(_source(count=50))[:5] == record_ids(_source(count=5))  # record i is the same record
+
+    def test_a_kept_value_is_never_handed_to_another_draws_record(self, tmp_path: Path) -> None:
+        from recordstream import IdentifiedSource
+        from recordstream.ops.derive import Derive
+        from recordstream.storage.derived import DerivedStore
+
+        def kept(seed: int) -> List[float]:
+            store = DerivedStore(root=str(tmp_path / "kept"))
+            derive = Derive(ops=[ToyDouble()], outputs=["twice"], store=store)
+            return [r["twice"] for r in Stream(IdentifiedSource(source=_source(seed=seed)), ops=[derive])]
+
+        first, second = kept(3), kept(4)
+        assert second == [2 * r["total"] for r in _source(seed=4)] != first
+
+    def test_with_no_generator_there_is_nothing_to_name(self) -> None:
+        assert DrawSource().dataset_uri is None

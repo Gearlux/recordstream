@@ -1,5 +1,6 @@
 """``DrawSource`` — one record per draw of a generator's settings: its outputs and its settings file."""
 
+import hashlib
 import random
 from typing import Iterator, List, Optional
 
@@ -64,6 +65,20 @@ class DrawSource:
                 "runs on an empty record, so it must take none"
             )
         return generator
+
+    @property
+    def dataset_uri(self) -> Optional[str]:
+        """What names the drawn dataset, and so every record id (``draw:ToyGenerator/3f2a91c0d1e2b3a4#5``):
+        ``draw:<generator class>/<hash>``, the hash of the generator, the draws and the seed written as the documents
+        they build from (every class by its importable path) — never ``count``. A record depends on nothing else but
+        its index, so the same settings name the same records on any machine, more records keep the names of those
+        already drawn, and another seed, draw or generator names other records: a value kept by record id is never
+        handed to another draw's record. ``None`` with no generator (nothing is drawn)."""
+        if self.generator is None:
+            return None
+        made_of = {"generator": self.generator, "draws": list(self.draws or []), "seed": self.seed}
+        digest = hashlib.blake2b(confluid.dump(made_of, qualified=True).encode(), digest_size=8).hexdigest()
+        return f"draw:{type(self.generator).__name__}/{digest}"
 
     def draw(self, index: int) -> Drawn:
         """The drawn generator of record ``index`` and what was drawn, without running it."""

@@ -223,3 +223,11 @@ class ToyWritesSettings(Algorithm):
 
     def compute(self) -> Dict[str, str]:
         return {"settings": "mine"}
+
+
+@configurable
+class ToyDouble:
+    """A step kept by record id: twice a drawn record's total."""
+
+    def __call__(self, record: Dict[str, float]) -> Dict[str, float]:
+        return {**record, "twice": 2 * record["total"]}

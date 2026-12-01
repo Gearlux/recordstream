@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- **A drawn record is named by what draws it**: `DrawSource` answers a `dataset_uri` made from its generator, its
+  draws and its seed (`draw:<generator class>/<hash>`, never `count`), so its records are `draw:Traffic/…#5` where
+  they were `#5`. Two draws no longer share ids: measured before, a `Derive` step gave a second seed's records the
+  first seed's kept values. Values kept under the old ids are computed once more.
 - **A file under a named root has one id, however it is read**: a file under `PROJECT_ROOT`, `DATA_ROOT` or
   `MODEL_ROOT` (whichever is set; the nearest wins) is named `$NAME#<its path under the root>` by
   `FilesSource` — the same id from its folder, from a folder inside it and from a list of files, and on every
