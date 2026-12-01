@@ -129,20 +129,28 @@ class WiredEntries:
         entries: Root entry -> the record key it is read from (``{"input": "image"}``). Empty moves nothing.
         fields: Root entry -> registered item type name, for the refusal of a wired entry of the wrong type.
         name: The graph, as a refusal names it (``"classification source"``).
+        optional: The root entries a record may lack (the contract's ``optional_records``): one without it passes.
     """
 
     def __init__(
-        self, entries: Optional[Dict[str, str]] = None, fields: Optional[Dict[str, str]] = None, name: str = ""
+        self,
+        entries: Optional[Dict[str, str]] = None,
+        fields: Optional[Dict[str, str]] = None,
+        name: str = "",
+        optional: Optional[List[str]] = None,
     ) -> None:
         self.entries = dict(entries or {})  # {root entry: the record key it is read from}
         self.fields = dict(fields or {})
         self.name = name
+        self.optional = list(optional or [])
         self._count = 0  # runtime record counter for error messages, as RecordContract keeps one
 
     def __call__(self, record: Record) -> Record:
         label = self.name or "graph contract"
         for entry, read in self.entries.items():
             type_name = self.fields.get(entry, ANY_TYPE)
+            if read not in record and entry in self.optional:
+                continue  # an entry the host can do without: a record lacking it passes, unrenamed
             if read not in record:
                 self._fail(
                     f"{label}: record #{self._count} has no entry {read!r} "
@@ -157,9 +165,19 @@ class WiredEntries:
                         f"{type(value).__name__}, expected {type_name}",
                         record,
                     )
+        for entry in self.optional:  # an optional entry nothing is wired into: checked when a record carries it
+            type_name = self.fields.get(entry, ANY_TYPE)
+            if entry in self.entries or entry not in record or type_name == ANY_TYPE:
+                continue
+            if type_name in item_type_names() and not isinstance(record[entry], get_item_type(type_name)):
+                self._fail(
+                    f"{label}: record #{self._count} entry {entry!r} is a {type(record[entry]).__name__}, expected "
+                    f"{type_name}",
+                    record,
+                )
         self._count += 1
         # All at once, so two entries may swap keys; a wired entry replaces one already spelled like the root's name.
-        moved = {read: entry for entry, read in self.entries.items() if read != entry}
+        moved = {read: entry for entry, read in self.entries.items() if read != entry and read in record}
         replaced = set(moved.values())
         renamed: Record = {}
         for key, value in record.items():
@@ -394,6 +412,9 @@ class GraphContract:
         delivered: ``{slot: value}`` — what the drawn graph wired into each output, and into each
             ``records`` entry the key it is read from (``input: image``: a source writes ``image``, the
             host reads ``input``). Written by the editor, read by the host; never typed by hand.
+        optional_records: ``{entry: item type}`` a record of a delivered stream MAY carry, because the host has
+            its own answer for a record without it (a map placed by another method): wired and checked for its
+            type like a ``records`` entry when a record carries it, and a record without it passes.
     """
 
     def __init__(
@@ -404,6 +425,7 @@ class GraphContract:
         records: Optional[Dict[str, str]] = None,
         delivered: Optional[Dict[str, Any]] = None,
         optional: Optional[Dict[str, str]] = None,
+        optional_records: Optional[Dict[str, str]] = None,
     ) -> None:
         self.name = name
         self.inputs: Dict[str, str] = dict(inputs or {})
@@ -411,6 +433,7 @@ class GraphContract:
         self.records: Dict[str, str] = dict(records or {})
         self.delivered: Dict[str, Any] = dict(delivered or {})
         self.optional: Dict[str, str] = dict(optional or {})
+        self.optional_records: Dict[str, str] = dict(optional_records or {})
 
     @property
     def label(self) -> str:
@@ -443,11 +466,17 @@ class GraphContract:
                 raise ContractError(
                     f"{self.label}: {slot!r} is declared both as an output and as an optional slot — give it one place"
                 )
-        for entry in self.records:
+        for entry in [*self.records, *self.optional_records]:
             if entry in self.outputs or entry in self.optional:
                 raise ContractError(
                     f"{self.label}: {entry!r} is declared both as an output and as a record entry — they are wired "
                     "into the same place, so give them different names"
+                )
+        for entry in self.optional_records:
+            if entry in self.records:
+                raise ContractError(
+                    f"{self.label}: {entry!r} is declared both as a record entry and as an optional one — a record "
+                    "must carry it or may lack it, so give it one place"
                 )
         parameters = [
             (slot, type(value).__name__, {spec["name"] for spec in input_specs(type(value))})
@@ -457,7 +486,7 @@ class GraphContract:
         wired = (
             [("output", slot) for slot in self.outputs]
             + [("optional", slot) for slot in self.optional]
-            + [("record entry", entry) for entry in self.records]
+            + [("record entry", entry) for entry in [*self.records, *self.optional_records]]
         )
         for side, slot in wired:
             for delivered_as, class_name, names in parameters:
@@ -479,7 +508,7 @@ class GraphContract:
         that declares a non-empty ``class_names``.
         """
         self.check_declaration()
-        for entry in self.records:
+        for entry in [*self.records, *self.optional_records]:
             read = self.delivered.get(entry)
             if read is not None and (not isinstance(read, str) or not read):
                 raise ContractError(
@@ -525,16 +554,19 @@ class GraphContract:
 
     def wired_entries(self) -> Dict[str, str]:
         """``{record entry: the key it is read from}`` for every declared record entry a wire delivers — what an
-        editor saved for a wire from a source's ``image`` into ``input``. An entry nothing is wired into is read
-        under its own name."""
-        return {entry: str(self.delivered[entry]) for entry in self.records if self.delivered.get(entry)}
+        editor saved for a wire from a source's ``image`` into ``input``; an optional entry's wire too. An entry
+        nothing is wired into is read under its own name."""
+        declared = [*self.records, *self.optional_records]
+        return {entry: str(self.delivered[entry]) for entry in declared if self.delivered.get(entry)}
 
     def stream(self) -> Any:
         """The delivered stream, with :attr:`records` enforced as its LAST op — a new Stream, the
         delivered one untouched (it is the document's object; the host must not rewrite the graph).
 
         A wired record entry (:meth:`wired_entries`) is read from its key by one step just before that
-        last op, so the records leave under the root's names.
+        last op, so the records leave under the root's names; the same step checks an :attr:`optional_records`
+        entry's type when a record carries it, and lets a record without it pass. With no wire and no optional type
+        to check there is no such step.
         """
         slot = next((s for s, kind in self.outputs.items() if kind == "Stream"), None)
         if slot is None:
@@ -546,8 +578,10 @@ class GraphContract:
         contract = self.records_contract()
         ops = list(delivered.ops or [])
         wired = self.wired_entries()
-        if wired:
-            ops.append(WiredEntries(entries=wired, fields=self.records, name=self.name))
+        typed_optional = [entry for entry, kind in self.optional_records.items() if kind != ANY_TYPE]
+        if wired or typed_optional:  # a step only when it has something to do: a wire, or an optional type to check
+            fields = {**self.records, **self.optional_records}
+            ops.append(WiredEntries(entries=wired, fields=fields, name=self.name, optional=list(self.optional_records)))
         if contract is not None:
             ops.append(contract)
         # The graph's vocabulary travels WITH the records; a graph that delivers none leaves the

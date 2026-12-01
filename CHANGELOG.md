@@ -40,6 +40,10 @@ All notable changes to this project are documented here. The format follows
   Rows kept under `#0`, `#1` are not found under the new ids.
 
 ### Added
+- **A record entry a host can do without** (`GraphContract(optional_records=…)`): a graph may declare an entry
+  only some of its records carry — a map's coordinates, for the records that had a vector — wired and checked for
+  its type like a `records` entry where a record carries it, while a record without it passes. Before, every
+  declared entry was required of every record, so such an entry could not be declared or wired at all.
 - **A viewer drawing many parts of one picture holds it** (`ImageView.held(record)` → `HeldPicture`): its
   `render(size=, extent=)` answers what `ImageView.render(record, size=, extent=)` answers, byte for byte, but the
   plane's range is read once and the picture made ready for resizing on the first part and kept, so each further

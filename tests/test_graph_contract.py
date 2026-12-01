@@ -560,6 +560,69 @@ contract: !class:recordstream.ops.contract.GraphContract
         assert contract.class_names == ["cat", "dog"]
 
 
+class TestAnOptionalRecordEntry:
+    """``optional_records`` names a record entry the host can do without (user approval 2026-12-01): wired and
+    checked for its type like a ``records`` entry when a record carries it, and a record without it passes. The host
+    has its own answer for a record without one (an app's map placed by another method). Before: every ``records``
+    entry was required of every record, so an entry an op writes for only some records — a map's coordinates, for the
+    records with a vector — could not be declared at all."""
+
+    def analysis(self, source: List[Record], **wires: str) -> GraphContract:
+        return GraphContract(
+            name="analysis",
+            inputs={"records": "Stream"},
+            outputs={"stream": "Stream"},
+            optional_records={"projection": "*"},
+            delivered={"stream": Stream(source=source), **wires},
+        )
+
+    def test_wired_it_leaves_the_stream_under_the_hosts_name(self) -> None:
+        contract = self.analysis([{"umap_map": [1.0, 2.0]}], projection="umap_map")
+        contract.check()
+        assert list(contract.stream()) == [{"projection": [1.0, 2.0]}]
+
+    def test_a_record_without_it_passes(self) -> None:
+        contract = self.analysis([{"umap_map": [1.0, 2.0]}, {"file": "x.png"}], projection="umap_map")
+        assert list(contract.stream()) == [{"projection": [1.0, 2.0]}, {"file": "x.png"}]
+
+    def test_unwired_it_is_read_under_its_own_name(self) -> None:
+        contract = self.analysis([{"projection": [3.0, 4.0]}])
+        contract.check()
+        assert list(contract.stream()) == [{"projection": [3.0, 4.0]}]
+
+    def test_present_it_is_checked_for_its_type(self) -> None:
+        contract = GraphContract(
+            name="analysis",
+            outputs={"stream": "Stream"},
+            optional_records={"picture": "Image"},
+            delivered={"stream": Stream(source=[{"picture": 1}])},
+        )
+        with pytest.raises(ContractError, match="picture"):
+            list(contract.stream())
+
+    def test_an_entry_declared_both_required_and_optional_is_refused(self) -> None:
+        contract = GraphContract(name="g", records={"projection": "*"}, optional_records={"projection": "*"})
+        with pytest.raises(ContractError, match="'projection'"):
+            contract.check_declaration()
+
+    def test_the_saved_spelling_loads(self) -> None:
+        document = """\
+stream: !class:recordstream.core.stream.Stream
+  source: [{umap_map: [1.0, 2.0]}]
+contract: !class:recordstream.ops.contract.GraphContract
+  name: analysis
+  outputs: {stream: Stream}
+  optional_records: {projection: "*"}
+  delivered:
+    stream: !ref:stream
+    projection: umap_map
+"""
+        contract = load(document)["contract"]
+        contract.check()
+        assert contract.optional_records == {"projection": "*"}
+        assert list(contract.stream()) == [{"projection": [1.0, 2.0]}]
+
+
 class TestAWiredStreamSavesAndLoadsBack:
     """The stream a root hands on is SAVED by a host (a workspace file dumps the stream it lists), so the step that
     reads a wired entry must round-trip through confluid like every other op.

@@ -353,7 +353,12 @@ Gotchas:
   an unwired entry keeps its own name (§26, `tests/test_graph_contract.py::TestARecordEntryWiredIntoTheRoot`).
 - `outputs` stay REQUIRED; a slot the host has its own answer for goes under `optional` — never
   missing, checked like an output when wired (§27, `tests/test_graph_contract.py::TestAnOptionalSlot`).
-  Declare nothing optional without naming the host's answer for it.
+  Declare nothing optional without naming the host's answer for it. A RECORD ENTRY the host can do without goes
+  under `optional_records` (user approval 2026-12-01: a map's coordinates an op writes only for the records with a
+  vector): wired like a `records` entry, checked for its type by the `WiredEntries` step when a record carries it, a
+  record without it passing — built only when there is a wire or a type to check. `RecordContract` keeps its two
+  settings (the card every pane carries); never an `optional` on it. An entry in both is refused.
+  (`tests/test_graph_contract.py::TestAnOptionalRecordEntry`)
 - Fork safety: `ensure_materialized` reads one whole record in the parent (`len()` is not
   enough); `prepare_record_dataset` composes it with `ensure_record_dataset`
   (`tests/test_record_source.py`).
