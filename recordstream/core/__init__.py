@@ -18,7 +18,7 @@ Submodules, bottom of the layer first (imports run strictly one way):
     - recordstream.core.wrappers: ``FilterOp`` / ``WrappedOp``, the targets of ``Stream``'s
       fluent ``.filter()`` / ``.map()`` (``docs/architecture.md`` §5).
     - recordstream.core.stream: ``Stream`` + ``JointStream``, the ops-list plumbing
-      (``linear_steps`` / ``_worker_task``) and ``ensure_record_dataset``.
+      (``linear_steps``) and ``ensure_record_dataset``.
 
 ``__all__`` below is load-bearing, not decoration: a visual editor's node bridge scans this
 module in two passes, and the first (``recordstream.discovery.scan_module``) filters on
@@ -48,7 +48,6 @@ from recordstream.core.stream import (  # noqa: F401  — see the internal-surfa
     Stream,
     _check_ops_materialized,
     _fluid_source_guidance,
-    _worker_task,
     ensure_materialized,
     ensure_record_dataset,
     linear_steps,

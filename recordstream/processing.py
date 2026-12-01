@@ -39,9 +39,9 @@ from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn, T
 from typing_extensions import Annotated
 
 from recordstream.core import Stream
-from recordstream.core.families import OpInvoker, OpMatcher, _extra_op_families, _sync_op_families
+from recordstream.core.families import OpInvoker, OpMatcher, _extra_op_families
 from recordstream.core.stream import linear_steps
-from recordstream.flow import _result_readers, run_steps_multi
+from recordstream.flow import _run_on_graph_worker, _start_graph_worker
 from recordstream.items import Record
 from recordstream.resources import OutOfMemory, RecordCost, WorkerGovernor, gigabytes, measure, read_memory, reserve_for
 from recordstream.runnable import ProgressReporting
@@ -63,26 +63,24 @@ _WINDOW_PER_WORKER = 2
 #: How often, while records build, the run reads the machine's free memory again.
 _MONITOR_SECONDS = 0.5
 
-#: What a worker process holds, set once when it starts (:func:`_start_worker`): the stream's source and its ops
-#: compiled to steps. A module global because a process pool's initializer can only leave state behind this way.
+#: What a worker process holds besides its ops, set once when it starts (:func:`_start_worker`): the stream's source.
+#: A module global because a process pool's initializer can only leave state behind this way.
 _WORKER: Dict[str, Any] = {}
 
 
 def _start_worker(
     source: Any, steps: Sequence[Any], outputs: str, families: List[Tuple[str, OpMatcher, OpInvoker]]
 ) -> None:
-    """A worker's start: the third-party op families re-registered (a spawn worker imports afresh), the source and
-    the compiled ops kept for every record the worker builds."""
-    _sync_op_families(families)
-    _WORKER.update(source=source, steps=steps, outputs=outputs, readers=_result_readers(steps, outputs))
+    """A worker's start: its ops as every parallel route starts a worker with them
+    (:func:`~recordstream.flow.execute._start_graph_worker`), and the source kept for every record it builds."""
+    _start_graph_worker(steps, outputs, families)
+    _WORKER.update(source=source)
 
 
 def _build(index: int) -> Tuple[List[Record], RecordCost]:
     """Record ``index`` of the worker's source through its ops — a list, since a 1 -> N op gives several records and a
     filter none, exactly what the sequential run gives for that record — and what building it took."""
-    return measure(
-        lambda: run_steps_multi(_WORKER["source"][index], _WORKER["steps"], _WORKER["outputs"], _WORKER["readers"])
-    )
+    return measure(lambda: _run_on_graph_worker(_WORKER["source"][index]))
 
 
 def _stream_total(stream: Stream) -> Optional[int]:
@@ -408,7 +406,11 @@ def _records_from_workers(stream: Stream, workers: Union[int, Literal["auto"]]) 
                     governor.observe(cost)
                 yield from records
             if waiting and not waiting[0][1].done():
-                wait([future for _, future in waiting], timeout=_MONITOR_SECONDS, return_when=FIRST_COMPLETED)
+                # Only the records still building: a wait returns at once when any record it is handed is done, and
+                # the ones built ahead of the first made this loop spin, holding the pool's own thread off the
+                # workers' results (measured 2026-12-01: 1.2 records building at a time on 8 workers).
+                building = [future for _, future in waiting if not future.done()]
+                wait(building, timeout=_MONITOR_SECONDS, return_when=FIRST_COMPLETED)
     except OutOfMemory:
         _end_workers(pool)
         raise

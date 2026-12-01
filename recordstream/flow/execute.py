@@ -252,19 +252,30 @@ def run_steps(
     return results[0] if results else None
 
 
-def _graph_worker_task(
-    seed: Any,
-    steps: Sequence[FlowStep],
-    outputs: str,
-    families: Optional[List[Tuple[str, OpMatcher, OpInvoker]]] = None,
-) -> List[Record]:
-    """Spawn-worker entry point: re-register third-party op families, then run one record.
+#: What a parallel route's worker holds, set ONCE when the worker starts (:func:`_start_graph_worker`): the ops
+#: compiled to steps and their readers. A module global because a process pool's initializer can only leave state
+#: behind this way. Every record the worker runs goes through these same op objects — an op that loads something on
+#: its first record loads it once per worker, and none is sent again with each record (measured 2026-12-01: an op
+#: holding 20 MB over 200 records on 8 workers, 1.3 s sent with every record, 1.1 s so).
+_GRAPH_WORKER: Dict[str, Any] = {}
 
-    Module-level for pickling (the same constraint
-    :func:`recordstream.core.stream._worker_task` obeys). Returns a LIST because an expanding
-    step makes one seed yield several records. ``readers`` is deliberately NOT passed across
-    the boundary — it is cheap to derive once per worker call relative to the process hop, and
-    shipping it would add a second pickled structure that must stay in sync with ``steps``.
-    """
+
+def _start_graph_worker(
+    steps: Sequence[FlowStep], outputs: str, families: Optional[List[Tuple[str, OpMatcher, OpInvoker]]] = None
+) -> None:
+    """A parallel route's worker start, its process pool's ``initializer``: the third-party op families re-registered
+    (a spawn worker imports afresh), the steps and their readers kept for every record the worker runs."""
     _sync_op_families(families)
-    return run_steps_multi(seed, steps, outputs)
+    _GRAPH_WORKER.update(steps=steps, outputs=outputs, readers=_result_readers(steps, outputs))
+
+
+def _run_on_graph_worker(seed: Any) -> List[Record]:
+    """One seed record through the steps the worker started with — a LIST, because an expanding step makes one seed
+    several records and a filter none. Module-level for pickling."""
+    return run_steps_multi(seed, _GRAPH_WORKER["steps"], _GRAPH_WORKER["outputs"], _GRAPH_WORKER["readers"])
+
+
+def _run_one_on_graph_worker(seed: Any) -> Optional[Record]:
+    """One seed record through the worker's steps, strictly 1→1 (the ``Parallel`` op's contract): an expanding step
+    raises (:func:`run_steps`)."""
+    return run_steps(seed, _GRAPH_WORKER["steps"], _GRAPH_WORKER["outputs"], _GRAPH_WORKER["readers"])

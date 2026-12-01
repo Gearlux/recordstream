@@ -1,4 +1,5 @@
 import gc
+import os
 import time
 import weakref
 from typing import Any, Callable, Dict, Generator, Iterable, Iterator, List, cast
@@ -30,6 +31,17 @@ class _Copies(Transform):
     def __call__(self, record: Record) -> Any:  # type: ignore[override]
         seed = int(record["x"][0])
         return [{**record, "copy": k} for k in range(seed % 3)]
+
+
+class _CountsItsRecords:
+    """Writes into each record how many records THIS op object has handled (``handled``) and its process (``pid``)."""
+
+    def __init__(self) -> None:
+        self.handled = 0
+
+    def __call__(self, record: Record) -> Record:
+        self.handled += 1
+        return {**record, "handled": self.handled, "pid": os.getpid()}
 
 
 class CountingSource:
@@ -143,3 +155,21 @@ def test_the_parallel_op_offers_its_settings_from_one_up(setting: str, default: 
     # The schema a node palette and an MCP form are built from.
     field = to_pydantic(Parallel).model_json_schema()["properties"][setting]
     assert (field["default"], field["minimum"]) == (default, 1)
+
+
+@pytest.mark.parametrize("route", list(ROUTES))
+def test_a_worker_keeps_its_ops_from_record_to_record(route: str) -> None:
+    """A worker is handed the ops ONCE, when it starts, and runs every record it gets through those same objects — an
+    op that loads something on its first record loads it once per worker. Before (2026-12-01) every record carried a
+    fresh copy of the ops (a seeded draw gave every record the first number).
+    Which worker builds which record still depends on timing, so an op that keeps something between records gives
+    other values than one process does."""
+    records = list(ROUTES[route]([{"x": np.full(4, float(i))} for i in range(8)], [_CountsItsRecords()], workers=2))
+    assert [int(r["x"][0]) for r in records] == list(range(8))  # in the source's order
+    assert os.getpid() not in {r["pid"] for r in records}
+    by_worker: Dict[int, List[int]] = {}
+    for record in records:
+        by_worker.setdefault(record["pid"], []).append(record["handled"])
+    for handled in by_worker.values():
+        assert handled == list(range(1, len(handled) + 1))  # each worker's op counts on: 1, 2, 3 …
+    assert max(r["handled"] for r in records) > 1

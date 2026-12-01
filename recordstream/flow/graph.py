@@ -16,7 +16,14 @@ from confluid import load as _confluid_load
 from loggair import get_logger
 
 from recordstream.core.families import _extra_op_families, _op_expands
-from recordstream.flow.execute import _graph_worker_task, _result_readers, is_linear, run_steps, run_steps_multi
+from recordstream.flow.execute import (
+    _result_readers,
+    _run_on_graph_worker,
+    _start_graph_worker,
+    is_linear,
+    run_steps,
+    run_steps_multi,
+)
 from recordstream.flow.parse import parse_flow
 from recordstream.flow.steps import FlowStep
 from recordstream.items import Record
@@ -153,21 +160,25 @@ class FlowGraph:
         """Multiprocess execution — the graph's OWN spawn pool, at most ``window × workers`` records in flight.
 
         Mirrors :meth:`recordstream.core.Stream._iter_parallel`: ``spawn`` (consistent with
-        Loggair, no CI deadlocks), third-party op families shipped to the workers by
-        reference, a source record submitted only when the window has room and each result
-        dropped once yielded, in source order. The steps pickle because their ops already
-        must; the source never crosses the boundary (only the seed record does).
+        Loggair, no CI deadlocks), the steps and the third-party op families handed to each
+        worker ONCE, when it starts (:func:`~recordstream.flow.execute._start_graph_worker`:
+        a worker's ops live from record to record), a source record submitted only when the
+        window has room and each result dropped once yielded, in source order. The steps
+        pickle because their ops already must; the source never crosses the boundary (only
+        the seed record does).
         """
         assert self.source is not None
         steps, outputs = self._ensure_parsed()
         ctx = multiprocessing.get_context("spawn")
 
         in_flight = self._window * self._workers
-        with concurrent.futures.ProcessPoolExecutor(max_workers=self._workers, mp_context=ctx) as executor:
+        start = (steps, outputs, _extra_op_families())
+        with concurrent.futures.ProcessPoolExecutor(
+            max_workers=self._workers, mp_context=ctx, initializer=_start_graph_worker, initargs=start
+        ) as executor:
             pending: "deque[concurrent.futures.Future[List[Record]]]" = deque()
-            extra_families = _extra_op_families()
             for item in self.source:
-                pending.append(executor.submit(_graph_worker_task, item, steps, outputs, extra_families))
+                pending.append(executor.submit(_run_on_graph_worker, item))
                 if len(pending) >= in_flight:
                     yield from pending.popleft().result()
             while pending:

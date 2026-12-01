@@ -317,7 +317,7 @@ def _apply_op(record: Record, op: Any) -> Optional[Record]:
     """Apply one op to the record dict — the engine's op-FAMILY dispatch.
 
     The single op-application chokepoint shared by the sequential, parallel (via
-    :func:`~recordstream.core.stream._worker_task`), streamed, and random-access
+    :func:`~recordstream.flow.execute._run_on_graph_worker`), streamed, and random-access
     (``__getitem__``) paths; composing ops (``Pipeline`` / ``Parallel`` / ``Enable`` /
     ``RandomApply`` / ``ConfigureOp``) route their inner ops through here so every op is
     applied identically. Each op family is invoked the way its library expects — no

@@ -62,10 +62,12 @@ load-bearing — a visual editor's node bridge surfaces ``FlowGraph`` through it
 """
 
 from recordstream.flow.execute import (  # noqa: F401  — see the internal-surface note below
-    _graph_worker_task,
     _result_readers,
     _run_from,
     _run_linear,
+    _run_on_graph_worker,
+    _run_one_on_graph_worker,
+    _start_graph_worker,
     is_linear,
     run_steps,
     run_steps_multi,

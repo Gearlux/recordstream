@@ -7,6 +7,14 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- **A worker keeps its ops from record to record**: `Stream.parallel`, `FlowGraph.parallel`, the `Parallel` op and
+  `DatasetProcessor(workers=…)` hand each worker the ops once, when it starts, and send the record alone with each
+  submit. Before, every record carried a fresh copy of the ops; now an op that loads something on its first record
+  loads it once per worker (measured on 8 workers: an op holding 20 MB over 200 records, 1.3 s before, 1.1 s now;
+  123 SigMF recordings, 4.8 s either way). An op that
+  keeps something from one record to the next (a seeded draw) now gives each worker its own sequence, and which
+  worker runs which record follows the timing — still not what one process gives.
+
 - **A drawn record is named by what draws it**: `DrawSource` answers a `dataset_uri` made from its generator, its
   draws and its seed (`draw:<generator class>/<hash>`, never `count`), so its records are `draw:Traffic/…#5` where
   they were `#5`. Two draws no longer share ids: measured before, a `Derive` step gave a second seed's records the
@@ -24,6 +32,10 @@ All notable changes to this project are documented here. The format follows
   where it took 245 µs with five. The names kept under are the same. Needs a confluid that has `dump_key`.
 
 ### Fixed
+- **`DatasetProcessor`'s workers build side by side again**: its loop waited on every record handed out, and a wait
+  returns at once when any of them is done, so records built ahead of the first made it spin and hold the pool's own
+  thread off the workers' results. Measured on 123 SigMF recordings at 8 workers: 48.3 s before (1.2 records
+  building at a time), 5.2 s now; 16.1 s on one process.
 - **A box is outlined on an axis that falls**: `Raster.outlined` read a box's first edge as its first cell, so on an
   axis whose `step` is negative (a waterfall's frequency, highest in the top row) a box was outlined on one row. It
   now covers the cells between its two edges' whichever way the axis runs.

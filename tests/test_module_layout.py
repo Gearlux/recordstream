@@ -137,7 +137,7 @@ def test_the_engine_internals_stay_importable_from_the_package() -> None:
     The private re-exports in ``core/__init__.py`` are a deliberate cross-module surface, not
     stray imports — dropping one breaks every composing op at run time, not at import.
     """
-    for name in ("_apply_op", "_op_expands", "_expand", "_extra_op_families", "_sync_op_families", "_worker_task"):
+    for name in ("_apply_op", "_op_expands", "_expand", "_extra_op_families", "_sync_op_families", "linear_steps"):
         assert hasattr(core_pkg, name), f"recordstream.core.{name} is the engine's internal surface"
     # A mutable list re-exported by IDENTITY — this is what lets the suite's registry fixture
     # restore the real families with `core._OP_FAMILIES[:] = snapshot`.

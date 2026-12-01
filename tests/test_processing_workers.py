@@ -80,6 +80,18 @@ class Halves:
         return [dict(record, values=values[:128], half=0), dict(record, values=values[128:], half=1)]
 
 
+class SlowFirst:
+    """Holds record 0 for ``seconds``, so the records after it are built before it."""
+
+    def __init__(self, seconds: float = 1.0) -> None:
+        self.seconds = seconds
+
+    def __call__(self, record: Record) -> Record:
+        if record["index"] == 0:
+            time.sleep(self.seconds)
+        return record
+
+
 def keep_not_a_multiple_of_three(record: Record) -> bool:
     return bool(record["index"] % 3 != 0)
 
@@ -134,6 +146,27 @@ class TestTheSameRecordsInTheSameOrder:
 
     def test_without_a_sink_the_records_are_still_built(self) -> None:
         DatasetProcessor(stream=Stream(source=IndexedRecords(count=4)), workers=2).run()
+
+
+class TestTheLoopWaitsForTheRecordsStillBuilding:
+    def test_records_built_ahead_of_the_first_never_make_it_spin(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Measured 2026-12-01: the loop waited on every record handed out, and a wait returns at once when ANY of
+        them is done — so while record 0 built, the records after it, built already, made the loop ask for a plan
+        729 407 times in 9.6 s. The spin held the pool's own thread off the workers' results: on 8 workers 1.2
+        records built at a time on average (123 recordings: 48.3 s, 5.2 s waiting on the records still building)."""
+        from recordstream.resources import WorkerGovernor
+
+        asked = [0]
+        real = WorkerGovernor.plan
+
+        def counted(self: WorkerGovernor, reading: MemoryReading) -> Any:
+            asked[0] += 1
+            return real(self, reading)
+
+        monkeypatch.setattr(WorkerGovernor, "plan", counted)
+        sink = _run(2, source=IndexedRecords(count=6), ops=[SlowFirst(1.0)])
+        assert [r["index"] for r in sink.records] == list(range(6))
+        assert asked[0] < 200, f"the loop asked for a plan {asked[0]} times while one record built for 1 s"
 
 
 class TestProgress:

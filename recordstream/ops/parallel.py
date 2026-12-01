@@ -26,7 +26,8 @@ from annotated_types import Interval
 from confluid import configurable, flow
 from confluid.fluid import Fluid
 
-from recordstream.core import _worker_task
+from recordstream.core import linear_steps
+from recordstream.flow import _run_one_on_graph_worker, _start_graph_worker
 from recordstream.items import Record
 
 # A count of worker processes, or of records in flight per worker: a node form offers it from 1 up.
@@ -59,7 +60,7 @@ class Parallel:
 
     def __call__(self, record: Record) -> Optional[Record]:
         # Inline fallback for non-streaming callers (e.g. Stream.__getitem__). Routed through
-        # _apply_op — the same op-family dispatch the streamed route's _worker_task uses —
+        # _apply_op — the same op-family dispatch the streamed route's workers use —
         # so bare library transforms behave identically.
         from recordstream.core import _apply_op
 
@@ -72,7 +73,8 @@ class Parallel:
         return current
 
     def stream(self, records: Iterable[Optional[Record]]) -> Iterator[Optional[Record]]:
-        """Stream-level dispatch with bounded prefetch (in-order yield)."""
+        """Stream-level dispatch with bounded prefetch (in-order yield). The inner ops go to each worker ONCE, when it
+        starts, and live from record to record there; only the record goes with each submit."""
         if self.workers < 1:
             raise ValueError(f"Parallel(workers={self.workers!r}): must be >= 1")
         if self.window < 1:
@@ -85,13 +87,16 @@ class Parallel:
 
         from recordstream.core import _extra_op_families
 
-        with concurrent.futures.ProcessPoolExecutor(max_workers=self.workers, mp_context=ctx) as executor:
+        steps, outputs = linear_steps(self.ops)
+        start = (steps, outputs, _extra_op_families())  # third-party op families shipped to the workers
+        with concurrent.futures.ProcessPoolExecutor(
+            max_workers=self.workers, mp_context=ctx, initializer=_start_graph_worker, initargs=start
+        ) as executor:
             pending: "deque[concurrent.futures.Future[Optional[Record]]]" = deque()
-            extra_families = _extra_op_families()  # ship third-party op families to the workers
             for s in records:
                 if s is None:
                     continue
-                pending.append(executor.submit(_worker_task, s, self.ops, extra_families))
+                pending.append(executor.submit(_run_one_on_graph_worker, s))
                 if len(pending) >= limit:
                     yield pending.popleft().result()
             while pending:

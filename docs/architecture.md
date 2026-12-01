@@ -1209,8 +1209,9 @@ into `core.stream`; `core.stream` reaches `flow` only through body-local imports
 Three functions sit where their DEPENDENCY puts them rather than where their name suggests:
 `ensure_record_dataset` is in `stream.py` (its whole body builds a `Stream`, and putting it in
 `mapstyle.py` beside the `RecordSource` type it consumes would have made a pure type module
-import the engine); `linear_steps` and `_worker_task` likewise, because both compile or run an
-ops LIST, which is `Stream`'s spelling of a pipeline.
+import the engine); `linear_steps` likewise, because it compiles an ops LIST, which is `Stream`'s
+spelling of a pipeline. (A parallel route's worker runs the compiled steps it was started with:
+`flow.execute._start_graph_worker`, amendment 2026-12-01.)
 
 ### Consequences
 
@@ -2423,6 +2424,17 @@ room (its record would be built again); limiting a fixed count by the cores (tha
 (no stdlib call reads free memory on macOS); output stays byte for byte that of one at a time (10 generated 5G NR
 records compared). Ending a worker mid-record reads the pool's private `_processes` until Python 3.14's
 `terminate_workers()`.
+
+**Amendment 2026-12-01: the loop waits on what still builds; every route starts its workers with the ops.** Measured
+on 32 SigMF recordings at 8 workers (a curaitor dataset read): the loop waited on every record handed out, and
+`concurrent.futures.wait(FIRST_COMPLETED)` returns at once when any of them is done — records built ahead of the
+first made it spin (729 407 plans asked in 9.6 s) and hold the pool's own thread off the workers' results, so 1.2
+records built at a time — over all 123 recordings 48.3 s, 5.2 s waiting on the records still building (16.1 s on
+one process). The three other routes shipped the compiled ops with every record, which gave every record a fresh copy
+of a stateful op and sent a heavy op again and again (an op holding 20 MB over 200 records: 1.3 s, 1.1 s handed to
+each worker once by the pool's initializer, as this route already did; the 123 recordings: 4.8 s either way). All four now start a worker with
+`flow.execute._start_graph_worker`. Rejected: making a stateful op's values those of one process (which worker runs
+which record follows the timing; only one process gives one sequence) — a consumer keeps its default at one worker.
 Example:
 
 ```text

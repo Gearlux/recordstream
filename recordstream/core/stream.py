@@ -8,8 +8,7 @@ spellings are the same thing (``docs/architecture.md`` §3).
 What else lives here and why:
 
 * ``JointStream`` — 20 lines that exist to be ``Stream.joint``'s return value (§5).
-* :func:`linear_steps` / :func:`_worker_task` — both compile or run an ops LIST, which is
-  ``Stream``'s spelling of a pipeline.
+* :func:`linear_steps` — it compiles an ops LIST, which is ``Stream``'s spelling of a pipeline.
 * :func:`ensure_record_dataset` — its whole body is "already a Stream? else wrap in one".
 * the deferred-source guidance helpers — they phrase ``Stream``'s own Fluid errors.
 
@@ -29,7 +28,7 @@ from confluid import load as _confluid_load
 from confluid.fluid import Fluid as _ConfluidFluid
 from loggair import get_logger
 
-from recordstream.core.families import OpInvoker, OpMatcher, _extra_op_families, _op_expands, _sync_op_families
+from recordstream.core.families import _extra_op_families, _op_expands
 from recordstream.core.mapstyle import RecordSource
 from recordstream.core.wrappers import FilterOp, WrappedOp
 from recordstream.items import Record
@@ -124,21 +123,6 @@ def linear_steps(ops: Sequence[Any], *, offset: int = 0) -> Tuple[List[Any], str
             _open_subgraph(op, f"Stream.ops[{offset + i}]")
     steps = [FlowStep(name=f"s{i}", op=op, from_=None, bind={}, merge_from=()) for i, op in enumerate(ops)]
     return cast(List[Any], steps), (steps[-1].name if steps else "")
-
-
-def _worker_task(
-    record: Any, ops: List[Any], families: Optional[List[Tuple[str, OpMatcher, OpInvoker]]] = None
-) -> Optional[Any]:
-    """Single-result worker for STRICTLY 1→1 op lists (the ``Parallel`` op's contract).
-
-    Kept for callers that need exactly one carrier back; expanding ops raise here —
-    route expanding pipelines through the iterating engine.
-    """
-    from recordstream.flow import run_steps
-
-    _sync_op_families(families)
-    steps, outputs = linear_steps(ops)
-    return run_steps(record, steps, outputs)
 
 
 @configurable(category="engine")
@@ -448,7 +432,11 @@ class Stream:
 
         A source record is submitted only when the window has room, and each result is dropped once yielded.
         Submitting the whole source first held every result until the last one was yielded (memory growing
-        with the source) and made a stop wait until the rest of the source was processed.
+        with the source) and made a stop wait until the rest of the source was processed. The steps go to each
+        worker ONCE, when it starts (:func:`~recordstream.flow.execute._start_graph_worker`), and only the source
+        record with each submit: a worker's ops live from record to record. Which worker runs which record
+        follows the timing, so an op that keeps something from one record to the next (a seeded draw) gives
+        other values than one process does.
         """
         source = self._guard_live_source()
         if source is None:
@@ -458,15 +446,17 @@ class Stream:
         # We use 'spawn' to be consistent with Loggair and prevent CI deadlocks
         ctx = multiprocessing.get_context("spawn")
 
-        from recordstream.flow import _graph_worker_task
+        from recordstream.flow import _run_on_graph_worker, _start_graph_worker
 
         steps, outputs = linear_steps(self.ops)
         in_flight = self._window * self._workers
-        with concurrent.futures.ProcessPoolExecutor(max_workers=self._workers, mp_context=ctx) as executor:
+        start = (steps, outputs, _extra_op_families())  # third-party op families shipped to the workers
+        with concurrent.futures.ProcessPoolExecutor(
+            max_workers=self._workers, mp_context=ctx, initializer=_start_graph_worker, initargs=start
+        ) as executor:
             pending: "deque[concurrent.futures.Future[List[Record]]]" = deque()
-            extra_families = _extra_op_families()  # ship third-party op families to the workers
             for item in source:
-                pending.append(executor.submit(_graph_worker_task, item, steps, outputs, extra_families))
+                pending.append(executor.submit(_run_on_graph_worker, item))
                 if len(pending) >= in_flight:
                     yield from pending.popleft().result()
             while pending:

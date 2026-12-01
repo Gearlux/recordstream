@@ -160,6 +160,15 @@ Gotchas:
   `FlowGraph.parallel` and the `Parallel` op read at most `window × workers` source records ahead
   and drop each result once yielded; never collect the futures of the whole source
   (`tests/test_parallel.py`).
+- A worker gets its ops ONCE, when it starts, and keeps them from record to record (user go-ahead 2026-12-01):
+  every parallel route — the three above and `DatasetProcessor`'s — hands its pool `flow.execute._start_graph_worker`
+  as the `initializer`, and each submit carries the record alone (`_run_on_graph_worker`, the `Parallel` op's 1→1
+  `_run_one_on_graph_worker`). Never ship the ops with every record again: an op that loads something on its first
+  record loads it once per worker, and a stateful op is no longer reset per record. Measured 2026-12-01 on 8 workers:
+  an op holding 20 MB over 200 records 1.3 s that way, 1.1 s so; 123 SigMF recordings 4.8 s either way.
+  Which worker runs which record follows the timing, so an op that keeps something between records (a seeded draw)
+  gives other values than one process — say so wherever workers are offered, and keep a consumer's default at one
+  (`tests/test_parallel.py::test_a_worker_keeps_its_ops_from_record_to_record`).
 - `Tracer` (§22, `tests/test_trace.py`) is a probe around the SAME kernel: when the kernel touches
   an op in a new way, extend the probe, never special-case the tracer in the kernel. Its
   constructor stores only; snapshots are references (`copy_snapshots=True` is opt-in);
@@ -413,6 +422,11 @@ Gotchas:
   (`tests/test_cli_default_command.py`).
 - A runner builds the bound node with `cli.materialize_runnable()` (`flow_mode="manual"`), never a
   bare `flow()`, and a consumer's own CLI calls the same helper (`tests/test_cli_materialize.py`).
+- `DatasetProcessor`'s loop waits only on the records still building (`processing._records_from_workers`): a wait
+  handed a record already done returns at once, and the records built ahead of the first made the loop spin and hold
+  the pool's own thread off the workers' results — measured 2026-12-01, 729 407 plans asked in 9.6 s and 1.2 records
+  building at a time on 8 workers (123 SigMF recordings: 48.3 s, 5.2 s fixed; 16.1 s on one process).
+  (`tests/test_processing_workers.py::TestTheLoopWaitsForTheRecordsStillBuilding`)
 - `DatasetProcessor(workers=N)` sends each record's INDEX to a spawn worker (`source[i]` through the
   ops there), keeps the sink in the running process fed in index order, and holds at most `2 × N`
   records; `workers: 1` stays the untouched sequential route. An unindexable source, a stream-level op
