@@ -10,8 +10,7 @@ render, any image dataset preview, GUI viewer nodes) reuses ONE implementation.
 
 Domain-specific rendering stays in the consuming package: a signal project's
 ``RenderOverlaysOp`` draws signal-region rectangles on top of the PIL image this
-op produces, and ``RenderSignalPlotOp`` builds IQ time/freq/constellation panels.
-Those need signal semantics; this op does not.
+op produces. That needs signal semantics; this op does not.
 
 PIL is a hard dependency here (used directly for the image rendering). Matplotlib
 is imported lazily inside :func:`_apply_colormap` — only non-``"gray"`` colormaps
