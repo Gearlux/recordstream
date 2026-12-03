@@ -21,7 +21,9 @@ With ``start`` the run builds only ``source[start:]`` (a :class:`~recordstream.s
 source): a run resumed where its sink stopped, the records before ``start`` never built again. ``start: resume``
 asks the sink where it stopped — its ``resume_index()`` — so the config resumes on its own, whoever runs it.
 
-:meth:`DatasetProcessor.plan` says what a run would do without building a record (``recordstream run --dry-run``).
+:meth:`DatasetProcessor.plan` says what a run would do without building a record (``recordstream run --dry-run``);
+a source that would have to fetch before it can be counted (:class:`~recordstream.workflow.FetchNeeded`) is not
+fetched, and the plan says what a run would fetch.
 """
 
 import copy
@@ -47,7 +49,7 @@ from recordstream.resources import OutOfMemory, RecordCost, WorkerGovernor, giga
 from recordstream.runnable import ProgressReporting
 from recordstream.sources.range import RangeSource
 from recordstream.storage.base import Storage
-from recordstream.workflow import Check, Plan
+from recordstream.workflow import Check, FetchNeeded, Plan, planning
 
 logger = get_logger(__name__)
 
@@ -184,16 +186,22 @@ class DatasetProcessor(ProgressReporting):
 
         logger.info("Stopped as asked: what was written is kept." if stopped else "Processing complete.")
 
+    @planning()
     def plan(self) -> Plan:
         """What :meth:`run` would do, no record built: the source's records, the first one built, how many are
         built, the sink, and what the sink says a run changes on disk (its ``planned_changes()``: the plan's
-        actions) — or, when the source cannot be read or the start cannot be found, why, as a failed check."""
+        actions) — or, when the source cannot be read or the start cannot be found, why, as a failed check. A source
+        that would fetch first (:class:`~recordstream.workflow.FetchNeeded`) is not fetched: the actions say what a
+        run would fetch, and the records are not counted."""
         title = type(self).__name__
         if self.stream is None:
             return Plan(title=title, checks=[Check("a stream is set", False, "DatasetProcessor needs a 'stream'")])
         stream, sink = self._materialized()
+        fetches: List[str] = []
         try:
             records = len(stream.source) if hasattr(stream.source, "__len__") else None  # type: ignore[arg-type]
+        except FetchNeeded as needed:
+            records, fetches = None, needed.fetches
         except Exception as unreadable:  # noqa: BLE001 - whatever stops the listing is what the plan reports
             said, name = str(unreadable), type(stream.source).__name__
             detail = said if said.startswith(name) else f"{name}: {said}"
@@ -211,13 +219,13 @@ class DatasetProcessor(ProgressReporting):
         }
         if self.stop is not None:  # a run to the end plans as it always did
             details["stop"] = self.stop
-        checks = [Check("the source can be read", True)]
+        checks = [] if fetches else [Check("the source can be read", True)]  # one not fetched was not read
         try:
             actions = _planned_changes(sink)
         except Exception as unsure:  # noqa: BLE001 - whatever stops the sink saying it is what the plan reports
             checks.append(Check("the sink can say what a run changes", False, f"{type(sink).__name__}: {unsure}"))
             actions = []
-        return Plan(title=title, checks=checks, actions=actions, details=details)
+        return Plan(title=title, checks=checks, actions=[*fetches, *actions], details=details)
 
     def _materialized(self) -> Tuple[Stream, Any]:
         """The stream (its source and ops) and the sink built from the deferred markers a YAML load leaves.

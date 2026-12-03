@@ -56,6 +56,10 @@ All notable changes to this project are documented here. The format follows
   Rows kept under `#0`, `#1` are not found under the new ids.
 
 ### Added
+- **A plan can be told what a source would fetch** (`recordstream.workflow`: `planning`, `is_planning`,
+  `FetchNeeded`): a source that would download before it can be read raises `FetchNeeded` while a plan is made;
+  `DatasetProcessor.plan` and `plan_of` list what it says as actions, `FileSelection` says it for every set.
+  Before, `recordstream run --dry-run` counted the records and so downloaded the dataset.
 - **A record entry a host can do without** (`GraphContract(optional_records=…)`): a graph may declare an entry
   only some of its records carry — a map's coordinates, for the records that had a vector — wired and checked for
   its type like a `records` entry where a record carries it, while a record without it passes. Before, every

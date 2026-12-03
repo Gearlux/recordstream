@@ -175,6 +175,21 @@ its sink says a run changes on disk: a sink that deletes or replaces what it hol
 `planned_changes()` with a line each (`delete /data/train/images (807 files, 1.2G)`), and those lines are the plan's
 actions. A sink without the method adds nothing; one that cannot answer is a failed check.
 
+A dry run fetches nothing either. A source that would first have to — a dataset this machine lacks — asks
+`recordstream.workflow.is_planning()` and raises `FetchNeeded("download <what> into <folder>")` instead; the plan lists
+that line among its actions and counts no records (`records: None`). The checks a `Sequence` makes before a real run's
+first step are plans too, so the download happens in the step that reads, never in the checks.
+
+```python
+class Download:  # a set of a FileSelection
+    def __fspath__(self) -> str:
+        if not self.folder.is_dir():
+            if is_planning():
+                raise FetchNeeded(f"download {self.name} into {self.folder}")
+            self.fetch()
+        return str(self.folder)
+```
+
 `--plan_format` only applies to a dry run. Without `--dry_run` it is refused and nothing runs, so asking for the plan
 never starts a real run; a format other than `text` or `json` is refused too:
 

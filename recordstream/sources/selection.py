@@ -19,6 +19,7 @@ from typing_extensions import Annotated
 from recordstream.formats import FileFormat, file_formats
 from recordstream.items import Record
 from recordstream.sources.files import excluded_by, glob_files
+from recordstream.workflow import FetchNeeded
 
 logger = get_logger(__name__)
 
@@ -105,6 +106,21 @@ class FileSelection:
     def _folder(entry: SetFolder) -> Path:
         return Path(os.path.expanduser(os.path.expandvars(os.fspath(entry))))
 
+    @staticmethod
+    def _names(entries: Sequence[SetFolder]) -> List[str]:
+        """Each set's folder as written — a set naming it asked. While a plan is made, every set that would have to be
+        fetched is said, not only the first."""
+        names: List[str] = []
+        fetches: List[str] = []
+        for entry in entries:
+            try:
+                names.append(os.fspath(entry))
+            except FetchNeeded as needed:
+                fetches.extend(needed.fetches)
+        if fetches:
+            raise FetchNeeded(*fetches)
+        return names
+
     def _listed(self, root: Path, formats: Sequence[FileFormat]) -> List[Path]:
         """One set's files after the globs, the hidden ones, ``exclude`` and the companions, in name order."""
         found = sorted({path for glob in self.patterns for path in glob_files(root, glob)})
@@ -167,10 +183,10 @@ class FileSelection:
     def select(self, sets: Optional[Sequence[SetFolder]] = None) -> List[Tuple[Path, Path]]:
         """Every file selected with its set, ``(file, set)`` in record order — of ``sets`` instead of the selection's
         own when given (a run that reads another copy of its sets, the same limits applied)."""
-        entries = list(self.sets if sets is None else sets)
-        if any(not os.fspath(entry).strip() for entry in entries):
+        names = self._names(list(self.sets if sets is None else sets))
+        if any(not name.strip() for name in names):
             raise ValueError("FileSelection: a set is empty — name its folder")
-        roots = [self._folder(entry) for entry in entries]
+        roots = [self._folder(name) for name in names]
         if not roots:
             raise ValueError("FileSelection: no sets — name the folders to read (sets: [<folder>])")
         for root in roots:
@@ -190,12 +206,13 @@ class FileSelection:
 
     @property
     def _records(self) -> List[Record]:
-        roots = tuple(str(self._folder(entry)) for entry in self.sets)
+        names = self._names(self.sets)
+        roots = tuple(str(self._folder(name)) for name in names)
         key = (roots, tuple(self.patterns), self.exclude, *(getattr(self, name) for name in _LIMITS), self.relative_to)
         if self._listing is not None and self._listing[0] == key:
             return self._listing[1]
         # the folders already asked of the sets above: an object naming its folder (a download) is asked once
-        named = [root if os.fspath(entry).strip() else "" for entry, root in zip(self.sets, roots)]
+        named = [root if name.strip() else "" for name, root in zip(names, roots)]
         records: List[Record] = [
             {"file": str(path), "set": str(root), "relative": self._relative(path, root)}
             for path, root in self.select(named)

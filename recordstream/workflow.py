@@ -18,7 +18,9 @@ The steps a shell script makes around its runs are runnables too:
 
 Every step can say what it would do without doing it — its ``plan()``, a :class:`Plan` —
 and :class:`Sequence` makes every step's checks before its first step runs;
-``recordstream run <workflow> --dry-run`` prints the plans and changes nothing.
+``recordstream run <workflow> --dry-run`` prints the plans and changes nothing. A source that would have to fetch
+something before it can be read — a dataset to download — asks :func:`is_planning` and raises :class:`FetchNeeded`
+there instead of fetching: the plan says what a run would fetch.
 
 Conditions are themselves Confluid-``@configurable`` *predicates* — a no-arg
 ``__call__(self) -> bool`` (:class:`PathExists` / :class:`Not` / :class:`AllOf`
@@ -68,9 +70,11 @@ import shlex
 import shutil
 import subprocess
 import sys
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Literal, Optional, Tuple
 
 from annotated_types import Interval
 from confluid import configurable, flow
@@ -100,6 +104,9 @@ _YAML_WORDS = frozenset({"true", "false", "null", "yes", "no", "on", "off", "y",
 #: The flags a :class:`RunConfig` adds to plan its config instead of running it.
 _PLAN_FLAGS = ["--dry-run", "--plan-format", "json"]
 
+#: Whether a plan is being made (:func:`planning`).
+_PLANNING: ContextVar[bool] = ContextVar("recordstream_planning", default=False)
+
 
 class WorkflowError(RecordstreamError, RuntimeError):
     """A workflow refused to go on: what it checks is not there, a step failed, a step is wrongly set up."""
@@ -115,6 +122,35 @@ class StepFailed(WorkflowError):
     def __init__(self, message: str, returncode: int) -> None:
         super().__init__(message)
         self.returncode = returncode
+
+
+class FetchNeeded(RecordstreamError, RuntimeError):
+    """A source asked something while a plan is made (:func:`is_planning`) would have to fetch first — a download.
+    It raises this instead of fetching, and the plan says ``fetches`` where it could not read.
+
+    Args:
+        fetches: What a run would fetch, one plan action each (``download <dataset> into <folder>``).
+    """
+
+    def __init__(self, *fetches: str) -> None:
+        super().__init__("; ".join(fetches))
+        self.fetches: List[str] = list(fetches)
+
+
+@contextmanager
+def planning() -> Iterator[None]:
+    """The block, or the function it decorates, makes a plan: :func:`is_planning` is true in it."""
+    before = _PLANNING.set(True)
+    try:
+        yield
+    finally:
+        _PLANNING.reset(before)
+
+
+def is_planning() -> bool:
+    """Whether a plan is being made. A source that would fetch — read or write anything remote, fill a cache — asks
+    this first and raises :class:`FetchNeeded` in place of doing it."""
+    return _PLANNING.get()
 
 
 @dataclass
@@ -201,14 +237,19 @@ class Plan:
 
 
 def plan_of(runnable: Any) -> Plan:
-    """``runnable``'s plan: its own ``plan()`` when it has one, else that it would run (all a runner can say)."""
+    """``runnable``'s plan: its own ``plan()`` when it has one, else that it would run (all a runner can say). The plan
+    is made under :func:`planning`; a fetch the runnable's ``plan()`` leaves unhandled is the plan's actions."""
     runnable = _resolve(runnable)
+    name = type(runnable).__name__
     planner = getattr(runnable, "plan", None)
     if callable(planner):
-        plan = planner()
+        try:
+            with planning():
+                plan = planner()
+        except FetchNeeded as needed:
+            return Plan(title=name, actions=needed.fetches)
         if isinstance(plan, Plan):
             return plan
-    name = type(runnable).__name__
     return Plan(title=name, actions=[f"run {name}"])
 
 
@@ -936,6 +977,9 @@ __all__ = [
     "Check",
     "Plan",
     "PlanFormat",
+    "FetchNeeded",
+    "planning",
+    "is_planning",
     "WorkflowError",
     "RequirementNotMet",
     "StepFailed",
