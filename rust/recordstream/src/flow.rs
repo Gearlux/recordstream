@@ -1,0 +1,420 @@
+//! The step kernel: one record through a graph of named steps.
+//!
+//! A step reads the step before it, or the one `from` names. `merge_from` adds the entries of
+//! other steps. `bind` sets a parameter of the step's op for this record: to a step's whole
+//! record (`step`), one entry of it (`step[key]`), or an output of that step's op (`step.attr`).
+//! Document order is the schedule: a reference names an EARLIER step.
+
+use indexmap::IndexMap;
+
+use crate::error::{repr, repr_list, Error, StepReferenceError};
+use crate::value::{Record, Value};
+
+/// One operation on a record.
+///
+/// A function `Record -> Result<Option<Record>, Error>` is an op. A type that takes bound
+/// parameters or answers outputs implements the trait.
+pub trait Op: Send {
+    /// The record this op makes of `record`; `None` drops the record.
+    fn call(&mut self, record: Record) -> Result<Option<Record>, Error>;
+
+    /// Set the parameter `name` for the next call (a step's `bind`). An op names the parameters
+    /// it takes; any other is refused.
+    fn set_param(&mut self, name: &str, value: Value) -> Result<(), Error> {
+        let _ = value;
+        Err(Error::Attribute(format!(
+            "the op takes no parameter {}",
+            repr(name)
+        )))
+    }
+
+    /// The value the op holds under `name` after it ran (what a `step.attr` bind reads).
+    fn output(&self, name: &str) -> Option<Value> {
+        let _ = name;
+        None
+    }
+}
+
+impl<F> Op for F
+where
+    F: FnMut(Record) -> Result<Option<Record>, Error> + Send,
+{
+    fn call(&mut self, record: Record) -> Result<Option<Record>, Error> {
+        self(record)
+    }
+}
+
+/// One step of a flow: its name, its op and what it reads.
+pub struct FlowStep {
+    name: String,
+    op: Option<Box<dyn Op>>,
+    from: Option<String>,
+    merge_from: Vec<String>,
+    bind: IndexMap<String, String>,
+}
+
+impl FlowStep {
+    /// A step without an op: it hands its record on, and is where branches start or join.
+    pub fn new(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            op: None,
+            from: None,
+            merge_from: Vec::new(),
+            bind: IndexMap::new(),
+        }
+    }
+
+    /// A step that runs `op`.
+    pub fn op(name: &str, op: impl Op + 'static) -> Self {
+        Self {
+            op: Some(Box::new(op)),
+            ..Self::new(name)
+        }
+    }
+
+    /// Read the record of the earlier step `step` instead of the step before this one.
+    pub fn from(mut self, step: &str) -> Self {
+        self.from = Some(step.to_owned());
+        self
+    }
+
+    /// Add the entries of the earlier steps `steps` to the record, in the order listed: where
+    /// two hold one key, the last listed wins.
+    pub fn merge_from<S: AsRef<str>>(mut self, steps: impl IntoIterator<Item = S>) -> Self {
+        self.merge_from
+            .extend(steps.into_iter().map(|step| step.as_ref().to_owned()));
+        self
+    }
+
+    /// Set the op's parameter `param` per record from `reference`: `step`, `step[key]` or
+    /// `step.attr`.
+    pub fn bind(mut self, param: &str, reference: &str) -> Self {
+        self.bind.insert(param.to_owned(), reference.to_owned());
+        self
+    }
+}
+
+/// What a `bind` reference reads.
+enum BindSource {
+    /// `step`: the step's whole record.
+    Record,
+    /// `step[key]`: one entry of the step's record.
+    Entry(String),
+    /// `step.attr`: an output of the step's op.
+    Output(String),
+}
+
+struct Bind {
+    param: String,
+    reference: String,
+    step: usize,
+    source: BindSource,
+}
+
+/// The references of one step, as places in the step list.
+struct Reads {
+    from: Option<usize>,
+    merge_from: Vec<usize>,
+    bind: Vec<Bind>,
+}
+
+/// A bind reference split into its step and what it reads of it.
+fn split_bind(reference: &str) -> (&str, BindSource) {
+    if let Some(body) = reference.strip_suffix(']') {
+        if let Some((head, inner)) = body.split_once('[') {
+            if !head.is_empty() && !inner.is_empty() && !head.contains('.') {
+                return (head, BindSource::Entry(inner.to_owned()));
+            }
+        }
+    }
+    match reference.split_once('.') {
+        Some((head, attr)) => (head, BindSource::Output(attr.to_owned())),
+        None => (reference, BindSource::Record),
+    }
+}
+
+/// The refusal of one bind: the step, the bind as written, then `what` went wrong.
+fn told(step: &str, bound: &Bind, what: String) -> String {
+    format!(
+        "flow step {}: bind {}={} — {what}",
+        repr(step),
+        bound.param,
+        repr(&bound.reference)
+    )
+}
+
+/// A graph of steps, checked and ready to run record after record.
+pub struct Flow {
+    steps: Vec<FlowStep>,
+    reads: Vec<Reads>,
+    outputs: usize,
+    linear: bool,
+    /// How many times each step's record is read, counted once for the graph.
+    readers: Vec<usize>,
+}
+
+impl Flow {
+    /// The flow of `steps`, giving back the record of the step `outputs` (the last step when
+    /// `None`). Every reference is checked here, before the first record.
+    pub fn new(steps: Vec<FlowStep>, outputs: Option<&str>) -> Result<Self, Error> {
+        if steps.is_empty() {
+            return Err(Error::Value(
+                "flow: expected a non-empty mapping of step-name -> op".into(),
+            ));
+        }
+        let mut seen: Vec<&str> = Vec::with_capacity(steps.len());
+        let mut reads: Vec<Reads> = Vec::with_capacity(steps.len());
+        let place = |seen: &[&str], name: &str| seen.iter().position(|known| *known == name);
+        for step in &steps {
+            let name = step.name.as_str();
+            if name.contains('.') {
+                return Err(Error::Value(format!(
+                    "flow: step name {} may not contain '.' (reserved for @output refs)",
+                    repr(name)
+                )));
+            }
+            if name.contains('/') {
+                return Err(Error::Value(format!(
+                    "flow: step name {} may not contain '/' (reserved for the nodes inside a subgraph: \
+                     'prep/grey' is the step 'grey' inside the subgraph 'prep')",
+                    repr(name)
+                )));
+            }
+            if seen.contains(&name) {
+                return Err(Error::Value(format!(
+                    "flow: duplicate step name {}",
+                    repr(name)
+                )));
+            }
+            let not_earlier = |key: &str, reference: &str| StepReferenceError {
+                message: format!(
+                    "flow step {}: {key}: {} does not name an EARLIER step \
+                     (document order is the schedule; steps so far: {})",
+                    repr(name),
+                    repr(reference),
+                    repr_list(seen.iter().copied())
+                ),
+                key: key.to_owned(),
+                reference: reference.to_owned(),
+                target: reference.to_owned(),
+                step: name.to_owned(),
+                param: String::new(),
+            };
+            let from = match &step.from {
+                Some(reference) => {
+                    Some(place(&seen, reference).ok_or_else(|| not_earlier("from", reference))?)
+                }
+                None => None,
+            };
+            let mut merge_from = Vec::with_capacity(step.merge_from.len());
+            for reference in &step.merge_from {
+                merge_from.push(
+                    place(&seen, reference).ok_or_else(|| not_earlier("merge_from", reference))?,
+                );
+            }
+            let mut bind = Vec::with_capacity(step.bind.len());
+            for (param, reference) in &step.bind {
+                let (target, source) = split_bind(reference);
+                let Some(producer) = place(&seen, target) else {
+                    return Err(StepReferenceError {
+                        message: format!(
+                            "flow: bind reference {} does not name an earlier step \
+                             (known steps at this point: {})",
+                            repr(reference),
+                            repr_list(seen.iter().copied())
+                        ),
+                        key: "bind".to_owned(),
+                        reference: reference.clone(),
+                        target: target.to_owned(),
+                        step: name.to_owned(),
+                        param: param.clone(),
+                    }
+                    .into());
+                };
+                bind.push(Bind {
+                    param: param.clone(),
+                    reference: reference.clone(),
+                    step: producer,
+                    source,
+                });
+            }
+            if !bind.is_empty() && step.op.is_none() {
+                return Err(Error::Value(format!(
+                    "flow step {}: bind requires an op to configure",
+                    repr(name)
+                )));
+            }
+            reads.push(Reads {
+                from,
+                merge_from,
+                bind,
+            });
+            seen.push(name);
+        }
+
+        let outputs = match outputs {
+            None => steps.len() - 1,
+            Some(name) => place(&seen, name).ok_or_else(|| {
+                Error::Value(format!(
+                    "flow: outputs {} does not name a step (steps: {})",
+                    repr(name),
+                    repr_list(seen.iter().copied())
+                ))
+            })?,
+        };
+
+        let linear = outputs == steps.len() - 1
+            && reads.iter().all(|read| {
+                read.from.is_none() && read.merge_from.is_empty() && read.bind.is_empty()
+            });
+
+        let mut readers = vec![0_usize; steps.len()];
+        for (index, read) in reads.iter().enumerate() {
+            if let Some(source) = read.from.or(index.checked_sub(1)) {
+                readers[source] += 1;
+            }
+            for &source in &read.merge_from {
+                readers[source] += 1;
+            }
+            for bound in &read.bind {
+                if !matches!(bound.source, BindSource::Output(_)) {
+                    readers[bound.step] += 1;
+                }
+            }
+        }
+        readers[outputs] += 1;
+
+        Ok(Self {
+            steps,
+            reads,
+            outputs,
+            linear,
+            readers,
+        })
+    }
+
+    /// The names of the steps, in document order.
+    pub fn step_names(&self) -> Vec<&str> {
+        self.steps.iter().map(|step| step.name.as_str()).collect()
+    }
+
+    /// Whether the graph is a straight chain: every step reads the one before it, nothing binds
+    /// or merges, and the record that comes back is the last step's. Such a graph keeps no
+    /// record but the one it is working on.
+    pub fn is_linear(&self) -> bool {
+        self.linear
+    }
+
+    /// Run one record through the steps. `None` when a step dropped it.
+    pub fn run(&mut self, record: Record) -> Result<Option<Record>, Error> {
+        if self.linear {
+            self.run_linear(record)
+        } else {
+            self.run_general(record)
+        }
+    }
+
+    fn run_linear(&mut self, mut record: Record) -> Result<Option<Record>, Error> {
+        for step in &mut self.steps {
+            let Some(op) = step.op.as_mut() else { continue };
+            match op.call(record)? {
+                Some(result) => record = result,
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(record))
+    }
+
+    fn run_general(&mut self, seed: Record) -> Result<Option<Record>, Error> {
+        let mut results: Vec<Option<Record>> = self.steps.iter().map(|_| None).collect();
+        let mut remaining = self.readers.clone();
+        // The last reader of a step's record takes it; an earlier one takes a copy (which shares
+        // the arrays and the items, so a fan-out copies no payload).
+        let mut read = |results: &mut Vec<Option<Record>>, step: usize| -> Record {
+            remaining[step] -= 1;
+            let held = if remaining[step] == 0 {
+                results[step].take()
+            } else {
+                results[step].clone()
+            };
+            held.expect("a step's record is held until its last reader")
+        };
+
+        let mut seed = Some(seed);
+        for index in 0..self.steps.len() {
+            let reads = &self.reads[index];
+            let mut record = match reads.from.or(index.checked_sub(1)) {
+                Some(source) => read(&mut results, source),
+                None => seed
+                    .take()
+                    .expect("only the first step reads the record that came in"),
+            };
+            for &source in &reads.merge_from {
+                record.extend(read(&mut results, source));
+            }
+
+            for bound in &reads.bind {
+                let step = self.steps[index].name.as_str();
+                let producer = &self.steps[bound.step];
+                let value = match &bound.source {
+                    BindSource::Output(attr) => producer
+                        .op
+                        .as_ref()
+                        .and_then(|op| op.output(attr))
+                        .ok_or_else(|| {
+                            Error::Attribute(told(
+                                step,
+                                bound,
+                                format!(
+                                    "step {} op has no @output attribute {}",
+                                    repr(&producer.name),
+                                    repr(attr)
+                                ),
+                            ))
+                        })?,
+                    BindSource::Record => Value::Map(read(&mut results, bound.step)),
+                    BindSource::Entry(key) => {
+                        let mut whole = read(&mut results, bound.step);
+                        match whole.swap_remove(key) {
+                            Some(value) => value,
+                            None => {
+                                return Err(Error::Key(told(
+                                    step,
+                                    bound,
+                                    format!(
+                                        "step {} gave no entry {} (keys: {})",
+                                        repr(&producer.name),
+                                        repr(key),
+                                        repr_list(whole.keys().map(String::as_str))
+                                    ),
+                                )))
+                            }
+                        }
+                    }
+                };
+                let op = self.steps[index]
+                    .op
+                    .as_mut()
+                    .expect("a bind is refused on a step without an op");
+                if let Err(error) = op.set_param(&bound.param, value) {
+                    return Err(match error {
+                        Error::Attribute(what) => {
+                            Error::Attribute(told(&self.steps[index].name, bound, what))
+                        }
+                        other => other,
+                    });
+                }
+            }
+
+            if let Some(op) = self.steps[index].op.as_mut() {
+                match op.call(record)? {
+                    Some(result) => record = result,
+                    None => return Ok(None),
+                }
+            }
+            results[index] = Some(record);
+        }
+        Ok(results[self.outputs].take())
+    }
+}

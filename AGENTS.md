@@ -12,6 +12,7 @@ is a plain `dict` of typed values: sources yield records, ONE per-record step-gr
 `Stream` / `JointStream` and `FlowGraph` (a `flow:` document), storage sinks write them. Entry point: the
 `recordstream` command (`run`, the default; `compute status` / `calibrate`). Depends on confluid, loggair, liquifai,
 numpy, Pillow, h5py, zarr, datasets, albumentations, psutil; `torch`, `keras`, `vision`, `notebook` are extras.
+A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record model and the step kernel so far.
 
 ## Structure
 
@@ -30,7 +31,11 @@ numpy, Pillow, h5py, zarr, datasets, albumentations, psutil; `torch`, `keras`, `
 `examples/*.py` are executed examples; `notebooks/01 - cat_exploration.ipynb` is the notebook. Docs pages (`docs/`),
 by topic: the record — `record-model`, `algorithm`, `kinds`, `image`, `augmentation`, `configure`; graphs — `graph`,
 `graph-contract`, `trace`, `settings`, `session`, `compute`; data — `sources`, `storage`, `tags`, `projection`, `parts`; models —
-`predictions`; drawing — `views`; running — `runnable`, `workflow`; reasons — `architecture`.
+`predictions`; drawing — `views`; running — `runnable`, `workflow`; the Rust crate — `rust`; reasons —
+`architecture`.
+
+`rust/Cargo.toml` joins `rust/recordstream` (`src/`: `value`, `resolve`, `flow`, `error`; `examples/`; integration
+suites in `tests/`).
 
 ## Architecture decisions
 
@@ -51,6 +56,7 @@ Each is a record of `docs/architecture.md`, by number.
   · §36 `DerivedStore` · §43 a kept value is on disk when put · §45 `MadeFrom` · §49 tags.
 - Runnables: §7 `@entrypoint` is the dispatch table · §8a the autograd flag · §28 a dataset run on workers · §32
   a workflow is planned before it runs.
+- Rust: §54 the crate follows the Python kernel, name by name and word by word.
 - Drawing: §38 a payload, then its colours · §42 `describe`, a view is a role · §44 a part of a picture, a mask's
   cells · §46 `Series` / `Scatter` / `Table`, summaries.
 
@@ -387,6 +393,20 @@ Usage: [`docs/views.md`](docs/views.md). Say which "view" is meant: a view SOURC
 - **What is no picture says what it is (§46):** `Series`, `Scatter` and `Table` are checked where they are built
   (`PayloadError`) and written by `payload_json` as ONE JSON form each. Never hand a reader bare arrays to tell
   apart by shape, never a second JSON form; a `Raster` has none.
+
+### Python and Rust
+
+- **The Rust crate follows the Python kernel (§54, [`docs/rust.md`](docs/rust.md)):** the step grammar (`from`,
+  `merge_from`, `bind`, `outputs`), the rule of `resolve_entry` and every refusal Python words are the same in
+  `rust/recordstream`, the message word for word (`error::repr` writes a name as Python's `repr()` does). A change
+  to one of them here is a change to both, with the test of each side (`tests/test_typed_flow.py`,
+  `rust/recordstream/tests/test_flow.rs`, which names its Python twin above each test).
+- **Where the crate differs is listed, never silent:** the table "Where it differs from Python" of `docs/rust.md`.
+  An op names the parameters it takes (`Op::set_param`); a copy of a record shares its arrays and items.
+- The crate imports no Python and the package does not load it. It names no domain, like the package.
+- Gates of a change under `rust/`, from `rust/`: `cargo fmt --all -- --check`, `cargo clippy --all-targets
+  --all-features -- -D warnings`, `cargo test --all-features`, `cargo test`, `RUSTDOCFLAGS="-D warnings" cargo doc
+  --no-deps --all-features`, and every `examples/*.rs`.
 
 ## Standing user rulings
 

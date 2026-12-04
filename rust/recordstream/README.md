@@ -1,0 +1,72 @@
+# Recordstream (Rust)
+
+The record model and the per-record step kernel of
+[`recordstream`](https://github.com/Gearlux/recordstream), in Rust. A graph of steps means the
+same on both sides: the same grammar, the same refusals in the same words.
+
+## Quick start
+
+```rust
+use recordstream::{Error, Flow, FlowStep, Record, Value};
+
+fn double(mut record: Record) -> Result<Option<Record>, Error> {
+    let number = record["number"].as_f64().unwrap_or(0.0);
+    record.insert("number".into(), Value::from(number * 2.0));
+    Ok(Some(record))
+}
+
+fn main() -> Result<(), Error> {
+    let mut flow = Flow::new(vec![FlowStep::op("double", double), FlowStep::op("again", double)], None)?;
+    let mut record = Record::new();
+    record.insert("number".into(), Value::from(1.5));
+    let out = flow.run(record)?.expect("no step dropped the record");
+    assert_eq!(out["number"].as_f64(), Some(6.0));
+    Ok(())
+}
+```
+
+## What is here
+
+| name | what it is |
+|---|---|
+| `Record` | an ordered map from a key to a `Value` |
+| `Value` | nothing, a truth value, a number, a text, a list, a mapping, an `Array` or a typed item |
+| `Array` | an array of any shape: `float32`, `float64`, `complex64` or `complex128`; a copy shares its elements |
+| `Item` | a typed value a domain defines, named as its Python class is |
+| `resolve_item`, `resolve_entry` | the entry an op reads: a named field, else the first of the type |
+| `find_item`, `find_entry` | the same, answering nothing where the others refuse |
+| `Op` | one operation on a record; a function `Record -> Result<Option<Record>, Error>` is one |
+| `FlowStep`, `Flow` | named steps with `from`, `merge_from` and `bind`, checked once and run record after record |
+| `Error` | a refusal, sorted as Python sorts it: value, type, attribute, key, step reference |
+
+A step reads the step before it, or the one `from` names. `merge_from` adds the entries of other
+steps; where two hold one key, the last listed wins. `bind` sets a parameter of the step's op for
+each record: `step` is that step's whole record, `step[key]` one entry of it, `step.attr` an
+output of that step's op. A reference names an earlier step, and every reference is checked
+before the first record.
+
+`cargo run --example flow` runs a graph with a branch and a bind.
+
+## Where it differs from Python
+
+- An op names the parameters it takes (`Op::set_param`). A `bind` to any other parameter is
+  refused, naming the step and the bind.
+- A `bind` to an entry a step's record lacks is refused naming the step and the record's keys.
+- A copy of a record shares its arrays and items, so a branch copies no payload.
+
+## What is not here yet
+
+Reading a graph from a YAML file, the settings file, the tracer, subgraphs, steps that make
+several records of one, workers, compute tracks, sources and storage.
+
+## Checks
+
+From `rust/`:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test --all-features
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
+cargo run --example flow
+```

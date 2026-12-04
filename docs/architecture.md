@@ -3723,3 +3723,32 @@ server stops. The MCP SDK is installed by the extra only, and `import recordstre
 **What you may change.** The number of runs kept, and a tool for a function added to `flow.session`. Not: a rule
 of an edit or of a run in this module, a tool that raises, an argument with two types, or state on disk. Pins:
 `tests/test_mcp_server.py`.
+
+## 54. The Rust crate follows the Python kernel, name by name and word by word (`rust/recordstream`, 2026-12-04)
+
+**Context.** A graph of analysis steps was timed on one record (a two-step graph over a capture of 120,000
+samples, 2026-12-04): loading the graph took 2 ms, its first step 1 µs, its second 163 ms, of which 83% in one
+function called about 2,000 times per record, each call a handful of small numpy calls. The engine costs almost
+nothing; the time is the interpreter's, inside an op. An op written in Rust needs a record to take and a kernel to
+run in, and a graph that runs with no Python needs both on the Rust side.
+
+**Decision.** `rust/recordstream` holds the record model and the step kernel: `Record` (an ordered map), `Value`
+(nothing, a truth value, a number, a text, a list, a mapping, an `Array`, an `Item`), `resolve_entry` with Python's
+rule, the `Op` trait, and `Flow` over `FlowStep`s with `from`, `merge_from`, `bind` and `outputs`. Every reference
+is checked in `Flow::new`, before the first record, and each refusal Python words is written in the same words. The
+crate is its own Cargo workspace under `rust/`, imports no Python and is not loaded by the package.
+
+Three things differ, on purpose. An op names the parameters it takes, so a `bind` to another is refused where
+Python sets any attribute. A `bind` to an entry a record lacks names the step and the keys where Python raises a
+bare `KeyError`. A branch gets a copy of the record that shares its arrays and items where Python makes a deep
+copy: an op takes its record by value and cannot change what another branch holds.
+
+**Consequences.** A graph means the same on both sides, and a message reads the same whichever side ran it. The
+crate grows by what a graph needs next: reading a `flow:` document needs the configuration loader in Rust; the
+tracer, subgraphs, expanding steps, workers, compute tracks, sources and storage are not there. Two kernels now
+hold one grammar, so a change to the grammar is a change to both, and only the tests of each side hold them
+together.
+
+**What you may change.** The value kinds an `Array` or a `Value` holds, and what the crate implements next. Not:
+a grammar or a refusal that differs from Python's without a row in `docs/rust.md`, a Python import in the crate, or
+a domain's item in it. Pins: `rust/recordstream/tests/`.

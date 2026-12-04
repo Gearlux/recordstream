@@ -1,0 +1,9 @@
+# Standalone Cargo workspace for `recordstream`.
+# Used when `recordstream` is cloned and tested on its own (`cd rust && cargo test --all-features`);
+# inside a multi-project workspace, the root `Cargo.toml` includes the member crate directly.
+
+[workspace]
+resolver = "2"
+members = [
+    "recordstream",
+]

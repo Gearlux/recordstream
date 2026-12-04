@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **A Rust crate** (`rust/recordstream`, [docs/rust.md](docs/rust.md)): the record model (`Record`, `Value`, `Array`,
+  `Item`), `resolve_item` / `resolve_entry`, the `Op` trait and the step kernel (`FlowStep`, `Flow`) with `from`,
+  `merge_from`, `bind` and `outputs` — the same grammar and the same refusals, in the same words, as the Python
+  kernel. It reads no YAML yet and the Python package does not use it.
 - **`recordstream-mcp`** (extra `recordstream[mcp]`, [docs/mcp.md](docs/mcp.md)): an MCP server offering the graph
   session as eleven tools — `describe_graph`, `run_graph`, `rerun_node`, `set_setting`, `set_param`, `add_step`,
   `remove_step`, `add_node`, `add_wire`, `remove_wire`, `rename_node`. A run is kept by an id, a refusal is answered
