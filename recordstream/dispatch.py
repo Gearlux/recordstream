@@ -32,18 +32,46 @@ _KERNEL_REGISTRY: Dict[Tuple[type, type], Kernel] = {}
 _DISPATCH_CACHE: Dict[Tuple[type, type], Optional[Kernel]] = {}
 
 
-def register_kernel(transform_cls: type, item_cls: type) -> Callable[[Kernel], Kernel]:
+def register_kernel(
+    transform_cls: type, item_cls: type, backend: str = "", min_size: int = 0
+) -> Callable[[Kernel], Kernel]:
     """Register a kernel for ``(transform_cls, item_cls)`` (usable as a decorator).
 
     Re-registering the same pair overwrites (a consumer may deliberately replace a kernel).
+
+    With ``backend`` (a compute backend family: ``torch``, ``cupy``, ``numba:cuda``) the function is that
+    backend's implementation of the pair's kernel, which must already be registered: the kernel without a
+    backend is the reference (:mod:`recordstream.compute`), and the track in force picks between them per call.
+    It takes ``(value, params)`` — plus ``device=`` when the backend has one — and returns the item the
+    reference returns. ``min_size`` keeps values of fewer elements on the next backend.
     """
 
     def _register(fn: Kernel) -> Kernel:
-        _KERNEL_REGISTRY[(transform_cls, item_cls)] = fn
+        if backend:
+            _register_on_backend(transform_cls, item_cls, backend, min_size, fn)
+        else:
+            _KERNEL_REGISTRY[(transform_cls, item_cls)] = fn
         _DISPATCH_CACHE.clear()  # a new registration may change what an MRO walk resolves
         return fn
 
     return _register
+
+
+def _register_on_backend(transform_cls: type, item_cls: type, backend: str, min_size: int, fn: Kernel) -> None:
+    """Make the pair's reference kernel a :class:`recordstream.compute.Kernel` (once) and add ``fn`` to it."""
+    from recordstream import compute
+
+    reference = _KERNEL_REGISTRY.get((transform_cls, item_cls))
+    if reference is None:
+        raise compute.ComputeError(
+            f"{transform_cls.__name__}.kernel({item_cls.__name__}, backend={backend!r}): register the reference "
+            f"first — @{transform_cls.__name__}.kernel({item_cls.__name__}) without a backend"
+        )
+    if not isinstance(reference, compute.Kernel):
+        name = f"{transform_cls.__module__}.{transform_cls.__qualname__}[{item_cls.__name__}]"
+        reference = compute.Kernel(reference, name=name)
+        _KERNEL_REGISTRY[(transform_cls, item_cls)] = reference
+    reference.on(backend, min_size=min_size)(fn)
 
 
 def get_kernel(transform_cls: type, item_cls: type) -> Optional[Kernel]:

@@ -17,6 +17,7 @@ document); storage sinks write them. On top sits the runnable layer: `recordstre
 | area | modules |
 |---|---|
 | data model | `items.py`, `io.py` (codec), `dispatch.py`, `transform.py` (`Transform`, `Pipeline`), `algorithm.py` |
+| compute | `compute.py` (kernels, backends, tracks, the timing table; `recordstream compute calibrate` / `status`) |
 | engine | `core/` (`families` → `mapstyle` → `wrappers` → `stream`), `flow/` (`steps` → `parse` → `execute` → `graph`, plus `subgraph`, `trace`) |
 | ops | `ops/`: `numpy`, `image`, `torch`, `target`, `structure`, `formula`, `formats` (`ReadFile`), `contract`, `predict`, `sink`, `debug`, the compose ops |
 | sources | `sources/`: `huggingface`, `files`, `selection`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `identified`, `picked`, `tagged`; `draws.py`; `formats.py` (file-format registry) |
@@ -204,6 +205,17 @@ Gotchas:
   - Inner nodes are `<step>/<inner>`, so a step name may not contain `/`.
   - Never import `subgraph.py` from `parse.py` or `core`; duck-type on `FLOW_SUBGRAPH`.
   - Reuse is by copy, never YAML anchors or `!ref:`.
+- Compute backends (§50, `tests/test_compute.py`, [`docs/compute.md`](docs/compute.md)): a numeric function with more
+  than one implementation is a `compute.kernel`, its first implementation the reference on `cpu` — host memory in
+  and out, and every other implementation returns host memory too. Never a second op class per framework, and
+  never a backend named by the code that calls a kernel. A track is step grammar (`compute:` on a step and on its
+  graph) or `$RECORDSTREAM_COMPUTE`; the nearest replaces the others whole — never merge two, never add an op
+  parameter that picks a backend. A backend that cannot run a call (no implementation, not on the machine, no
+  double precision, below `min_size`) is passed over; an input is never narrowed to fit one. `measured` reads only
+  the table `recordstream compute calibrate` wrote — never timings taken during a run (user choice 2026-12-04) —
+  and stores none for a backend that disagrees with the reference. A framework is imported inside an
+  implementation or a probe, never at module level. A package's kernels are found by the entry-point group
+  `recordstream.kernels`.
 - A pipeline's interface is the pass-through op `RecordContract`; its position is its role, so
   it gets no `role` knob. §15, §16.
 

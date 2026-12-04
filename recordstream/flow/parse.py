@@ -18,6 +18,7 @@ from confluid import flow
 from confluid.fluid import Fluid as _ConfluidFluid
 from confluid.fluid import format_yaml_loc
 
+from recordstream.compute import ComputeError, as_track
 from recordstream.flow.steps import (
     _MISSING,
     RESERVED_STEP_KEYS,
@@ -129,7 +130,9 @@ def _refuse_bind_into_subgraph(step: str, param: str, ref: str, producers: Dict[
     )
 
 
-def parse_flow(flow_doc: Any, outputs: str = "", build: bool = True) -> Tuple[List[FlowStep], str]:
+def parse_flow(
+    flow_doc: Any, outputs: str = "", build: bool = True, compute: Any = None  # compute: a track as written
+) -> Tuple[List[FlowStep], str]:
     """Parse a flow mapping into ordered :class:`FlowStep`\\ s + the resolved output step name.
 
     ``flow_doc`` is the ``flow:`` mapping — step values may be confluid markers (from
@@ -141,6 +144,10 @@ def parse_flow(flow_doc: Any, outputs: str = "", build: bool = True) -> Tuple[Li
     (reserved for a subgraph's inner nodes, ``prep/grey``), every reference points to an EARLIER
     step, a subgraph's inside holds together, and no ``bind:`` reaches into a subgraph.
 
+    ``compute`` is the graph's compute track (:mod:`recordstream.compute`): every step runs its op on it, except a
+    step naming its own under the step key ``compute:``, which replaces it whole. An unknown backend is refused
+    naming the step and where it is written.
+
     ``build=False`` keeps a marker step UNBUILT (the op stays a Fluid marker) — for
     structural consumers (converters/importers) that must not materialize ops; a subgraph is then
     not opened either.
@@ -148,6 +155,10 @@ def parse_flow(flow_doc: Any, outputs: str = "", build: bool = True) -> Tuple[Li
     if not isinstance(flow_doc, dict) or not flow_doc:
         raise ValueError("flow: expected a non-empty mapping of step-name -> op")
 
+    try:
+        graph_track = () if compute is None else as_track(compute)
+    except ComputeError as refused:
+        raise ComputeError(f"flow: {refused}") from refused
     steps: List[FlowStep] = []
     seen: List[str] = []
     producers: Dict[str, FlowStep] = {}
@@ -240,12 +251,21 @@ def parse_flow(flow_doc: Any, outputs: str = "", build: bool = True) -> Tuple[Li
         if bind and op is None:
             raise ValueError(f"flow step {name!r}: bind requires an op to configure")
 
+        track, track_from = graph_track, "graph" if graph_track else ""
+        if reserved.get("compute") is not None:
+            try:
+                track, track_from = as_track(reserved["compute"], where), f"step {name!r}"
+            except ComputeError as refused:
+                raise ComputeError(f"flow step {name!r}: {refused}") from refused
+
         step = FlowStep(
             name=name,
             op=op,
             from_=None if from_ is None else str(from_),
             bind=bind,
             merge_from=merge_from,
+            compute=track if op is not None else (),
+            compute_from=track_from if op is not None else "",
         )
         steps.append(step)
         producers[name] = step

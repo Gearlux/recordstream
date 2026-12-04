@@ -223,6 +223,84 @@ def _debugging() -> bool:
     return bool(context is not None and getattr(context, "debug", False))
 
 
+# -- `recordstream compute …`: the compute backends of this machine (recordstream.compute) --------------------
+
+compute_app = LiquifyApp(name="compute", description="Compute backends: what each kernel runs on, and calibration.")
+app.add_app(compute_app, "compute")
+
+
+def _seconds(seconds: float) -> str:
+    return f"{seconds * 1e3:.3g} ms" if seconds < 1.0 else f"{seconds:.3g} s"
+
+
+@compute_app.command(name="status")
+def compute_status(size: int = 0) -> None:
+    """Say which backend each kernel would run on here, and why the ones before it were passed.
+
+        recordstream compute status                 # every kernel at each size it is measured at
+        recordstream compute status --size 65536    # every kernel for a call of 65536 elements
+
+    The track followed is the machine's: $RECORDSTREAM_COMPUTE, else `measured`.
+
+    Args:
+        size: The call's size in elements; 0 lists each kernel at its own sizes.
+    """
+    from recordstream import compute
+
+    compute.load_kernels()
+    track, origin = compute.current_track()
+    here = [name for name in compute.backends() if compute.available(name)]
+    lines = [
+        f"track: {', '.join(track)} ({origin})",
+        f"backends on this machine: {', '.join(here)}",
+        f"timing table: {compute.table_state()} ({compute.table_path()})",
+    ]
+    rows = compute.status(size or None)
+    if not rows:
+        lines.append("no kernel is registered")
+    last = ""
+    for row in rows:
+        if row.kernel != last:
+            lines.append(f"{row.kernel}  [{', '.join(row.implementations)}]")
+            last = row.kernel
+        passed = "; ".join(f"{name}: {why}" for name, why in row.skipped)
+        lines.append(
+            f"  {row.size:>9} elements -> {row.backend}  ({row.reason})" + (f"  passed: {passed}" if passed else "")
+        )
+    print("\n".join(lines), flush=True)
+
+
+@compute_app.command(name="calibrate")
+def compute_calibrate(kernel: str = "", repeats: int = 3) -> None:
+    """Time every kernel on every backend this machine has and write the table `measured` reads.
+
+        recordstream compute calibrate                     # every kernel
+        recordstream compute calibrate --kernel fft        # the kernels whose name holds `fft`
+
+    A backend whose result disagrees with the reference gets no timing and is never picked. Run it again
+    after a library upgrade: a table written for other versions is not used.
+
+    Args:
+        kernel: Measure only the kernels whose name holds this text; blank measures all.
+        repeats: Timed calls per backend and size; the fastest counts.
+    """
+    from recordstream import compute
+
+    compute.load_kernels()
+    chosen = [held for held in compute.kernels() if kernel in held.name]
+    if not chosen:
+        print(
+            f"Error: no kernel's name holds {kernel!r}" if kernel else "Error: no kernel is registered", file=sys.stderr
+        )
+        raise SystemExit(1)
+    lines = []
+    for row in compute.calibrate(kernels=chosen, repeats=repeats):
+        where = f"{row.kernel}  {row.size:>9} elements  {row.backend:<11}" if row.backend else row.kernel
+        lines.append(f"{where}  {_seconds(row.seconds) if row.seconds is not None else row.note}")
+    lines.append(f"written: {compute.table_path()}")
+    print("\n".join(lines), flush=True)
+
+
 def main() -> None:
     app.run()
 

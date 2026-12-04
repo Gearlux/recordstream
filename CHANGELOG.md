@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Compute backends** (`recordstream.compute`, [docs/compute.md](docs/compute.md)): a numeric function is a
+  `@kernel` with a reference implementation on the CPU and further ones per backend (`.on("torch")`, `"cupy"`,
+  `"numba:cuda"`); a `Transform` kernel takes `backend=` the same way. Which one runs is a track — a list of
+  backends or `measured` — set by a flow step's `compute:` key, its graph's `compute:` key
+  (`FlowGraph(compute=…)`) or `$RECORDSTREAM_COMPUTE`, the nearest replacing the others. `recordstream compute
+  calibrate` times every kernel on every backend of the machine and writes the table `measured` picks from;
+  `recordstream compute status` says what each kernel would run on and why. Unset and uncalibrated, everything
+  runs on the reference as before. `compute` is now a reserved step key.
+
 ### Changed
 - **A worker keeps its ops from record to record**: `Stream.parallel`, `FlowGraph.parallel`, the `Parallel` op and
   `DatasetProcessor(workers=…)` hand each worker the ops once, when it starts, and send the record alone with each

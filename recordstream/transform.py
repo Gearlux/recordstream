@@ -76,9 +76,13 @@ class Transform:
         self.field = field
 
     @classmethod
-    def kernel(cls, item_type: type) -> Callable[[Kernel], Kernel]:
-        """Register a kernel for ``item_type`` on this op (decorator over :func:`register_kernel`)."""
-        return register_kernel(cls, item_type)
+    def kernel(cls, item_type: type, backend: str = "", min_size: int = 0) -> Callable[[Kernel], Kernel]:
+        """Register a kernel for ``item_type`` on this op (decorator over :func:`register_kernel`).
+
+        ``backend`` registers the kernel's implementation on a compute backend family beside the reference
+        (``@MyOp.kernel(Image, backend="torch")``); see :mod:`recordstream.compute`.
+        """
+        return register_kernel(cls, item_type, backend, min_size)
 
     def get_params(self, record: Record) -> Dict[str, Any]:
         """Record the shared parameters for one call. Default: no params."""

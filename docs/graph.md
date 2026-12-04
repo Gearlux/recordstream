@@ -67,6 +67,9 @@ Step grammar (three reserved keys, stripped before the op is built):
   order is the schedule and cycles are inexpressible).
 - **`merge_from:`** — fan-in: UNION the named steps' record ENTRIES into this step's incoming
   record, in listed order, last-write-wins on a key collision.
+- **`compute:`** — the [compute track](compute.md) the step's op runs on: a list of backends
+  (`[torch:mps, cpu]`) or `measured`. The document key `compute:` beside `flow:` sets it for every
+  step without its own.
 - **`bind:`** — `{param: ref}` per-record parameters: a bare `step` binds the step's WHOLE result
   record, `step[key]` the named ENTRY of its record, and `step.attr` the step op's live
   `@output` (read after it ran — stochastic-correct).

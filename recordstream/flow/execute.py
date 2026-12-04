@@ -15,11 +15,20 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, cast
 
 from loggair import get_logger
 
+from recordstream.compute import use_track
 from recordstream.core.families import OpInvoker, OpMatcher, _apply_op, _expand, _op_expands, _sync_op_families
 from recordstream.flow.steps import _MISSING, FlowStep, _read_output, _split_bind_ref
 from recordstream.items import Record
 
 logger = get_logger(__name__)
+
+
+def _apply_step(step: FlowStep, record: Any) -> Any:
+    """Apply a step's op, on the compute track the step or its graph names (none named: the one around)."""
+    if step.compute:
+        with use_track(step.compute, step.compute_from):
+            return _apply_op(record, step.op)
+    return _apply_op(record, step.op)
 
 
 def _result_readers(steps: Sequence[FlowStep], outputs: str) -> Dict[str, List[Tuple[int, str]]]:
@@ -126,7 +135,7 @@ def _run_linear(
             for child in _expand(op, record):
                 _run_linear(child, steps, i + 1, out)
             return
-        result = _apply_op(record, op)
+        result = _apply_step(steps[i], record)
         if result is None:
             return
         record = result
@@ -218,7 +227,7 @@ def _run_from(
                     _run_from(i + 1, seed, steps, outputs, child_env, dict(remaining), step.name, out)
                 return
 
-            result = _apply_op(record, op)
+            result = _apply_step(step, record)
             if result is None:
                 return
             record = result

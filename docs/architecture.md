@@ -22,6 +22,7 @@ Maintenance rules:
 | Algorithms | `algorithm.py` | Declared params / inputs / outputs; the op, constructor, schema and chain contract derived | [§21](#21-an-algorithm-declares-its-params-inputs-and-outputs-the-op-is-derived-algorithm-2026-09-27) + [algorithm.md](algorithm.md) |
 | Library interop | `core._apply_op`, `register_op_family` | External libraries run as-is via the op-family dispatch — no adapters | [§1](#1-the-record-data-model-and-the-type-dispatched-op-engine-2026-07-25) |
 | Engines | `core/` (`Stream`/`JointStream`), `flow/` (`FlowGraph`) | One op-application chokepoint, four routes; one per-record kernel behind two authoring forms | [§1](#1-the-record-data-model-and-the-type-dispatched-op-engine-2026-07-25), [§3](#3-the-graph-is-the-execution-model--the-lowering-pass-was-deleted-2026-07-30), [§5](#5-the-engines-own-callable-wrappers-live-in-core-2026-07-20-still-true-after-the-2026-08-01-package-split) |
+| Compute backends | `compute.py` | A kernel has an implementation per backend; a track (step, graph, machine) picks one, `measured` from this machine's timing table | [§50](#50-a-kernel-has-an-implementation-per-backend-and-a-track-picks-one-recordstreamcompute-2026-12-04) + [compute.md](compute.md) |
 | Graph wiring | `flow/steps.py`, `flow/parse.py` | Fan-out/fan-in/cross-step values are step GRAMMAR (`from:`/`merge_from:`/`bind:`), never ops | [§3](#3-the-graph-is-the-execution-model--the-lowering-pass-was-deleted-2026-07-30) |
 | Subgraphs | `flow/subgraph.py` | A flow used as ONE op, written inline; its inside runs on the same kernel | [§23](#23-a-subgraph-is-an-op-2026-09-29) |
 | Batching | `collate.py` | Grouping is the engine's; stacking is a pluggable registry | [§2](#2-batching-is-two-stage-collation-is-a-pluggable-registry-recordstreamcollate-2026-07-17) |
@@ -3425,3 +3426,85 @@ list(TaggedSource(source=FilesSource(root="$DATA_ROOT/captures"), store="$DATA_R
 
 **What you may change.** Another reader of the store, another word rule only together with the filter that reads it.
 Not a tag written into a record's data, not a file rewritten, not a store per program, not a tag kept for a place.
+
+## 50. A kernel has an implementation per backend, and a track picks one (`recordstream.compute`, 2026-12-04)
+
+**Context.** Every op ran on the CPU. A GPU was reachable only by writing an op a second time for a framework and
+naming that second class in the graph, so the graph decided the hardware and a machine without that hardware could
+not run it. Measured 2026-12-04 on an Apple M-series machine (torch 2.13 on its GPU, complex64, results equal to
+scipy's within 9e-7), the whole call each time, input from host memory and result back in it:
+
+| call | scipy, 8 threads | torch on the GPU |
+|---|---|---|
+| one FFT of 4 194 304 samples | 33 ms | 1.8 ms |
+| 512 FFTs of 65 536 samples in one call | 14 ms | 11 ms (2.7 ms of it computing) |
+| one FFT of 16 384 samples | 0.03 ms | 0.3 ms |
+| the first GPU call of a process | — | 73 ms |
+
+So a GPU wins by a wide margin on a large call, barely on a batch whose transfer dominates, and loses on a small
+one. Which backend is right depends on the call's size and on the machine, never on the op alone. A profile of one
+analysis workload the same day put 48 % of its time in three inner functions of ops that are thousands of lines
+long: the op is too coarse a unit to implement once per framework.
+
+**Decision.**
+
+- **The unit is a kernel**: a named numeric function. Its first implementation is the reference — arrays in host
+  memory in and out, on the backend `cpu` — and every kernel has it. Other implementations register per backend
+  FAMILY (`@spectrum.on("torch")`); one `torch` implementation serves `torch:cpu`, `torch:mps` and `torch:cuda` and
+  is handed the device. A caller never names a backend.
+- **A node's own implementation is the same mechanism**: `@Op.kernel(Item, backend="torch")` makes the pair's
+  reference kernel a compute kernel and adds to it. There is no second registry.
+- **A track picks**: an ordered list of backends, or `measured`. It is set on a flow step (`compute:`), on its
+  graph (`compute:`) and on the machine (`$RECORDSTREAM_COMPUTE`); the nearest replaces the others whole. `cpu`
+  ends every track. This is step grammar, like `from:` and `bind:` — never an op and never a parameter of one.
+- **A backend may not run a call**: no implementation, not on this machine, no double precision for a kernel that
+  needs it, a call below the implementation's `min_size`. The next backend of the track is asked. A narrowed input
+  is never handed over silently.
+- **`measured` reads a table this machine wrote** (`recordstream compute calibrate`): seconds per kernel, backend
+  and size, the whole call. It takes the fastest at the nearest measured size. The table is keyed by the processor
+  and the library versions; another key makes it stale and unused. The reference is left only for a backend at
+  least 10 % faster (measured 2026-12-04: torch on the CPU read 1 % faster than numpy at some sizes, inside the
+  timing's noise). Calibration is an explicit command (user choice
+  2026-12-04), never timings taken on the first real calls: those would slow the first runs and vary with the
+  data.
+- **Data stays in host memory between kernels.** An implementation moves its input in and its result back. That
+  costs a transfer per call, and buys two things: every implementation is interchangeable with the reference, and
+  a timing that includes the transfer makes the fastest backend per kernel also the fastest path through a chain.
+- **The reference is the truth.** `calibrate` compares each backend's result with the reference before timing it
+  and stores no timing for one that disagrees; `parity(kernel)` gives a test the same comparison.
+- **A failing implementation falls back once, visibly**: the next backend runs the call, the error is in
+  `usage().fallbacks`. `RECORDSTREAM_COMPUTE_STRICT=1` raises instead.
+- **Unset, the machine's track is `measured`, and without a table that is the reference.** A machine that never
+  calibrated computes exactly what it computed before this record.
+
+**Consequences.**
+
+- A graph runs on any machine: a backend the machine lacks is passed over.
+- The gain of a kernel is bounded by the share of time it holds, and a kernel called many times with small inputs
+  gains nothing until its caller hands it the batch. Finding kernels is profiling work, per package.
+- A chain of kernels pays a transfer at each one. A node that must stay on the device registers its own
+  implementation; data resident on a device BETWEEN nodes is not offered.
+- A track is held per thread and task (`contextvars`): a thread or a worker process started inside a step starts
+  on the machine's track.
+- `compute` is a reserved step key: an op with a constructor parameter of that name cannot be written in a `flow:`.
+- `import recordstream` still imports no framework: a probe runs when a track first names its backend.
+
+**Example.**
+
+```yaml
+compute: measured
+flow:
+  filter:
+    op: !class:mypkg.Filter {}
+  decode:
+    op: !class:mypkg.Decode {}
+    compute: [numba:cuda, cpu]
+```
+
+`filter`'s kernels run on whatever this machine measured fastest at each call's size; `decode`'s on numba's CUDA
+compiler where the machine has it and the kernel an implementation for it, else on the reference.
+
+**What you may change.** Add a backend (`register_backend`) or a kernel's implementation freely. Keep: the
+reference on `cpu` for every kernel; host memory at a kernel's boundary; one precedence rule (the nearest track
+replaces, nothing merges); no timing stored for a backend that disagrees with the reference; no framework imported
+by `import recordstream`. Offering device-resident data between nodes, or lazy calibration, is a new decision.

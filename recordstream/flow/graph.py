@@ -45,6 +45,7 @@ class FlowGraph:
         flow: The flow mapping (step-name -> op / marker / step mapping) or a parsed list of FlowStep.
         outputs: Name of the step whose result is yielded. Blank (default) = the last step.
         chunk_size: Batch size for chunked iteration; ``0`` (the default) yields single records.
+        compute: The compute track every step runs on unless it names its own (``[torch:mps, cpu]``, ``measured``).
     """
 
     def __init__(
@@ -53,11 +54,13 @@ class FlowGraph:
         flow: Optional[Union[Dict[str, Any], List[FlowStep]]] = None,
         outputs: str = "",
         chunk_size: int = 0,
+        compute: Optional[Any] = None,  # a track as written: a list of backend names, or one line of them
     ) -> None:
         # Partial / zero-arg: store config only; parsing/validation happen in the cached property.
         self.source = source
         self.flow = flow
         self.outputs = str(outputs)
+        self.compute = compute
         self._chunk_size = int(chunk_size)
         self._workers = 1
         self._window = 2
@@ -87,7 +90,7 @@ class FlowGraph:
                     raise ValueError(f"FlowGraph: outputs {out!r} does not name a step ({names!r})")
                 self._parsed = (list(self.flow), out)
             else:
-                self._parsed = parse_flow(cast(Dict[str, Any], self.flow), self.outputs)
+                self._parsed = parse_flow(cast(Dict[str, Any], self.flow), self.outputs, compute=self.compute)
         return self._parsed
 
     def _ensure_readers(self) -> Dict[str, List[Tuple[int, str]]]:
@@ -107,7 +110,9 @@ class FlowGraph:
         doc = _confluid_load(path, until="settled")
         if not isinstance(doc, dict) or "flow" not in doc:
             raise ValueError(f"FlowGraph.from_yaml: {path!r} has no 'flow:' mapping")
-        return cls(source=source, flow=doc["flow"], outputs=str(doc.get("outputs", "") or ""))
+        return cls(
+            source=source, flow=doc["flow"], outputs=str(doc.get("outputs", "") or ""), compute=doc.get("compute")
+        )
 
     @classmethod
     def from_ops_yaml(cls, path: str, source: Optional[Any] = None) -> "FlowGraph":

@@ -16,7 +16,7 @@ from typing import Any, Dict, Literal, NamedTuple, Optional, Sequence, Tuple
 
 from recordstream.exceptions import RecordstreamError
 
-RESERVED_STEP_KEYS = ("from", "merge_from", "bind")
+RESERVED_STEP_KEYS = ("from", "merge_from", "bind", "compute")
 """Step-grammar keys stripped from a step mapping before the op is constructed."""
 
 SUBGRAPH_SEPARATOR = "/"
@@ -129,6 +129,8 @@ class FlowStep(NamedTuple):
     from_: Optional[str]  # None = previous step (first step: the source record)
     bind: Dict[str, str]  # param -> "step" | "step.attr" | "step[key]"
     merge_from: Tuple[str, ...] = ()  # typed fan-in: union these steps' FIELDS, in slot order
+    compute: Tuple[str, ...] = ()  # the compute track the op runs on: its own, else its graph's; () = the one around
+    compute_from: str = ""  # who named that track, for a report: "step 'pss'" or "graph"
 
 
 class _BindRef(NamedTuple):
