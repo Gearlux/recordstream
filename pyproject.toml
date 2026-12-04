@@ -1,6 +1,6 @@
 [project]
 name = "recordstream"
-version = "0.1.0a4"
+version = "0.1.0a5"
 description = "Clean, functional data pipelines for ML research and production."
 readme = "README.md"
 authors = [{ name = "Gert Behiels" }]
@@ -47,6 +47,10 @@ dependencies = [
     # `recordstream.resources` reads the machine's free memory and each worker's (`DatasetProcessor(workers=auto)`
     # and the memory guard of every multi-worker run); no stdlib call reads free memory on macOS.
     "psutil>=7.2",
+    # Imported at MODULE scope by flow/yamltext.py and flow/settings.py: a graph's settings are read and set in the
+    # YAML TEXT, located through PyYAML's own node tree (yaml.compose). Already transitive via confluid; declared
+    # because a module-scope import is a hard dependency whatever else happens to install it.
+    "pyyaml",
 ]
 requires-python = ">=3.12"
 

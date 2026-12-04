@@ -16,6 +16,14 @@ All notable changes to this project are documented here. The format follows
   `recordstream compute status` says what each kernel would run on and why. Unset and uncalibrated, everything
   runs on the reference as before. `compute` is now a reserved step key.
 
+- **A graph's settings file** (`recordstream.flow.settings`, [docs/settings.md](docs/settings.md)): the values a
+  person changed are kept in `<graph>.settings.yaml` beside the graph. `load_graph(graph, settings)` loads the two as
+  one document and refuses, at its `file:line:col`, a line that names none of the graph's settings;
+  `setting_nodes(graph)` lists the graph's nodes by name with the parameters a value is typed into;
+  `declared_settings`, `read_settings` and `set_setting` read and set a setting in the YAML text
+  (`recordstream.flow.yamltext`). `recordstream.flow.classes.resolve_target` finds the class a short name stands for,
+  importing one entry point at a time. PyYAML is now a declared dependency.
+
 ### Changed
 - **A worker keeps its ops from record to record**: `Stream.parallel`, `FlowGraph.parallel`, the `Parallel` op and
   `DatasetProcessor(workers=…)` hand each worker the ops once, when it starts, and send the record alone with each
