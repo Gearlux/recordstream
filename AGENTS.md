@@ -18,7 +18,7 @@ numpy, Pillow, h5py, zarr, datasets, albumentations, psutil; `torch`, `keras`, `
 | area | modules (`recordstream/`) |
 |---|---|
 | data model | `items.py`, `io.py` (the codec), `dispatch.py`, `transform.py` (`Transform`, `Pipeline`), `algorithm.py`, `frames.py`, `quantity.py`, `exceptions.py`, `_compat.py` |
-| engine | `core/` (`families` → `mapstyle` → `wrappers` → `stream`), `flow/` (`steps` → `parse` → `execute` → `graph`; `subgraph`, `trace`, `picture`; a graph's settings file: `settings`, `yamltext`, `classes`; a graph on one record: `session`), `compute.py` (kernels, backends, tracks) |
+| engine | `core/` (`families` → `mapstyle` → `wrappers` → `stream`), `flow/` (`steps` → `parse` → `execute` → `graph`; `subgraph`, `trace`, `picture`; a graph's settings file: `settings`, `yamltext`, `classes`; its model and edits: `document`; a graph on one record: `session`), `compute.py` (kernels, backends, tracks) |
 | ops | `ops/`: `numpy`, `image`, `torch`, `target`, `structure`, `formula`, `formats` (`ReadFile`), `contract`, `predict`, `sink`, `debug`; composing: `configure`, `enable`, `random_apply`, `parallel`, `derive` |
 | sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `identified`, `picked`, `tagged`; `draws.py`; `formats.py` (the file-format registry) |
 | storage | `storage/`: `base`, `hdf5`, `zarr`, `directory`, `grouped_files`, `query`, `cache`, `derived`, `tags` |
@@ -190,6 +190,12 @@ Each is a record of `docs/architecture.md`, by number.
   their own. A run is a `Tracer`'s; a value for one run is a settings line laid over the file in memory
   (`load_graph(text=)`), never written and never set on a built op; `set_setting` loads the graph with the new line
   before it writes. Node names are `setting_nodes`'. The module changes a settings file only — never a graph's file.
+- **A graph's model and its edits (`flow/document.py`, `tests/test_flow_graph.py`, `tests/test_flow_document_*.py`,
+  [`docs/document.md`](docs/document.md)):** `Graph` holds the texts of a graph's files and the model derived from
+  them. Every edit goes through `_commit`: derive the candidate, check it, refuse it unchanged when it gains a
+  problem, then call the hooks (`_accepted`, `_members_shifted`, `_members_reordered`; `_renamed` after a rename)
+  and replace the texts. The hooks do nothing here: no history, no saved baseline, no layout and no web import in
+  this module (`TestNoEditorState`). An edit patches text through `flow/yamltext.py`, never dumps.
 - **A short class name is looked up one entry point at a time** (`flow/classes.py::resolve_target`,
   `tests/test_short_name_lookup.py`): never `load_configurables()` on a document path, never skip an entry point
   because its module is in `sys.modules` (another thread may be half-way through importing it). The list of entry

@@ -3682,3 +3682,14 @@ memory (`load_graph(text=)`), so it is named, checked and delivered exactly as a
 written. The record is a record, or a file read through the format registry (`ReadFile`). The module changes a
 settings file only; changing a graph's own file (a step added, a wire moved) is not here. Pins:
 `tests/test_flow_session.py`.
+
+**Amendment 2026-12-04 — the model and the edits of a graph are here too (`recordstream.flow.document`).** The class
+`Graph` holds the texts of a graph's files, derives the drawing model (nodes with typed sockets, wires, located
+problems) and carries every edit: a parameter, a step, a card, a wire, a rename, the subgraph edits. Each edit
+patches the YAML text, is derived and checked, and is refused unchanged when it adds a problem. They moved here from
+an editor's document class, which keeps what only an editor has — the undo history, the saved baseline, the layout
+file — as a subclass. The two meet in hooks `Graph._commit` calls after an edit passed its check (`_accepted`,
+`_renamed`, `_members_shifted`, `_members_reordered`, with `_places`, `_fresh_settings`, `_derived` and `_one_edit`
+around them); in `Graph` they do nothing. `Graph.write()` compares with the disk at that moment and keeps no
+baseline. Not here: a history, a drawing's positions, a web import. Pins: `tests/test_flow_graph.py`,
+`tests/test_flow_document_*.py`.

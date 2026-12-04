@@ -59,7 +59,8 @@ Completed items are not archived here — git history is the record.
 
 - [ ] **`recordstream-mcp`: the graph session as MCP tools** @medium @feature — a console script behind
   an extra `recordstream[mcp]` serving `recordstream/flow/session.py`'s four functions (`describe_graph`, `run_graph`,
-  `rerun_node`, `set_setting`) as tools. Depends on the
+  `rerun_node`, `set_setting`) and the edits of `flow/document.py`'s `Graph` (`set_param`, `add_step`, `remove_step`,
+  `add_node`, `add_wire`, `remove_wires`, `rename_node`) as tools. Depends on the
   LLM-safe server base being importable without an app framework. Done: an MCP client lists the four tools and
   reruns one node of a graph with a new value.
 

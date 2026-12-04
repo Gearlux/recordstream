@@ -1,0 +1,53 @@
+# Changing a graph from a script: `Graph`
+
+`recordstream.flow.document.Graph` opens a graph file, derives a model from it and changes it by patching the YAML
+text. A comment, a `$VARIABLE` and the order of the keys stay as they were written; the file is never dumped again.
+
+```python
+from recordstream.flow.document import Graph
+
+graph = Graph.open("count.yaml")
+[node.name for node in graph.model.nodes]      # ['double', 'shift', '<host>']
+graph.check()                                  # [] — the located problems of the graph
+
+graph.set_param("double", "factor", 4.0)       # one line of the file changes
+graph.add_step("again", "shift", "mypackage.Scale", {"factor": 3.0})   # a new step after `shift`
+graph.rename_node("shift", "plus")             # every `from: shift` follows
+graph.remove_step("double")
+graph.write()                                  # [PosixPath('count.yaml')] — the files written
+```
+
+## What an edit does
+
+- It changes the text the `Graph` holds. Nothing is on disk until `write()`.
+- It is checked first. The changed text is derived and checked; an edit that adds a problem raises `ValueError` with
+  the problem and its `file:line:col`, and changes nothing.
+- A parameter the graph declares as a setting (its `app:` block, [settings.md](settings.md)) goes to
+  `<graph>.settings.yaml`. Any other parameter is patched in the graph file.
+- A graph that offers its settings only (`app: {graph: settings-only}`) refuses every other change.
+
+## The edits
+
+| Call | What changes |
+| --- | --- |
+| `set_param(node, param, value)` | one parameter of one node |
+| `set_map(node, param, entries)`, `set_slot(node, slot, class_path, params)` | a mapping parameter; the object in a slot of a node |
+| `reset_settings()` | every setting back to the graph's own value |
+| `add_step(name, after, class_path, params)` | a flow step, or a member of an op list, after `after` |
+| `remove_step(name)`, `remove_steps(names)` | steps or list members |
+| `move_member(name, index)`, `move_members(names, index)` | the order of a list's members |
+| `add_node(class_path, params)` | a top-level object of its own |
+| `add_wire(source, source_socket, target, target_socket)`, `remove_wires(wires)` | a wire |
+| `rename_node(old, new)` | a node's name, and every reference to it |
+| `convert_to_subgraph`, `extract_steps`, `include_steps`, `insert_steps` | steps into a subgraph or a steps file |
+| `copy_text`, `paste_text`, `template_text`, `replace_text` | steps as YAML text; the whole text |
+
+Node names are the tracer's: a flow step by its key, a list member `stream.ops[1]`, a nested object `stream.source`,
+a node inside a subgraph `prep/grey`.
+
+## What a `Graph` does not keep
+
+No undo history, no saved baseline and no drawing. `write()` compares the held text with the disk at that moment
+and writes what differs. An application that needs more subclasses `Graph` and overrides the hooks an accepted edit
+calls: `_accepted`, `_renamed`, `_members_shifted`, `_members_reordered`, `_places`, `_fresh_settings`, `_derived`
+and `_one_edit`. They do nothing in `Graph`.

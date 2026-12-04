@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **A graph's model and its edits** (`recordstream.flow.document`, [docs/document.md](docs/document.md)): `Graph.open`
+  reads a graph file and its settings file, `graph.model` and `graph.check()` give its nodes, wires and located
+  problems, and `set_param`, `add_step`, `remove_step`, `add_node`, `add_wire`, `remove_wires`, `rename_node` and the
+  subgraph edits patch the YAML text in place — each checked first and refused, unchanged, when it adds a problem.
+  `write()` puts the held texts on disk. A `Graph` keeps no history and no drawing; a subclass overrides the hooks an
+  accepted edit calls.
 - **Compute backends** (`recordstream.compute`, [docs/compute.md](docs/compute.md)): a numeric function is a
   `@kernel` with a reference implementation on the CPU and further ones per backend (`.on("torch")`, `"cupy"`,
   `"numba:cuda"`); a `Transform` kernel takes `backend=` the same way. Which one runs is a track — a list of
