@@ -230,11 +230,8 @@ Every record a `Derive` hands on carries the name its values are kept under, in 
 `MadeFrom` object: no text, so a program listing a record's values does not take it for one). A record made from
 another carries its parent's (`derive`, so each box above), and a `Derive` adds the name the arriving record
 carries to its own. The per-box rows above are therefore kept under the per-box op AND the per-picture one: change
-`scale` and both steps compute again; put it back and both read their first rows. Measured on 2026-11-29 with
-vectors `[3, 4]` and `[6, 8]`: lengths 5 and 10, then 50 and 100 at `scale: 10`, where a `Derive` named by its own
-ops alone still read 5 and 10. The store's listing says what a producer was made from (`# made from <name>` at the
-end of its description), and reading a kept record costs what it did (47 µs before and after, one small op
-wrapped).
+`scale` and both steps compute again; put it back and both read their first rows. The store's listing says what a
+producer was made from (`# made from <name>` at the end of its description).
 
 What that does not see, and what it costs:
 
@@ -253,15 +250,13 @@ run is therefore noticed at the next record: its values are computed and kept un
 values of the earlier settings stay where they are, read again when the setting is put back. The question is asked
 through the key of the ops' document (`confluid.dump_key`: what their text is written from, so two equal keys mean
 the same text), and the text is written only when that key changed. Asking costs on every record, also one whose
-values are read from the store — measured on 2026-11-29: a kept record was read in 24 µs with one small op wrapped
-and in 56 µs with five, and the question took 71 µs for a model step holding a detector.
+values are read from the store, and more with every op wrapped.
 
 That holds for an op whose class is `@configurable`: it is written from what it is now. An op of a plain class
 built from a config (`!class:`) is written as the arguments it was built with, whatever its attributes are now, so
-a setting changed on it afterwards is **not** noticed. Measured on 2026-11-29: with `channel` set from 1 to 2 on
-such an op the name stayed the same, a record already kept still read channel 1's value, and a new record's value
-went under channel 1's name. Change such an op's settings in the config, never on the built op — or make its class
-`@configurable`.
+a setting changed on it afterwards is **not** noticed: with `channel` set from 1 to 2 on such an op the name stays
+the same, a record already kept still reads channel 1's value, and a new record's value goes under channel 1's
+name. Change such an op's settings in the config, never on the built op — or make its class `@configurable`.
 
 Reading without the op:
 

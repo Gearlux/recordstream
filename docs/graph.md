@@ -212,10 +212,8 @@ env-free fast path in that kernel, so `ops:` costs no more to run than it ever d
 
 A LINEAR graph converts to a `Stream` (`graph.to_stream()`) because an op list can express a
 straight chain. A branchy one does not — and there is no lowering pass that would manufacture a
-flat spelling for it. That pass existed until 2026-07-30 (`to_ops`/`from_ops` plus six context
-ops that re-encoded dataflow as imperative mutations of a per-record cell store); it was deleted
-because it destroyed the very structure every consumer — a compiler, a visual editor, a reader —
-wants back. Rationale: [architecture.md](architecture.md).
+flat spelling for it: such a pass destroys the very structure every consumer — a compiler, a
+visual editor, a reader — wants back. Rationale: [architecture.md](architecture.md).
 
 ## Tracing one record (`Tracer`)
 

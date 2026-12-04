@@ -34,7 +34,7 @@ hf_train: !class:recordstream.sources.huggingface.HuggingFaceSource()
   metadata_features: ["*"]   # keep every other column as its own record entry (the default)
 ```
 
-> **Use the namespaced repo id** (`ylecun/mnist`, never the legacy bare `mnist`): current `huggingface_hub` rejects namespace-less ids (`HfUriError: Repository id must be 'namespace/name'`, measured 2026-08-06). Worse than the hard failure is the soft one — with a stale local cache present, `datasets` logs "couldn't be found on the Hugging Face Hub" and silently loads the cached copy, so a bare id can appear to work on one machine and fail on a fresh one.
+> **Use the namespaced repo id** (`ylecun/mnist`, never the legacy bare `mnist`): current `huggingface_hub` rejects namespace-less ids (`HfUriError: Repository id must be 'namespace/name'`). Worse than the hard failure is the soft one — with a stale local cache present, `datasets` logs "couldn't be found on the Hugging Face Hub" and silently loads the cached copy, so a bare id can appear to work on one machine and fail on a fresh one.
 
 > **Lazy & zero-arg construction** — `HuggingFaceSource` follows the workspace lazy-init convention: the constructor does no work (no network), so `HuggingFaceSource()` is valid and building one is free. The dataset is downloaded only on first access to the read-only `.dataset` property (cached thereafter; reset `_dataset` to reload), and `.resolved_metadata_features` (the `"*"` expansion) is derived lazily from the loaded columns. `path` is therefore optional at construction and validated lazily — accessing `.dataset` with an empty `path` raises a clear `ValueError`.
 
@@ -806,8 +806,7 @@ script itself (`__main__`, as `Traffic` and `Road` are here) keeps its registry 
 the generator, the draws and the seed — not `count` — so record 5 is `draw:Traffic/35dd78ed25f8fde6#5` on any
 machine. Another seed, draw or generator setting names other records, so a value kept by record id (a `Derive`
 step, a viewer's kept rows) is never handed to another draw's record; more records keep the names of those already
-drawn. Measured before (2026-12-01): two seeds were both `#0` … `#4`, and a `Derive` gave the second seed's records
-the first seed's kept values.
+drawn.
 
 ```yaml
 _target_: Traffic

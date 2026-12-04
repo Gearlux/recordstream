@@ -179,7 +179,7 @@ A source graph delivers its class names under the output slot **`classes`** (kin
 The slot is deliberately NOT named `class_names`, and the contract refuses that name. confluid
 resolves `delivered:` as an ordinary mapping: a key in it that a SIBLING's constructor takes as
 a parameter is pushed into that sibling, and `class_names` is a constructor parameter of
-`Stream`. Measured 2026-09-27 on the same document, differing in one word:
+`Stream`. On the same document, differing in one word:
 
 ```yaml
 names: !class:recordstream.ops.contract.ClassNamesOutput {names: [cat, dog]}
