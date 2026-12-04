@@ -67,9 +67,48 @@ type StepGrammar = Vec<(String, confluid::Value)>;
 /// # Ok::<(), Error>(())
 /// ```
 pub struct Graph {
-    flow: Flow,
-    /// Each step's name, its class as the file names it, and its built op.
-    steps: Vec<(String, Option<String>, Option<SharedObject>)>,
+    pub(crate) flow: Flow,
+    pub(crate) steps: Vec<Step>,
+}
+
+/// One step of a loaded graph: what it was built from and what was built.
+pub(crate) struct Step {
+    pub(crate) name: String,
+    /// Its op's marker, as the file and its settings give it; `None` for a step without an op.
+    marker: Option<TargetMarker>,
+    /// Its op, as confluid built it.
+    pub(crate) object: Option<SharedObject>,
+    /// Its op's constructor parameters, in the order its class declares them.
+    pub(crate) params: Vec<String>,
+}
+
+impl Step {
+    /// The class the file names (its registered name).
+    pub(crate) fn class(&self) -> Option<&str> {
+        self.marker.as_ref().map(|marker| marker.target.as_str())
+    }
+
+    /// The op's type name, as Python's `type(op).__name__` gives it: the class name's last part.
+    pub(crate) fn op_name(&self) -> Option<&str> {
+        self.class()
+            .map(|class| class.rsplit('.').next().unwrap_or(class))
+    }
+
+    /// The op's current parameter values, by its constructor's parameter names; one the op does
+    /// not hold is left out.
+    pub(crate) fn values(&self) -> Vec<(String, confluid::Value)> {
+        let Some(object) = &self.object else {
+            return Vec::new();
+        };
+        let instance = object
+            .instance
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.params
+            .iter()
+            .filter_map(|name| Some((name.clone(), instance.get_slot_value(name)?)))
+            .collect()
+    }
 }
 
 impl std::fmt::Debug for Graph {
@@ -97,14 +136,18 @@ impl Graph {
     ) -> Result<Self, Error> {
         let file = settings.map_or_else(|| settings_path(graph), Path::to_path_buf);
         let held = if params.is_empty() {
-            file.is_file().then(|| read(&file)).transpose()?
+            None
         } else {
             let mut text = if file.is_file() {
                 read(&file)?
             } else {
                 String::new()
             };
-            let declared = declared_settings(&read(graph)?, &setting_nodes(graph)?);
+            let declared = declared_settings(
+                &read(graph)?,
+                &graph.to_string_lossy(),
+                &setting_nodes(graph)?,
+            );
             let name = graph
                 .file_stem()
                 .map(|stem| stem.to_string_lossy().into_owned())
@@ -115,14 +158,31 @@ impl Graph {
             }
             Some(text)
         };
+        Self::load_held(graph, &file, held)
+    }
 
+    /// The graph at `graph` with the settings file `file` over it, its text `held` read in place
+    /// of the file when given (`None`: the file, when it is there).
+    pub(crate) fn load_held(
+        graph: &Path,
+        file: &Path,
+        held: Option<String>,
+    ) -> Result<Self, Error> {
+        let held = match held {
+            Some(text) => Some(text),
+            None => file.is_file().then(|| read(file)).transpose()?,
+        };
         let whole = absolute(graph)?;
         let document = match held {
             None => load(LoadInput::Path(whole), None)?,
             Some(text) => {
-                let file = absolute(&file)?;
-                let declared = declared_settings(&read(graph)?, &setting_nodes(graph)?);
-                let refused = read_settings(
+                let file = absolute(file)?;
+                let declared = declared_settings(
+                    &read(graph)?,
+                    &graph.to_string_lossy(),
+                    &setting_nodes(graph)?,
+                );
+                let (_, refused) = read_settings(
                     &text,
                     &file.to_string_lossy(),
                     &declared,
@@ -159,16 +219,14 @@ impl Graph {
         };
 
         let mut steps = Vec::with_capacity(flow.len());
-        let mut built = Vec::with_capacity(flow.len());
+        let mut built: Vec<Step> = Vec::with_capacity(flow.len());
         for (key, value) in flow {
             let name = key.to_key_string();
             let (marker, reserved) = step_parts(&name, value)?;
             let mut step = FlowStep::new(&name);
-            let mut class = None;
             let mut object = None;
-            if let Some(marker) = marker {
-                let (op, built_object) = build_op(marker)?;
-                class = Some(built_object.short_name.clone());
+            if let Some(marker) = &marker {
+                let (op, built_object) = build_op(marker.clone())?;
                 object = Some(built_object);
                 step = FlowStep::op(&name, op);
             }
@@ -206,7 +264,17 @@ impl Graph {
                 };
             }
             steps.push(step);
-            built.push((name, class, object));
+            let params = marker
+                .as_ref()
+                .and_then(|marker| global_registry().input_specs(&marker.target).ok())
+                .map(|specs| specs.into_iter().map(|spec| spec.name).collect())
+                .unwrap_or_default();
+            built.push(Step {
+                name,
+                marker,
+                object,
+                params,
+            });
         }
         Ok(Self {
             flow: Flow::new(steps, outputs)?,
@@ -216,7 +284,7 @@ impl Graph {
 
     /// The names of the steps, in document order.
     pub fn step_names(&self) -> Vec<&str> {
-        self.steps.iter().map(|(name, ..)| name.as_str()).collect()
+        self.steps.iter().map(|step| step.name.as_str()).collect()
     }
 
     /// The class the file names for the step `step` (its registered name); `None` for a step
@@ -224,8 +292,8 @@ impl Graph {
     pub fn class_of(&self, step: &str) -> Option<&str> {
         self.steps
             .iter()
-            .find(|(name, ..)| name == step)
-            .and_then(|(_, class, _)| class.as_deref())
+            .find(|built| built.name == step)
+            .and_then(Step::class)
     }
 
     /// Hand `values` to every op that declares every one of their names, as a host fills a
@@ -233,7 +301,10 @@ impl Graph {
     /// A value the op refuses is refused naming the step and the parameter.
     pub fn fill(&mut self, values: &[(&str, Value)]) -> Result<usize, Error> {
         let mut count = 0;
-        for (step, _, object) in &self.steps {
+        for Step {
+            name: step, object, ..
+        } in &self.steps
+        {
             let Some(object) = object else { continue };
             let mut instance = object
                 .instance
@@ -258,6 +329,32 @@ impl Graph {
     /// Run one record through the flow. `None` when a step dropped it.
     pub fn run(&mut self, record: Record) -> Result<Option<Record>, Error> {
         self.flow.run(record)
+    }
+
+    /// Build the op of the step `index` again, its current values with `params` written over
+    /// them, and run it from now on. A value the class refuses changes nothing.
+    pub(crate) fn rebuild(&mut self, index: usize, params: &[(&str, Value)]) -> Result<(), Error> {
+        let step = &self.steps[index];
+        let Some(mut marker) = step.marker.clone() else {
+            return Err(Error::Type(format!(
+                "flow step {} has no op to build",
+                repr(&step.name)
+            )));
+        };
+        let mut kwargs = indexmap::IndexMap::new();
+        for (name, value) in step.values() {
+            kwargs.insert(name, value);
+        }
+        for (name, value) in params {
+            kwargs.insert((*name).to_owned(), to_confluid(value)?);
+        }
+        marker.kwargs = kwargs.into_iter().collect();
+        let (op, object) = build_op(marker.clone())?;
+        self.flow.replace_op(index, Box::new(op));
+        let step = &mut self.steps[index];
+        step.marker = Some(marker);
+        step.object = Some(object);
+        Ok(())
     }
 }
 
@@ -372,7 +469,7 @@ fn build_op(marker: TargetMarker) -> Result<(SharedOp, SharedObject), Error> {
 
 /// The flow steps of the graph at `graph`, each with its class and the parameters a value is
 /// typed into (`setting_nodes`, for a flow's steps). Nothing is built.
-fn setting_nodes(graph: &Path) -> Result<Vec<SettingNode>, Error> {
+pub(crate) fn setting_nodes(graph: &Path) -> Result<Vec<SettingNode>, Error> {
     let options = LoadOptions::default().until(Stage::Document);
     let document =
         load_with(LoadInput::Path(absolute(graph)?), &options).map_err(confluid_error)?;

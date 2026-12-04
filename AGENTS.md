@@ -12,8 +12,8 @@ is a plain `dict` of typed values: sources yield records, ONE per-record step-gr
 `Stream` / `JointStream` and `FlowGraph` (a `flow:` document), storage sinks write them. Entry point: the
 `recordstream` command (`run`, the default; `compute status` / `calibrate`). Depends on confluid, loggair, liquifai,
 numpy, Pillow, h5py, zarr, datasets, albumentations, psutil; `torch`, `keras`, `vision`, `notebook` are extras.
-A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record model, the step kernel and a `flow:`
-graph file loaded with its settings.
+A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record model, the step kernel, a `flow:`
+graph file loaded with its settings, its trace, and four of the MCP server's tools as a library.
 
 ## Structure
 
@@ -36,7 +36,8 @@ by topic: the record — `record-model`, `algorithm`, `kinds`, `image`, `augment
 `architecture`.
 
 `rust/Cargo.toml` joins `rust/recordstream` (`src/`: `value`, `resolve`, `flow`, `error`, `graph`, `settings`,
-`yamltext`; `examples/`; integration suites in `tests/`).
+`yamltext`, `trace`, `session`, `mcp`; `examples/`; integration suites in `tests/`, the Python server's answers in
+`tests/references/`).
 
 ## Architecture decisions
 
@@ -58,7 +59,7 @@ Each is a record of `docs/architecture.md`, by number.
 - Runnables: §7 `@entrypoint` is the dispatch table · §8a the autograd flag · §28 a dataset run on workers · §32
   a workflow is planned before it runs.
 - Rust: §54 the crate follows the Python kernel, name by name and word by word · §55 a graph file, its ops built by
-  confluid's registry.
+  confluid's registry · §56 the graph tools serve from Rust, the program a domain crate's.
 - Drawing: §38 a payload, then its colours · §42 `describe`, a view is a role · §44 a part of a picture, a mask's
   cells · §46 `Series` / `Scatter` / `Table`, summaries.
 
@@ -410,6 +411,12 @@ Usage: [`docs/views.md`](docs/views.md). Say which "view" is meant: a view SOURC
   Each step's op is built by confluid's registry under the Python class's dotted name (`#[configurable(name = …,
   implements(recordstream::Op))]` in the op's crate) — never a name table in this crate. An object beside the flow
   (`contract:`) is read, never built.
+- **The graph tools are `mcp.rs` (§56):** their answers are the Python server's, held to
+  `rust/recordstream/tests/references/mcp_answers.json`, which `tests/mcp_rust_references.py` writes
+  (`python tests/mcp_rust_references.py`) and `tests/test_mcp_rust_references.py` keeps current. A change to
+  `mcp_server.py`, `flow/session.py` or `flow/trace.py` that changes an answer is a change to both: write the file
+  again, then make the crate agree. The crate serves from no program of its own: a domain crate's program names its
+  op crates and calls `mcp::serve()`.
 - The crate imports no Python and the package does not load it. It names no domain, like the package.
 - Gates of a change under `rust/`, from `rust/`: `cargo fmt --all -- --check`, `cargo clippy --all-targets
   --all-features -- -D warnings`, `cargo test --all-features`, `cargo test`, `RUSTDOCFLAGS="-D warnings" cargo doc

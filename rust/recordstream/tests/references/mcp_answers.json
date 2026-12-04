@@ -1,0 +1,3440 @@
+{
+ "instructions": "Tools over recordstream graph files (YAML): describe, run on one record, and change them. No app needs to run.\nStart with describe_graph: the graph's nodes (by name), its settings and its problems. run_graph sends one record\n(or one file) through the graph and answers a trace — per node its status, time and what it changed, arrays\nsummarised — with a `run` id; rerun_node runs one node of that run again with new parameters, writing nothing.\nTo change a graph: set_setting / set_param for a value, add_step / remove_step for a step, add_node for a source or\nsink of its own, add_wire / remove_wire, rename_node. Each edit is checked first and written at once; it answers the\nfiles written. Every tool answers {\"error\": \"...\"} instead of raising: the message names the file, line and column,\nand what to use instead.\n",
+ "tools": [
+  {
+   "name": "describe_graph",
+   "description": "Describe a graph file: its nodes (name, class, parameters), its settings, what its settings file sets, and its\nproblems. Nothing is built or run. Start here: every other tool names nodes and settings as this one does.",
+   "inputSchema": {
+    "properties": {
+     "graph": {
+      "description": "Path of the graph's YAML file.",
+      "title": "Graph",
+      "type": "string"
+     }
+    },
+    "required": [
+     "graph"
+    ],
+    "title": "describe_graphArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "object"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "describe_graphOutput",
+    "type": "object"
+   }
+  },
+  {
+   "name": "run_graph",
+   "description": "Run one record through a graph with its settings and answer the trace: per node its status, time, parameters\nand what it changed (arrays summarised, never dumped), the result, and a `run` id for rerun_node.",
+   "inputSchema": {
+    "properties": {
+     "graph": {
+      "description": "Path of the graph's YAML file.",
+      "title": "Graph",
+      "type": "string"
+     },
+     "record": {
+      "default": null,
+      "description": "The record to run, as entries by name. Give this or `file`.",
+      "title": "Record",
+      "type": "object",
+      "nullable": true
+     },
+     "file": {
+      "default": "",
+      "description": "A file to read as the record (by its format). Give this or `record`.",
+      "title": "File",
+      "type": "string"
+     },
+     "params": {
+      "default": null,
+      "description": "Settings for THIS run only, by settings key (see describe_graph); never written.",
+      "title": "Params",
+      "type": "object",
+      "nullable": true
+     },
+     "until": {
+      "default": "",
+      "description": "Pause before this node; empty runs to the end.",
+      "title": "Until",
+      "type": "string"
+     }
+    },
+    "required": [
+     "graph"
+    ],
+    "title": "run_graphArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "object"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "run_graphOutput",
+    "type": "object"
+   }
+  },
+  {
+   "name": "rerun_node",
+   "description": "Run one node of a kept run again with new parameters, and every node after it; the nodes before it do not run\nagain. Nothing is written. Answers the trace as run_graph does.",
+   "inputSchema": {
+    "properties": {
+     "run": {
+      "description": "The `run` id run_graph answered.",
+      "title": "Run",
+      "type": "string"
+     },
+     "node": {
+      "description": "The node to run again, named as describe_graph names it.",
+      "title": "Node",
+      "type": "string"
+     },
+     "params": {
+      "default": null,
+      "description": "New constructor parameters of the node, for this rerun only.",
+      "title": "Params",
+      "type": "object",
+      "nullable": true
+     }
+    },
+    "required": [
+     "run",
+     "node"
+    ],
+    "title": "rerun_nodeArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "object"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "rerun_nodeOutput",
+    "type": "object"
+   }
+  },
+  {
+   "name": "set_setting",
+   "description": "Set one setting of a graph in its settings file (<graph>.settings.yaml); the graph's own file is not written.\nAnswers the file written.",
+   "inputSchema": {
+    "properties": {
+     "graph": {
+      "description": "Path of the graph's YAML file.",
+      "title": "Graph",
+      "type": "string"
+     },
+     "key": {
+      "description": "The setting, by its key (see describe_graph's `settings`).",
+      "title": "Key",
+      "type": "string"
+     },
+     "value": {
+      "description": "Its value: a number, a text, a list or a mapping.",
+      "title": "Value"
+     }
+    },
+    "required": [
+     "graph",
+     "key",
+     "value"
+    ],
+    "title": "set_settingArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "object"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "set_settingOutput",
+    "type": "object"
+   }
+  }
+ ],
+ "cases": [
+  {
+   "name": "describe",
+   "files": {
+    "described.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\napp:\n  graph: frozen\n  inputs:\n    - [Times, factor]\n    - [Plus, amount]\n    - [Nowhere, x]\n    - [Plus, amout]\n    - [Plus, requires]\n    - just-a-word\n",
+    "described.settings.yaml": "flow.first.op.factor: 3.0\namount: 0.5\n"
+   },
+   "calls": [
+    [
+     "describe_graph",
+     {
+      "graph": "{folder}/described.yaml"
+     },
+     {
+      "graph": "described",
+      "file": "{folder}/described.yaml",
+      "settings_file": "{folder}/described.settings.yaml",
+      "mode": "editable",
+      "nodes": [
+       {
+        "node": "first",
+        "class": "twins.Times",
+        "params": [
+         "factor"
+        ]
+       },
+       {
+        "node": "then",
+        "class": "twins.Plus",
+        "params": [
+         "amount"
+        ]
+       }
+      ],
+      "settings": [
+       {
+        "key": "flow.first.op.factor",
+        "node": "first",
+        "param": "factor"
+       },
+       {
+        "key": "flow.then.op.amount",
+        "node": "then",
+        "param": "amount"
+       }
+      ],
+      "set": {
+       "flow.first.op.factor": 3.0,
+       "flow.then.op.amount": 0.5
+      },
+      "problems": [
+       "{folder}/described.yaml:7:10: graph: frozen is not what a graph lets a person change — one of: editable, settings-only",
+       "{folder}/described.yaml:11:7: the app input [Nowhere, x] names no node of this graph (its classes are: Plus, Times)",
+       "{folder}/described.yaml:12:7: the app input [Plus, amout] names no parameter of Plus (its parameters are: amount)",
+       "{folder}/described.yaml:13:7: the app input [Plus, requires] is the gate a branch sets, not a setting — it is never a field",
+       "{folder}/described.yaml:14:7: an app input is a [Class, param] pair"
+      ]
+     }
+    ],
+    [
+     "describe_graph",
+     {
+      "graph": "{folder}/absent.yaml"
+     },
+     {
+      "error": "[Errno 2] No such file or directory: '{folder}/absent.yaml'"
+     }
+    ]
+   ],
+   "after": {
+    "described.settings.yaml": "flow.first.op.factor: 3.0\namount: 0.5\n",
+    "described.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\napp:\n  graph: frozen\n  inputs:\n    - [Times, factor]\n    - [Plus, amount]\n    - [Nowhere, x]\n    - [Plus, amout]\n    - [Plus, requires]\n    - just-a-word\n"
+   }
+  },
+  {
+   "name": "run_and_rerun",
+   "files": {
+    "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n"
+   },
+   "calls": [
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "record": {
+       "number": 3.0,
+       "label": "x",
+       "values": [
+        1,
+        2.5
+       ],
+       "none": null,
+       "flag": true,
+       "count": 4
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/numbers.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "count",
+         "flag",
+         "label",
+         "none",
+         "number",
+         "values"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "count",
+         "flag",
+         "label",
+         "none",
+         "number",
+         "values"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         },
+         "label": {
+          "type": "str",
+          "value": "x"
+         },
+         "values": {
+          "type": "list",
+          "value": [
+           1,
+           2.5
+          ]
+         },
+         "none": {
+          "type": "NoneType",
+          "value": null
+         },
+         "flag": {
+          "type": "bool",
+          "value": true
+         },
+         "count": {
+          "type": "int",
+          "value": 4
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         },
+         "label": {
+          "type": "str",
+          "value": "x"
+         },
+         "values": {
+          "type": "list",
+          "value": [
+           1,
+           2.5
+          ]
+         },
+         "none": {
+          "type": "NoneType",
+          "value": null
+         },
+         "flag": {
+          "type": "bool",
+          "value": true
+         },
+         "count": {
+          "type": "int",
+          "value": 4
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         },
+         "label": {
+          "type": "str",
+          "value": "x"
+         },
+         "values": {
+          "type": "list",
+          "value": [
+           1,
+           2.5
+          ]
+         },
+         "none": {
+          "type": "NoneType",
+          "value": null
+         },
+         "flag": {
+          "type": "bool",
+          "value": true
+         },
+         "count": {
+          "type": "int",
+          "value": 4
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 7.0
+         },
+         "label": {
+          "type": "str",
+          "value": "x"
+         },
+         "values": {
+          "type": "list",
+          "value": [
+           1,
+           2.5
+          ]
+         },
+         "none": {
+          "type": "NoneType",
+          "value": null
+         },
+         "flag": {
+          "type": "bool",
+          "value": true
+         },
+         "count": {
+          "type": "int",
+          "value": 4
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 7.0
+        },
+        "label": {
+         "type": "str",
+         "value": "x"
+        },
+        "values": {
+         "type": "list",
+         "value": [
+          1,
+          2.5
+         ]
+        },
+        "none": {
+         "type": "NoneType",
+         "value": null
+        },
+        "flag": {
+         "type": "bool",
+         "value": true
+        },
+        "count": {
+         "type": "int",
+         "value": 4
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "rerun_node",
+     {
+      "run": "run-1",
+      "node": "then",
+      "params": {
+       "amount": 4.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/numbers.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "count",
+         "flag",
+         "label",
+         "none",
+         "number",
+         "values"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "count",
+         "flag",
+         "label",
+         "none",
+         "number",
+         "values"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         },
+         "label": {
+          "type": "str",
+          "value": "x"
+         },
+         "values": {
+          "type": "list",
+          "value": [
+           1,
+           2.5
+          ]
+         },
+         "none": {
+          "type": "NoneType",
+          "value": null
+         },
+         "flag": {
+          "type": "bool",
+          "value": true
+         },
+         "count": {
+          "type": "int",
+          "value": 4
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         },
+         "label": {
+          "type": "str",
+          "value": "x"
+         },
+         "values": {
+          "type": "list",
+          "value": [
+           1,
+           2.5
+          ]
+         },
+         "none": {
+          "type": "NoneType",
+          "value": null
+         },
+         "flag": {
+          "type": "bool",
+          "value": true
+         },
+         "count": {
+          "type": "int",
+          "value": 4
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 1,
+        "ms": null,
+        "params": {
+         "amount": 4.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         },
+         "label": {
+          "type": "str",
+          "value": "x"
+         },
+         "values": {
+          "type": "list",
+          "value": [
+           1,
+           2.5
+          ]
+         },
+         "none": {
+          "type": "NoneType",
+          "value": null
+         },
+         "flag": {
+          "type": "bool",
+          "value": true
+         },
+         "count": {
+          "type": "int",
+          "value": 4
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 10.0
+         },
+         "label": {
+          "type": "str",
+          "value": "x"
+         },
+         "values": {
+          "type": "list",
+          "value": [
+           1,
+           2.5
+          ]
+         },
+         "none": {
+          "type": "NoneType",
+          "value": null
+         },
+         "flag": {
+          "type": "bool",
+          "value": true
+         },
+         "count": {
+          "type": "int",
+          "value": 4
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 10.0
+        },
+        "label": {
+         "type": "str",
+         "value": "x"
+        },
+        "values": {
+         "type": "list",
+         "value": [
+          1,
+          2.5
+         ]
+        },
+        "none": {
+         "type": "NoneType",
+         "value": null
+        },
+        "flag": {
+         "type": "bool",
+         "value": true
+        },
+        "count": {
+         "type": "int",
+         "value": 4
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "rerun_node",
+     {
+      "run": "run-1",
+      "node": "first",
+      "params": {}
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/numbers.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "count",
+         "flag",
+         "label",
+         "none",
+         "number",
+         "values"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "count",
+         "flag",
+         "label",
+         "none",
+         "number",
+         "values"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 2,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         },
+         "label": {
+          "type": "str",
+          "value": "x"
+         },
+         "values": {
+          "type": "list",
+          "value": [
+           1,
+           2.5
+          ]
+         },
+         "none": {
+          "type": "NoneType",
+          "value": null
+         },
+         "flag": {
+          "type": "bool",
+          "value": true
+         },
+         "count": {
+          "type": "int",
+          "value": 4
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         },
+         "label": {
+          "type": "str",
+          "value": "x"
+         },
+         "values": {
+          "type": "list",
+          "value": [
+           1,
+           2.5
+          ]
+         },
+         "none": {
+          "type": "NoneType",
+          "value": null
+         },
+         "flag": {
+          "type": "bool",
+          "value": true
+         },
+         "count": {
+          "type": "int",
+          "value": 4
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 2,
+        "ms": null,
+        "params": {
+         "amount": 4.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         },
+         "label": {
+          "type": "str",
+          "value": "x"
+         },
+         "values": {
+          "type": "list",
+          "value": [
+           1,
+           2.5
+          ]
+         },
+         "none": {
+          "type": "NoneType",
+          "value": null
+         },
+         "flag": {
+          "type": "bool",
+          "value": true
+         },
+         "count": {
+          "type": "int",
+          "value": 4
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 10.0
+         },
+         "label": {
+          "type": "str",
+          "value": "x"
+         },
+         "values": {
+          "type": "list",
+          "value": [
+           1,
+           2.5
+          ]
+         },
+         "none": {
+          "type": "NoneType",
+          "value": null
+         },
+         "flag": {
+          "type": "bool",
+          "value": true
+         },
+         "count": {
+          "type": "int",
+          "value": 4
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 10.0
+        },
+        "label": {
+         "type": "str",
+         "value": "x"
+        },
+        "values": {
+         "type": "list",
+         "value": [
+          1,
+          2.5
+         ]
+        },
+        "none": {
+         "type": "NoneType",
+         "value": null
+        },
+        "flag": {
+         "type": "bool",
+         "value": true
+        },
+        "count": {
+         "type": "int",
+         "value": 4
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "rerun_node",
+     {
+      "run": "run-1",
+      "node": "thn"
+     },
+     {
+      "error": "{folder}/numbers.yaml: no node 'thn' — the nodes are: first, then"
+     }
+    ],
+    [
+     "rerun_node",
+     {
+      "run": "run-9",
+      "node": "then"
+     },
+     {
+      "error": "no run 'run-9' — the runs kept are: run-1 (run_graph makes one)"
+     }
+    ]
+   ],
+   "after": {
+    "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n"
+   }
+  },
+  {
+   "name": "params_for_one_run",
+   "files": {
+    "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n",
+    "numbers.settings.yaml": "flow.first.op.factor: 5.0\n"
+   },
+   "calls": [
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "record": {
+       "number": 3.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/numbers.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 5.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 15.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 15.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 16.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 16.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "record": {
+       "number": 3.0
+      },
+      "params": {
+       "flow.first.op.factor": 10.0
+      }
+     },
+     {
+      "run": "run-2",
+      "where": "{folder}/numbers.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 10.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 30.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 30.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 31.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 31.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "record": {
+       "number": 3.0
+      },
+      "params": {
+       "factor": 7.0
+      }
+     },
+     {
+      "run": "run-3",
+      "where": "{folder}/numbers.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 7.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 21.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 21.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 22.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 22.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "record": {
+       "number": 3.0
+      },
+      "params": {
+       "flow.then.op.amount": 1.0
+      }
+     },
+     {
+      "error": "{folder}/numbers.settings.yaml:1:1: flow.then.op.amount is not a setting of numbers — its settings are: flow.first.op.factor (a parameter one node alone has may be written bare: factor)"
+     }
+    ]
+   ],
+   "after": {
+    "numbers.settings.yaml": "flow.first.op.factor: 5.0\n",
+    "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n"
+   }
+  },
+  {
+   "name": "until",
+   "files": {
+    "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n"
+   },
+   "calls": [
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "record": {
+       "number": 3.0
+      },
+      "until": "then"
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/numbers.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "paused",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        }
+       }
+      ],
+      "paused_at": "then",
+      "result": null,
+      "total_ms": null
+     }
+    ],
+    [
+     "rerun_node",
+     {
+      "run": "run-1",
+      "node": "then"
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/numbers.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 1,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 7.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 7.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "record": {
+       "number": 3.0
+      },
+      "until": "first"
+     },
+     {
+      "run": "run-2",
+      "where": "{folder}/numbers.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "paused",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         }
+        }
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "not reached",
+        "generation": null
+       }
+      ],
+      "paused_at": "first",
+      "result": null,
+      "total_ms": null
+     }
+    ],
+    [
+     "rerun_node",
+     {
+      "run": "run-2",
+      "node": "then"
+     },
+     {
+      "error": "{folder}/numbers.yaml:then: 'then' was never reached (its status is 'not reached') — run() first"
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "record": {
+       "number": 3.0
+      },
+      "until": "nowhere"
+     },
+     {
+      "error": "{folder}/numbers.yaml: no node 'nowhere' — the nodes are: first, then"
+     }
+    ]
+   ],
+   "after": {
+    "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n"
+   }
+  },
+  {
+   "name": "branches",
+   "files": {
+    "branches.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  side:\n    op: !class:twins.Plus {}\n    from: first\n    bind:\n      amount: first[number]\n  join:\n    from: first\n    merge_from: [side]\n  keep:\n    op: !class:twins.Keep {at_least: 100.0}\n"
+   },
+   "calls": [
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/branches.yaml",
+      "record": {
+       "number": 3.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/branches.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "side",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "join",
+        "op": null,
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "keep",
+        "op": "Keep",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "side",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 6.0
+        },
+        "bound": {
+         "amount": 6.0
+        },
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 12.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "join",
+        "op": null,
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {},
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 12.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 12.0
+         }
+        },
+        "changed": [],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "keep",
+        "op": "Keep",
+        "status": "dropped",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "at_least": 100.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 12.0
+         }
+        },
+        "output": null,
+        "changed": [],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [],
+      "total_ms": null
+     }
+    ],
+    [
+     "rerun_node",
+     {
+      "run": "run-1",
+      "node": "keep",
+      "params": {
+       "at_least": 10.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/branches.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "side",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "join",
+        "op": null,
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "keep",
+        "op": "Keep",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "side",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 6.0
+        },
+        "bound": {
+         "amount": 6.0
+        },
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 12.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "join",
+        "op": null,
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {},
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 12.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 12.0
+         }
+        },
+        "changed": [],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "keep",
+        "op": "Keep",
+        "status": "ok",
+        "generation": 1,
+        "ms": null,
+        "params": {
+         "at_least": 10.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 12.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 12.0
+         }
+        },
+        "changed": [],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 12.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "rerun_node",
+     {
+      "run": "run-1",
+      "node": "join",
+      "params": {
+       "at_least": 10.0
+      }
+     },
+     {
+      "error": "{folder}/branches.yaml:join: 'join' is a fan-in step without an op — no parameters to set"
+     }
+    ],
+    [
+     "rerun_node",
+     {
+      "run": "run-1",
+      "node": "side"
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/branches.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "side",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "join",
+        "op": null,
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "keep",
+        "op": "Keep",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "side",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 2,
+        "ms": null,
+        "params": {
+         "amount": 6.0
+        },
+        "bound": {
+         "amount": 6.0
+        },
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 12.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "join",
+        "op": null,
+        "status": "ok",
+        "generation": 2,
+        "ms": null,
+        "params": {},
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 12.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 12.0
+         }
+        },
+        "changed": [],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "keep",
+        "op": "Keep",
+        "status": "ok",
+        "generation": 2,
+        "ms": null,
+        "params": {
+         "at_least": 10.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 12.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 12.0
+         }
+        },
+        "changed": [],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 12.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ]
+   ],
+   "after": {
+    "branches.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  side:\n    op: !class:twins.Plus {}\n    from: first\n    bind:\n      amount: first[number]\n  join:\n    from: first\n    merge_from: [side]\n  keep:\n    op: !class:twins.Keep {at_least: 100.0}\n"
+   }
+  },
+  {
+   "name": "set_setting",
+   "files": {
+    "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n",
+    "numbers.settings.yaml": "# kept\nflow.first.op.factor: 5.0\n"
+   },
+   "calls": [
+    [
+     "set_setting",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "key": "flow.first.op.factor",
+      "value": 10.0
+     },
+     {
+      "file": "{folder}/numbers.settings.yaml"
+     }
+    ],
+    [
+     "set_setting",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "key": "flow.then.op.amout",
+      "value": 1.0
+     },
+     {
+      "error": "{folder}/numbers.settings.yaml:1:1: flow.then.op.amout is not a setting of numbers — its settings are: flow.first.op.factor (a parameter one node alone has may be written bare: factor)"
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/numbers.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 10.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 10.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 10.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 11.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 11.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ]
+   ],
+   "after": {
+    "numbers.settings.yaml": "# kept\nflow.first.op.factor: 10.0\n",
+    "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n"
+   }
+  },
+  {
+   "name": "refusals",
+   "files": {
+    "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n"
+   },
+   "calls": [
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml"
+     },
+     {
+      "error": "run_graph needs a record or a file, one of the two"
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "record": {
+       "number": 1.0
+      },
+      "file": "x.npy"
+     },
+     {
+      "error": "run_graph needs a record or a file, one of the two"
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/absent.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "error": "Not found: {folder}/absent.yaml"
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "record": {
+       "number": 1.0
+      },
+      "params": {
+       "flow.then.op.amout": 1.0
+      }
+     },
+     {
+      "error": "{folder}/numbers.settings.yaml:1:1: flow.then.op.amout is not a setting of numbers — its settings are: flow.first.op.factor (a parameter one node alone has may be written bare: factor)"
+     }
+    ]
+   ],
+   "after": {
+    "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n"
+   }
+  },
+  {
+   "name": "runs_kept",
+   "files": {
+    "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n"
+   },
+   "calls": [
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/numbers.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 3.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "record": {
+       "number": 2.0
+      }
+     },
+     {
+      "run": "run-2",
+      "where": "{folder}/numbers.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 4.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 4.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 5.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 5.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "record": {
+       "number": 3.0
+      }
+     },
+     {
+      "run": "run-3",
+      "where": "{folder}/numbers.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 7.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 7.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "record": {
+       "number": 4.0
+      }
+     },
+     {
+      "run": "run-4",
+      "where": "{folder}/numbers.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 4.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 8.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 8.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 9.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 9.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "record": {
+       "number": 5.0
+      }
+     },
+     {
+      "run": "run-5",
+      "where": "{folder}/numbers.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 5.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 10.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 10.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 11.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 11.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "record": {
+       "number": 6.0
+      }
+     },
+     {
+      "run": "run-6",
+      "where": "{folder}/numbers.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 12.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 12.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 13.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 13.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "record": {
+       "number": 7.0
+      }
+     },
+     {
+      "run": "run-7",
+      "where": "{folder}/numbers.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 7.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 14.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 14.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 15.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 15.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "record": {
+       "number": 8.0
+      }
+     },
+     {
+      "run": "run-8",
+      "where": "{folder}/numbers.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 8.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 16.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 16.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 17.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 17.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "record": {
+       "number": 9.0
+      }
+     },
+     {
+      "run": "run-9",
+      "where": "{folder}/numbers.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 9.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 18.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 18.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 19.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 19.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "rerun_node",
+     {
+      "run": "run-1",
+      "node": "then"
+     },
+     {
+      "error": "no run 'run-1' — the runs kept are: run-2, run-3, run-4, run-5, run-6, run-7, run-8, run-9 (run_graph makes one)"
+     }
+    ],
+    [
+     "rerun_node",
+     {
+      "run": "run-2",
+      "node": "then"
+     },
+     {
+      "run": "run-2",
+      "where": "{folder}/numbers.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 4.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 1,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 4.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 5.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 5.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ]
+   ],
+   "after": {
+    "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n"
+   }
+  }
+ ]
+}

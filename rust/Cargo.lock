@@ -481,6 +481,7 @@ dependencies = [
  "ndarray",
  "num-complex",
  "saphyr-parser",
+ "serde_json",
  "thiserror",
 ]
 

@@ -34,7 +34,7 @@ Maintenance rules:
 | Runnables & workflows | `runnable.py`, `workflow.py`, `processing.py`, `resources.py`, `cli.py` | `run()` objects, entry-point markers, combinators, the one `recordstream run` runner | [§7](#7-the-entrypoint-markers-are-the-dispatch-table-run_entrypoint), [§8a](#8a-the-autograd-marker-is-named-for-the-framework-its-flag-for-what-it-decides), §28, §32 + [runnable.md](runnable.md), [workflow.md](workflow.md) |
 | Model boundary | `outputs.py`, `predictions.py`, `ops/predict.py`, `core.ensure_record_dataset`, `labels.py` | Dataset normalization in, prediction contracts and sinks out, class-balance statistics, the model's step | [§8b](#8b-the-model-boundary-belongs-to-the-package-that-reads-it), [§9](#9-torch-is-an-extra-the-engine-is-numpy), §30, §39, §51 + [predictions.md](predictions.md) |
 | Describing and drawing | `describe.py`, `payloads.py`, `views.py`, `summaries.py`, `frames.py` | A record is drawn as a payload, coloured afterwards; a dataset is described from one record | §38, §42, §44, §46 + [views.md](views.md) |
-| Rust crate | `rust/recordstream` | The record model and the step kernel, following the Python kernel name by name; a graph file loaded with its settings, its ops built through confluid's registry | §54, §55 + [rust.md](rust.md) |
+| Rust crate | `rust/recordstream` | The record model and the step kernel, following the Python kernel name by name; a graph file loaded with its settings, its ops built through confluid's registry; the trace and the graph tools over MCP | §54, §55, §56 + [rust.md](rust.md) |
 
 ## 1. The record data model and the type-dispatched op engine
 
@@ -3263,3 +3263,42 @@ filled and run. Usage: [`rust.md`](rust.md).
 **What you may change.** What kinds of document `Graph` reads next. Not: a second registry or a name table in this
 crate, a settings rule of Rust's own, or a refusal that differs from Python's without a row in `docs/rust.md`. Pins:
 `rust/recordstream/tests/test_graph.rs`.
+
+## 56. The graph tools serve from Rust: the server is a library, the program a domain crate's (`rust/recordstream/src/mcp.rs`)
+
+**Context.** `recordstream-mcp` (`mcp_server.py`) lets an AI client describe, run and change graph files. A host
+running graphs without Python needs the same tools. confluid's registry is filled when a program is linked, and the
+linker keeps a crate's registrations only with code of that crate the program uses (§55), while this crate names no
+domain. A program here could therefore build no domain op. Two layouts were weighed: one server program in this
+crate, or the server as a library here and a small program in each domain crate that names its op crates. The user
+chose the library and a domain program.
+
+**Decision.** Three modules, each the twin of a Python one, for a `flow:` graph.
+
+- `trace.rs`: `Tracer` is `flow/trace.py`'s, on the same kernel. `Flow::run_watched` runs the steps from any step
+  on, telling a watch of each (the record it got, the values bound, what it made or the refusal); a straight chain
+  runs on the general schedule when watched. A rerun re-enters at the node with copies of the earlier nodes'
+  recorded outputs, rebuilds the node's op through confluid (`Graph::rebuild`: its current slot values, the new ones
+  over them) and counts a generation. `to_json` writes `Tracer.to_dict`'s keys, values summarised as
+  `_summarize_value` does.
+- `session.rs`: `describe_graph`, `run_graph`, `rerun_node`, `set_setting` of `flow/session.py`. The settings
+  module now reads the graph's mode and its located problems (`declared_settings`) and the entries a settings file
+  sets (`read_settings`), as Python's do.
+- `mcp.rs`: `Server::call_tool` answers a tool as `_in_band` does, `{"error": ...}` for a refusal; `serve_on` speaks
+  JSON-RPC a line at a time (the `initialize` handshake, `tools/list`, `tools/call`). The tools' descriptions and
+  schemas are the Python server's, word for word.
+
+**Consequences.** A domain crate serves its graphs with a program of a few lines. The answers are held to the Python
+server's: `tests/mcp_rust_references.py` makes the same calls on twin ops (registered under `twins.<Class>` on both
+sides, declaring no entries, as a Rust op declares none) and writes each answer with the times left out;
+`rust/recordstream/tests/test_mcp.rs` replays them and finds every answer equal. Where an answer cannot be the same
+is a row of `docs/rust.md`: a check row is always `ok`, `in_place` always `false` (an op takes its record by value),
+`changed` compares values, not objects, and a typed item is summarised by its text. The edit tools are not served:
+they need `flow/document.py`'s editor.
+
+**Example.** `rust/recordstream/tests/test_mcp.rs::the_server_speaks_json_rpc_over_lines`. Usage:
+[`rust.md`](rust.md).
+
+**What you may change.** The tools the Rust server offers next. Not: a server program in this crate, a tool answer
+that differs from the Python server's without a row in `docs/rust.md`, or reference answers written by hand. Pins:
+`rust/recordstream/tests/test_mcp.rs`, `tests/test_mcp_rust_references.py`.

@@ -150,8 +150,6 @@ pub struct Flow {
     reads: Vec<Reads>,
     outputs: usize,
     linear: bool,
-    /// How many times each step's record is read, counted once for the graph.
-    readers: Vec<usize>,
 }
 
 impl Flow {
@@ -269,28 +267,11 @@ impl Flow {
                 read.from.is_none() && read.merge_from.is_empty() && read.bind.is_empty()
             });
 
-        let mut readers = vec![0_usize; steps.len()];
-        for (index, read) in reads.iter().enumerate() {
-            if let Some(source) = read.from.or(index.checked_sub(1)) {
-                readers[source] += 1;
-            }
-            for &source in &read.merge_from {
-                readers[source] += 1;
-            }
-            for bound in &read.bind {
-                if !matches!(bound.source, BindSource::Output(_)) {
-                    readers[bound.step] += 1;
-                }
-            }
-        }
-        readers[outputs] += 1;
-
         Ok(Self {
             steps,
             reads,
             outputs,
             linear,
-            readers,
         })
     }
 
@@ -327,8 +308,62 @@ impl Flow {
     }
 
     fn run_general(&mut self, seed: Record) -> Result<Option<Record>, Error> {
-        let mut results: Vec<Option<Record>> = self.steps.iter().map(|_| None).collect();
-        let mut remaining = self.readers.clone();
+        let held = self.steps.iter().map(|_| None).collect();
+        match self.run_watched(0, Some(seed), held, &mut Unwatched)? {
+            Watched::Done(result) => Ok(result),
+            Watched::Paused => unreachable!("an unwatched run never pauses"),
+        }
+    }
+
+    /// The step `index`'s op, when it has one.
+    pub(crate) fn has_op(&self, index: usize) -> bool {
+        self.steps[index].op.is_some()
+    }
+
+    /// Run the op `op` at the step `index` from now on.
+    pub(crate) fn replace_op(&mut self, index: usize, op: Box<dyn Op>) {
+        self.steps[index].op = Some(op);
+    }
+
+    /// The earlier steps whose records the steps from `start` on read (the trace hands them in).
+    pub(crate) fn read_before(&self, start: usize) -> Vec<usize> {
+        let remaining = self.remaining_from(start);
+        (0..start).filter(|&step| remaining[step] > 0).collect()
+    }
+
+    /// How many times each step's record is read by the steps from `start` on, and as the result.
+    fn remaining_from(&self, start: usize) -> Vec<usize> {
+        let mut remaining = vec![0_usize; self.steps.len()];
+        for (index, read) in self.reads.iter().enumerate().skip(start) {
+            if let Some(source) = read.from.or(index.checked_sub(1)) {
+                remaining[source] += 1;
+            }
+            for &source in &read.merge_from {
+                remaining[source] += 1;
+            }
+            for bound in &read.bind {
+                if !matches!(bound.source, BindSource::Output(_)) {
+                    remaining[bound.step] += 1;
+                }
+            }
+        }
+        remaining[self.outputs] += 1;
+        remaining
+    }
+
+    /// Run the steps from `start` on, `watch` told of each: the step `start` reads `seed` when it
+    /// is the first step, else the records `held` holds for the earlier steps it reads (a trace
+    /// re-entering the run at one step). Every step runs on the general schedule, a straight
+    /// chain too, so the watch sees each.
+    pub(crate) fn run_watched(
+        &mut self,
+        start: usize,
+        seed: Option<Record>,
+        held: Vec<Option<Record>>,
+        watch: &mut dyn Watch,
+    ) -> Result<Watched, Error> {
+        let mut results = held;
+        let mut remaining = self.remaining_from(start);
         // The last reader of a step's record takes it; an earlier one takes a copy (which shares
         // the arrays and the items, so a fan-out copies no payload).
         let mut read = |results: &mut Vec<Option<Record>>, step: usize| -> Record {
@@ -341,8 +376,8 @@ impl Flow {
             held.expect("a step's record is held until its last reader")
         };
 
-        let mut seed = Some(seed);
-        for index in 0..self.steps.len() {
+        let mut seed = seed;
+        for index in start..self.steps.len() {
             let reads = &self.reads[index];
             let mut record = match reads.from.or(index.checked_sub(1)) {
                 Some(source) => read(&mut results, source),
@@ -354,6 +389,7 @@ impl Flow {
                 record.extend(read(&mut results, source));
             }
 
+            let mut set = Vec::with_capacity(reads.bind.len());
             for bound in &reads.bind {
                 let step = self.steps[index].name.as_str();
                 let producer = &self.steps[bound.step];
@@ -397,6 +433,7 @@ impl Flow {
                     .op
                     .as_mut()
                     .expect("a bind is refused on a step without an op");
+                set.push((bound.param.clone(), value.clone()));
                 if let Err(error) = op.set_param(&bound.param, value) {
                     return Err(match error {
                         Error::Attribute(what) => {
@@ -407,14 +444,53 @@ impl Flow {
                 }
             }
 
+            if watch.enter(index, &record, &set) {
+                return Ok(Watched::Paused);
+            }
             if let Some(op) = self.steps[index].op.as_mut() {
-                match op.call(record)? {
-                    Some(result) => record = result,
-                    None => return Ok(None),
+                match op.call(record) {
+                    Ok(Some(result)) => record = result,
+                    Ok(None) => {
+                        watch.leave(index, Ok(None));
+                        return Ok(Watched::Done(None));
+                    }
+                    Err(error) => {
+                        watch.leave(index, Err(&error));
+                        return Err(error);
+                    }
                 }
             }
+            watch.leave(index, Ok(Some(&record)));
             results[index] = Some(record);
         }
-        Ok(results[self.outputs].take())
+        Ok(Watched::Done(results[self.outputs].take()))
     }
+}
+
+/// What a watched run ended with.
+pub(crate) enum Watched {
+    /// The record the run gave back; `None` when a step dropped it.
+    Done(Option<Record>),
+    /// The watch paused the run before a step.
+    Paused,
+}
+
+/// What a trace is told of each step a watched run reaches.
+pub(crate) trait Watch {
+    /// The step `index` is about to run on `record`, its binds `bound` set; `true` pauses the
+    /// run before it.
+    fn enter(&mut self, index: usize, record: &Record, bound: &[(String, Value)]) -> bool;
+    /// The step `index` ran: the record it made (`None`: it dropped the record), or its refusal.
+    fn leave(&mut self, index: usize, outcome: Result<Option<&Record>, &Error>);
+}
+
+/// The watch of a run nobody traces.
+struct Unwatched;
+
+impl Watch for Unwatched {
+    fn enter(&mut self, _: usize, _: &Record, _: &[(String, Value)]) -> bool {
+        false
+    }
+
+    fn leave(&mut self, _: usize, _: Result<Option<&Record>, &Error>) {}
 }

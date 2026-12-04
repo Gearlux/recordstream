@@ -19,6 +19,9 @@ It is the first part of a Rust implementation. What it holds today:
 | `ValueError`, `TypeError`, `AttributeError`, `KeyError` | `Error::Value`, `Type`, `Attribute`, `Key` |
 | `StepReferenceError` | `Error::StepReference` |
 | `run_graph` on a `flow:` document, `load_graph` with its settings | `Graph::load_with`, `Graph::run` |
+| `Tracer`: `run`, `rerun_from`, `to_dict` | `Tracer`: `run`, `rerun_from`, `to_json` |
+| `flow/session.py`: `describe_graph`, `run_graph`, `rerun_node`, `set_setting` | `session::describe_graph`, `run_graph`, `rerun_node`, `set_setting` |
+| `recordstream-mcp`, those four of its tools | `mcp::serve`, started by a domain crate's program |
 
 ## A graph of steps
 
@@ -111,6 +114,40 @@ fn main() -> Result<(), Error> {
   registrations only with code of that crate the program uses, so a host names the op crates it
   builds graphs with.
 
+## The graph tools over MCP
+
+`mcp::serve()` serves four of `recordstream-mcp`'s tools over stdio: `describe_graph`, `run_graph`,
+`rerun_node` and `set_setting`. They take the same arguments and give the same answers, refusals
+included, in-band as `{"error": "..."}`. A run is kept by its id; the last 8 are kept.
+
+The crate ships no program that serves. confluid's registry is filled when a program is linked,
+so the program is a domain crate's: it names its op crates, then serves.
+
+```rust
+// src/bin/<name>-mcp.rs of a domain crate
+fn main() -> std::io::Result<()> {
+    let _ = (my_ops::Times::default(),); // one type of each op crate links its ops
+    recordstream::mcp::serve()
+}
+```
+
+A client starts that program as it starts `recordstream-mcp`:
+
+```json
+{"mcpServers": {"graphs": {"command": "/path/to/<name>-mcp"}}}
+```
+
+- `run_graph` answers the trace, as Python's `Tracer.to_dict` writes it: per node its status,
+  generation, time, parameters, bound values, what it got and made (summarised), and what of the
+  record it changed. `until` pauses before a node; `rerun_node` carries on from it.
+- `rerun_node` builds the node's op again through confluid, its current values with the new ones
+  over them, and runs it and every node after it. The nodes before it do not run again.
+- `Server::call_tool(name, arguments)` answers one tool without the protocol, for a host or a test.
+
+`rust/recordstream/tests/test_mcp.rs` replays what the Python server answered to the same calls,
+kept in `tests/references/mcp_answers.json` (written by the package's
+`tests/mcp_rust_references.py`), and holds every answer equal, times left out.
+
 ## An op with parameters and outputs
 
 A function is enough for an op that takes nothing per record. An op that a step binds a parameter
@@ -187,10 +224,20 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | an object beside the flow (`contract:`) | built | read, never built |
 | a host fills the window and the band | sets the built ops' attributes | `Graph::fill`, through confluid's slots |
 | a value for one run (`params`) | dumped by PyYAML into the line | spelled by the crate; the same value, maybe other text |
+| a trace's check rows | each op's declared `consumes` and `produces` checked | a Rust op declares no entries: every row is `ok` |
+| a node's `changed` entries | an entry whose object is not the one before (`is`) | an entry whose value differs, or whose array or item is another |
+| a node's `in_place` | whether the op edited the record it got | always `false`: an op takes its record by value |
+| a typed item in a trace | its declared attributes and its array summarised | its type and its `Debug` text, clipped |
+| a rerun with a parameter the class lacks | the constructor's refusal | `<graph>:<node>: <Op> takes no parameter '<name>' (its parameters are: …)` |
+| a value the class refuses (`set_setting`, `rerun_node`) | pydantic's words | Rust confluid's words |
+| `run_graph` with `file` | the file read by a registered format | refused: the crate reads no format |
+| the edit tools (`set_param`, `add_step`, `remove_step`, `add_node`, `add_wire`, `remove_wire`, `rename_node`) | served | not served |
+| the MCP protocol | the SDK's: the `initialize` handshake and the stateless one | the `initialize` handshake (2024-11-05 to 2025-11-25) |
+| the server's instructions | name the edit tools | name the tools it serves |
 
 ## What is not there yet
 
-The tracer, subgraphs, a `Stream` document, steps that make several records of one, workers,
+The graph edit tools, a trace of a subgraph, subgraphs, a `Stream` document, steps that make several records of one, workers,
 compute tracks, sources and storage.
 
 ## Checks

@@ -1,0 +1,289 @@
+"""The answers the Rust MCP server (``rust/recordstream``) is held to: ``recordstream-mcp``'s own, written to a file.
+
+A Rust test cannot call Python, so what the Python server answers is kept beside the Rust tests, in
+``rust/recordstream/tests/references/mcp_answers.json``: the tools it offers (those the Rust server has) and, for each
+case, the graph files written into an empty folder, the tool calls made there one after the other, the answer of
+each, and the files the folder holds afterwards. ``build()`` computes them; ``python tests/mcp_rust_references.py``
+writes them; ``tests/test_mcp_rust_references.py`` fails when the file on disk is no longer what ``build()``
+answers. A change of the server here therefore fails there first, and is carried over by writing the file again and
+making the Rust server agree.
+
+The ops are registered under ``twins.<Class>``: the Rust tests register theirs under the same names. They declare no
+entries, as a Rust op declares none. Every path is written ``{folder}/<name>``, and every time is ``None``.
+"""
+
+import asyncio
+import json
+import tempfile
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+from confluid import configurable
+from mcp.types import CallToolResult
+
+from recordstream import Record, mcp_server
+
+DATA = Path(__file__).resolve().parent.parent / "rust" / "recordstream" / "tests" / "references"
+FILE = DATA / "mcp_answers.json"
+#: The tools the Rust server has.
+RUST_TOOLS = ("describe_graph", "run_graph", "rerun_node", "set_setting")
+FOLDER = "{folder}"
+
+
+@configurable(name="twins.Times", category="op")
+class Times:
+    """Multiply the number.
+
+    Args:
+        factor: The multiplier.
+    """
+
+    __module__ = "twins"  # the dotted name the Rust twin is registered under
+
+    def __init__(self, factor: float = 2.0) -> None:
+        self.factor = factor
+
+    def __call__(self, record: Record) -> Record:
+        return {**record, "number": record["number"] * self.factor}
+
+
+@configurable(name="twins.Plus", category="op")
+class Plus:
+    """Add to the number.
+
+    Args:
+        amount: What is added.
+    """
+
+    __module__ = "twins"
+
+    def __init__(self, amount: float = 1.0) -> None:
+        self.amount = amount
+
+    def __call__(self, record: Record) -> Record:
+        return {**record, "number": record["number"] + self.amount}
+
+
+@configurable(name="twins.Keep", category="op")
+class Keep:
+    """Keep a record whose number is at least ``at_least``; drop the others.
+
+    Args:
+        at_least: The smallest number kept.
+    """
+
+    __module__ = "twins"
+
+    def __init__(self, at_least: float = 0.0) -> None:
+        self.at_least = at_least
+
+    def __call__(self, record: Record) -> Optional[Record]:
+        return record if record["number"] >= self.at_least else None
+
+
+NUMBERS = """\
+flow:
+  first:
+    op: !class:twins.Times {}
+  then:
+    op: !class:twins.Plus {}
+    from: first
+outputs: then
+app:
+  inputs:
+    - [Times, factor]
+"""
+DESCRIBED = """\
+flow:
+  first:
+    op: !class:twins.Times {}
+  then:
+    op: !class:twins.Plus {}
+app:
+  graph: frozen
+  inputs:
+    - [Times, factor]
+    - [Plus, amount]
+    - [Nowhere, x]
+    - [Plus, amout]
+    - [Plus, requires]
+    - just-a-word
+"""
+BRANCHES = """\
+flow:
+  first:
+    op: !class:twins.Times {}
+  side:
+    op: !class:twins.Plus {}
+    from: first
+    bind:
+      amount: first[number]
+  join:
+    from: first
+    merge_from: [side]
+  keep:
+    op: !class:twins.Keep {at_least: 100.0}
+"""
+RECORD = {"number": 3.0, "label": "x", "values": [1, 2.5], "none": None, "flag": True, "count": 4}
+
+Call = Tuple[str, Dict[str, Any]]
+
+
+def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
+    """Each case: its name, the files written into the empty folder, the calls made there."""
+    numbers = f"{FOLDER}/numbers.yaml"
+    branches = f"{FOLDER}/branches.yaml"
+    described = f"{FOLDER}/described.yaml"
+    return [
+        (
+            "describe",
+            {"described.yaml": DESCRIBED, "described.settings.yaml": "flow.first.op.factor: 3.0\namount: 0.5\n"},
+            [
+                ("describe_graph", {"graph": described}),
+                ("describe_graph", {"graph": f"{FOLDER}/absent.yaml"}),
+            ],
+        ),
+        (
+            "run_and_rerun",
+            {"numbers.yaml": NUMBERS},
+            [
+                ("run_graph", {"graph": numbers, "record": RECORD}),
+                ("rerun_node", {"run": "run-1", "node": "then", "params": {"amount": 4.0}}),
+                ("rerun_node", {"run": "run-1", "node": "first", "params": {}}),
+                ("rerun_node", {"run": "run-1", "node": "thn"}),
+                ("rerun_node", {"run": "run-9", "node": "then"}),
+            ],
+        ),
+        (
+            "params_for_one_run",
+            {"numbers.yaml": NUMBERS, "numbers.settings.yaml": "flow.first.op.factor: 5.0\n"},
+            [
+                ("run_graph", {"graph": numbers, "record": {"number": 3.0}}),
+                ("run_graph", {"graph": numbers, "record": {"number": 3.0}, "params": {"flow.first.op.factor": 10.0}}),
+                ("run_graph", {"graph": numbers, "record": {"number": 3.0}, "params": {"factor": 7.0}}),
+                ("run_graph", {"graph": numbers, "record": {"number": 3.0}, "params": {"flow.then.op.amount": 1.0}}),
+            ],
+        ),
+        (
+            "until",
+            {"numbers.yaml": NUMBERS},
+            [
+                ("run_graph", {"graph": numbers, "record": {"number": 3.0}, "until": "then"}),
+                ("rerun_node", {"run": "run-1", "node": "then"}),
+                ("run_graph", {"graph": numbers, "record": {"number": 3.0}, "until": "first"}),
+                ("rerun_node", {"run": "run-2", "node": "then"}),
+                ("run_graph", {"graph": numbers, "record": {"number": 3.0}, "until": "nowhere"}),
+            ],
+        ),
+        (
+            "branches",
+            {"branches.yaml": BRANCHES},
+            [
+                ("run_graph", {"graph": branches, "record": {"number": 3.0}}),
+                ("rerun_node", {"run": "run-1", "node": "keep", "params": {"at_least": 10.0}}),
+                ("rerun_node", {"run": "run-1", "node": "join", "params": {"at_least": 10.0}}),
+                ("rerun_node", {"run": "run-1", "node": "side"}),
+            ],
+        ),
+        (
+            "set_setting",
+            {"numbers.yaml": NUMBERS, "numbers.settings.yaml": "# kept\nflow.first.op.factor: 5.0\n"},
+            [
+                ("set_setting", {"graph": numbers, "key": "flow.first.op.factor", "value": 10.0}),
+                ("set_setting", {"graph": numbers, "key": "flow.then.op.amout", "value": 1.0}),
+                ("run_graph", {"graph": numbers, "record": {"number": 1.0}}),
+            ],
+        ),
+        (
+            "refusals",
+            {"numbers.yaml": NUMBERS},
+            [
+                ("run_graph", {"graph": numbers}),
+                ("run_graph", {"graph": numbers, "record": {"number": 1.0}, "file": "x.npy"}),
+                ("run_graph", {"graph": f"{FOLDER}/absent.yaml", "record": {"number": 1.0}}),
+                ("run_graph", {"graph": numbers, "record": {"number": 1.0}, "params": {"flow.then.op.amout": 1.0}}),
+            ],
+        ),
+        (
+            "runs_kept",
+            {"numbers.yaml": NUMBERS},
+            [("run_graph", {"graph": numbers, "record": {"number": float(n)}}) for n in range(1, 10)]
+            + [
+                ("rerun_node", {"run": "run-1", "node": "then"}),
+                ("rerun_node", {"run": "run-2", "node": "then"}),
+            ],
+        ),
+    ]
+
+
+def _in(value: Any, folder: str) -> Any:  # value: a tool's arguments
+    """``value`` with ``{folder}`` made the real folder."""
+    if isinstance(value, str):
+        return value.replace(FOLDER, folder)
+    if isinstance(value, dict):
+        return {key: _in(inner, folder) for key, inner in value.items()}
+    if isinstance(value, list):
+        return [_in(inner, folder) for inner in value]
+    return value
+
+
+def _out(value: Any, folder: str) -> Any:  # value: a tool's answer
+    """``value`` with the real folder written ``{folder}`` and every time ``None``."""
+    if isinstance(value, str):
+        return value.replace(folder, FOLDER)
+    if isinstance(value, dict):
+        return {key: None if key in ("ms", "total_ms") else _out(inner, folder) for key, inner in value.items()}
+    if isinstance(value, list):
+        return [_out(inner, folder) for inner in value]
+    return value
+
+
+def _call(tool: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+    answer = asyncio.run(mcp_server.server.call_tool(tool, arguments))
+    assert isinstance(answer, CallToolResult) and answer.is_error is False, answer
+    assert answer.structured_content is not None
+    return dict(answer.structured_content["result"])
+
+
+def _tools() -> List[Dict[str, Any]]:
+    """What the server says of the tools the Rust server has: name, description, input and output schema."""
+    tools = asyncio.run(mcp_server.server.list_tools())
+    return [
+        {
+            "name": tool.name,
+            "description": tool.description,
+            "inputSchema": tool.input_schema,
+            "outputSchema": tool.output_schema,
+        }
+        for tool in sorted(tools, key=lambda tool: RUST_TOOLS.index(tool.name) if tool.name in RUST_TOOLS else 99)
+        if tool.name in RUST_TOOLS
+    ]
+
+
+def build() -> Dict[str, Any]:
+    """Every answer, as the file holds it."""
+    cases = []
+    for name, files, calls in _cases():
+        mcp_server.RUNS.clear()
+        with tempfile.TemporaryDirectory() as made:
+            folder = str(Path(made).resolve())
+            for file, text in files.items():
+                (Path(folder) / file).write_text(text)
+            answered = [
+                [tool, arguments, _out(_call(tool, _in(arguments, folder)), folder)] for tool, arguments in calls
+            ]
+            after = {path.name: path.read_text() for path in sorted(Path(folder).iterdir())}
+        mcp_server.RUNS.clear()
+        cases.append({"name": name, "files": files, "calls": answered, "after": after})
+    return {"instructions": mcp_server.INSTRUCTIONS, "tools": _tools(), "cases": cases}
+
+
+def text() -> str:
+    """The file's text."""
+    return json.dumps(build(), indent=1, ensure_ascii=False) + "\n"
+
+
+if __name__ == "__main__":
+    DATA.mkdir(parents=True, exist_ok=True)
+    FILE.write_text(text())
+    print(f"wrote {FILE}")

@@ -38,6 +38,9 @@ fn main() -> Result<(), Error> {
 | `Op` | one operation on a record; a function `Record -> Result<Option<Record>, Error>` is one |
 | `FlowStep`, `Flow` | named steps with `from`, `merge_from` and `bind`, checked once and run record after record |
 | `Graph` | a `flow:` file with its settings file over it, each op built by confluid's registry under its Python class name |
+| `Tracer` | one record's run through a `Graph`, each node's visit kept; one node run again with new parameters |
+| `session` | `describe_graph`, `run_graph`, `rerun_node`, `set_setting`: a graph file described, run and set |
+| `mcp` | those four as MCP tools over stdio, `mcp::serve()`, answering as `recordstream-mcp` does |
 | `Error` | a refusal, sorted as Python sorts it: value, type, attribute, key, step reference |
 
 A step reads the step before it, or the one `from` names. `merge_from` adds the entries of other
@@ -54,6 +57,9 @@ crate offers an op to a graph by registering it under the Python class's dotted 
 crates it builds graphs with: the linker keeps a crate's registrations only with code of it the
 program uses. `fill(values)` hands values to every op declaring all their names.
 
+`mcp::serve()` is the server of a program a domain crate ships: the program names its op crates,
+then serves the four tools to an AI client over stdio.
+
 ## Where it differs from Python
 
 - An op names the parameters it takes (`Op::set_param`). A `bind` to any other parameter is
@@ -62,10 +68,13 @@ program uses. `fill(values)` hands values to every op declaring all their names.
 - A copy of a record shares its arrays and items, so a branch copies no payload.
 - `Graph` reads a `flow:` document only, and builds only its steps: a `contract:` beside them is
   read, never built.
+- A trace's check rows are always `ok` (a Rust op declares no entries), `in_place` is always
+  `false`, and `changed` compares values. The MCP server serves no edit tool and reads no file as
+  a record.
 
 ## What is not here yet
 
-The tracer, subgraphs, a `Stream` document, steps that make several records of one, workers,
+The graph edit tools, subgraphs, a `Stream` document, steps that make several records of one, workers,
 compute tracks, sources and storage.
 
 ## Checks

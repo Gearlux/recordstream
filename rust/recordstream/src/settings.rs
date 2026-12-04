@@ -28,6 +28,11 @@ pub(crate) const WIRED_SLOTS: [&str; 8] = [
 const RANGE_HALVES: [&str; 2] = ["__lo", "__hi"];
 const FLOW: &str = "flow";
 const OP: &str = "op";
+const APP: &str = "app";
+const INPUTS: &str = "inputs";
+const MODE: &str = "graph";
+/// What a graph lets a person change, by the word its `app: {graph: …}` gives.
+pub(crate) const GRAPH_MODES: [&str; 2] = ["editable", "settings-only"];
 
 /// One node of a graph: its name, its class and the parameters a value is typed into.
 pub(crate) struct SettingNode {
@@ -41,13 +46,17 @@ pub(crate) struct SettingNode {
 pub(crate) struct SettingField {
     pub(crate) param: String,
     pub(crate) key: String,
-    node: String,
+    pub(crate) node: String,
 }
 
 /// A graph's settings, as its `app:` block declares them.
-#[derive(Default)]
 pub(crate) struct Declared {
-    fields: Vec<SettingField>,
+    /// What the graph lets a person change (one of [`GRAPH_MODES`]).
+    pub(crate) mode: &'static str,
+    /// The located problem of every entry that names nothing, and of a mode word the graph does
+    /// not know.
+    pub(crate) problems: Vec<String>,
+    pub(crate) fields: Vec<SettingField>,
     /// `(node, param)` no setting can reach, with why.
     unaddressable: IndexMap<(String, String), String>,
     /// A parameter one node alone has → its setting's key.
@@ -123,20 +132,55 @@ fn field_param(param: &str, known: &[String]) -> Option<String> {
     })
 }
 
-/// The settings the graph `text` declares, resolved against its `nodes` (`declared_settings`).
-///
-/// An entry that names nothing is a problem Python lists and never refuses on loading; it is
-/// passed over here.
-pub(crate) fn declared_settings(text: &str, nodes: &[SettingNode]) -> Declared {
-    let Ok(Some(root)) = compose(text) else {
-        return Declared::default();
+/// What the graph `text` (the file `file`) lets a person change — its `app: {graph: …}` word,
+/// `editable` without one — and the located problem of a word that is not one of
+/// [`GRAPH_MODES`] (the graph is then `editable`): `graph_mode`.
+fn graph_mode(root: Option<&Node>, file: &str) -> (&'static str, Option<String>) {
+    let Some(word) = root
+        .and_then(|root| root.get(APP))
+        .and_then(|app| app.get(MODE))
+    else {
+        return (GRAPH_MODES[0], None);
+    };
+    if let Some(known) = GRAPH_MODES
+        .iter()
+        .find(|mode| word.scalar() == Some(**mode))
+    {
+        return (known, None);
+    }
+    let spelled = word.scalar().unwrap_or("a block");
+    (
+        GRAPH_MODES[0],
+        Some(format!(
+            "{}: graph: {spelled} is not what a graph lets a person change — one of: {}",
+            word.at(file),
+            GRAPH_MODES.join(", ")
+        )),
+    )
+}
+
+/// The settings the graph `text` (the file `file`) declares, resolved against its `nodes`
+/// (`declared_settings`). An entry that names nothing is a located problem, never a refusal.
+pub(crate) fn declared_settings(text: &str, file: &str, nodes: &[SettingNode]) -> Declared {
+    let root = compose(text).ok().flatten();
+    let (mode, mode_problem) = graph_mode(root.as_ref(), file);
+    let mut declared = Declared {
+        mode,
+        problems: mode_problem.into_iter().collect(),
+        fields: Vec::new(),
+        unaddressable: IndexMap::new(),
+        bare: IndexMap::new(),
+        ambiguous: IndexMap::new(),
+    };
+    let Some(root) = root else {
+        return declared;
     };
     let Some(Yaml::Seq(inputs)) = root
-        .get("app")
-        .and_then(|app| app.get("inputs"))
+        .get(APP)
+        .and_then(|app| app.get(INPUTS))
         .map(|n| &n.yaml)
     else {
-        return Declared::default();
+        return declared;
     };
     let top: Vec<&str> = root
         .pairs()
@@ -164,6 +208,14 @@ pub(crate) fn declared_settings(text: &str, nodes: &[SettingNode]) -> Declared {
             .or_default()
             .push(node.name.as_str());
     }
+    let mut classes: Vec<&str> = classed.iter().map(|node| short(&node.class_path)).collect();
+    classes.sort_unstable();
+    classes.dedup();
+    let classes = if classes.is_empty() {
+        "none".to_owned()
+    } else {
+        classes.join(", ")
+    };
     let owner = |node: &SettingNode| -> Option<String> {
         if steps.contains(&node.name.as_str()) {
             return Some(format!("{FLOW}.{}.{OP}", node.name));
@@ -174,12 +226,20 @@ pub(crate) fn declared_settings(text: &str, nodes: &[SettingNode]) -> Declared {
         (users[node.class_path.as_str()].len() == 1).then(|| short(&node.class_path).to_owned())
     };
 
-    let mut declared = Declared::default();
     for entry in inputs {
+        let loc = entry.at(file);
         let Some([class_name, param]) = app_entry(entry) else {
+            declared
+                .problems
+                .push(format!("{loc}: an app input is a [Class, param] pair"));
             continue;
         };
+        let spelled = format!("[{class_name}, {param}]");
         if param == GATE_PARAM {
+            declared.problems.push(format!(
+                "{loc}: the app input {spelled} is the gate a branch sets, not a setting — it is \
+                 never a field"
+            ));
             continue;
         }
         let matched: Vec<&SettingNode> = classed
@@ -188,11 +248,27 @@ pub(crate) fn declared_settings(text: &str, nodes: &[SettingNode]) -> Declared {
             .filter(|node| class_name == node.class_path || class_name == short(&node.class_path))
             .collect();
         let Some(first) = matched.first() else {
+            declared.problems.push(format!(
+                "{loc}: the app input {spelled} names no node of this graph (its classes are: \
+                 {classes})"
+            ));
             continue;
         };
         let Some(param) = field_param(param, &first.params) else {
+            let mut known: Vec<&str> = first.params.iter().map(String::as_str).collect();
+            known.sort_unstable();
+            let listed = if known.is_empty() {
+                "none".to_owned()
+            } else {
+                known.join(", ")
+            };
+            declared.problems.push(format!(
+                "{loc}: the app input {spelled} names no parameter of {class_name} (its \
+                 parameters are: {listed})"
+            ));
             continue;
         };
+        let mut shared: Vec<String> = Vec::new();
         for node in matched {
             let pair = (node.name.clone(), param.clone());
             if declared
@@ -218,9 +294,15 @@ pub(crate) fn declared_settings(text: &str, nodes: &[SettingNode]) -> Declared {
                         sharing.len(),
                         sharing.join(", ")
                     );
-                    declared.unaddressable.insert(pair, why);
+                    declared.unaddressable.insert(pair, why.clone());
+                    shared.push(why);
                 }
             }
+        }
+        if let Some(why) = shared.first() {
+            declared
+                .problems
+                .push(format!("{loc}: the app input {spelled} names {why}"));
         }
     }
 
@@ -360,26 +442,34 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// The refusal of every line of the settings `text` (the file `file`) that is not one of the
-/// graph `graph`'s settings (`read_settings`). A text that does not parse answers nothing here:
-/// loading it reports that, in the settings file.
+/// What a settings file sets: each setting a line names, with the keys down to its value in
+/// the text (one key, or an owner's block and its parameter).
+pub(crate) type Entries = Vec<(SettingField, Vec<String>)>;
+
+/// The settings the settings `text` (the file `file`) sets, and the refusal of every line that
+/// is not one of the graph `graph`'s settings (`read_settings`). A text that does not parse
+/// answers nothing here: loading it reports that, in the settings file.
 pub(crate) fn read_settings(
     text: &str,
     file: &str,
     declared: &Declared,
     graph: &str,
-) -> Vec<String> {
+) -> (Entries, Vec<String>) {
     let Ok(Some(root)) = compose(text) else {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     };
     let Some(pairs) = root.pairs() else {
-        return vec![format!(
-            "{}: a settings file maps each setting to its value, one per line \
-             (flow.<step>.op.<param>: value)",
-            root.at(file)
-        )];
+        return (
+            Vec::new(),
+            vec![format!(
+                "{}: a settings file maps each setting to its value, one per line \
+                 (flow.<step>.op.<param>: value)",
+                root.at(file)
+            )],
+        );
     };
     let reader = Reader::new(declared, graph);
+    let mut entries = Vec::new();
     let mut refused = Vec::new();
     for (key_node, value_node) in pairs {
         let key = key_node.scalar().unwrap_or_default();
@@ -398,18 +488,20 @@ pub(crate) fn read_settings(
             reader.owners.iter().any(|owner| owner == key) || reader.shared.contains_key(key);
         if let (true, Some(inner)) = (owned, value_node.pairs()) {
             for (inner_key, _) in inner {
-                let name = format!("{key}.{}", inner_key.scalar().unwrap_or_default());
-                if let Err(why) = reader.take(&name, &inner_key.at(file)) {
-                    refused.push(why);
+                let param = inner_key.scalar().unwrap_or_default();
+                match reader.take(&format!("{key}.{param}"), &inner_key.at(file)) {
+                    Ok(field) => entries.push((field, vec![key.to_owned(), param.to_owned()])),
+                    Err(why) => refused.push(why),
                 }
             }
             continue;
         }
-        if let Err(why) = reader.take(key, &loc) {
-            refused.push(why);
+        match reader.take(key, &loc) {
+            Ok(field) => entries.push((field, vec![key.to_owned()])),
+            Err(why) => refused.push(why),
         }
     }
-    refused
+    (entries, refused)
 }
 
 /// The setting a value for one run names, read as a line of the settings file `file` is.

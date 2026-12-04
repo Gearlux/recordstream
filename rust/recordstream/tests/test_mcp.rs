@@ -1,0 +1,366 @@
+//! The MCP server answers as `recordstream-mcp` does.
+//!
+//! `tests/references/mcp_answers.json` holds what the Python server answered, written by
+//! `tests/mcp_rust_references.py` (kept current by `tests/test_mcp_rust_references.py`): for each
+//! case, the files written into an empty folder, the tool calls made there and each answer, and
+//! the files afterwards. Each test below replays one case against [`Server`] and names it. The
+//! ops are the twins the reference file registers under `twins.<Class>`. Paths are written
+//! `{folder}/<name>` and every time is `null` on both sides.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use confluid::configurable;
+use recordstream::mcp::{serve_on, Server, INSTRUCTIONS, RUNS_KEPT};
+use recordstream::{Error, Op, Record, Value};
+use serde_json::{json, Value as Json};
+
+/// Multiply the number.
+#[configurable(name = "twins.Times", implements(recordstream::Op))]
+#[derive(Debug)]
+pub struct Times {
+    #[confluid(default = 2.0)]
+    pub factor: f64,
+}
+
+impl Op for Times {
+    fn call(&mut self, mut record: Record) -> Result<Option<Record>, Error> {
+        let number = record["number"].as_f64().unwrap_or(f64::NAN);
+        record.insert("number".into(), Value::from(number * self.factor));
+        Ok(Some(record))
+    }
+}
+
+/// Add to the number; `amount` can be bound.
+#[configurable(name = "twins.Plus", implements(recordstream::Op))]
+#[derive(Debug)]
+pub struct Plus {
+    #[confluid(default = 1.0)]
+    pub amount: f64,
+}
+
+impl Op for Plus {
+    fn call(&mut self, mut record: Record) -> Result<Option<Record>, Error> {
+        let number = record["number"].as_f64().unwrap_or(f64::NAN);
+        record.insert("number".into(), Value::from(number + self.amount));
+        Ok(Some(record))
+    }
+
+    fn set_param(&mut self, name: &str, value: Value) -> Result<(), Error> {
+        match (name, value.as_f64()) {
+            ("amount", Some(amount)) => {
+                self.amount = amount;
+                Ok(())
+            }
+            _ => Err(Error::Attribute(format!("Plus takes no {name}"))),
+        }
+    }
+}
+
+/// Keep a record whose number is at least `at_least`; drop the others.
+#[configurable(name = "twins.Keep", implements(recordstream::Op))]
+#[derive(Debug)]
+pub struct Keep {
+    #[confluid(default = 0.0)]
+    pub at_least: f64,
+}
+
+impl Op for Keep {
+    fn call(&mut self, record: Record) -> Result<Option<Record>, Error> {
+        let number = record["number"].as_f64().unwrap_or(f64::NAN);
+        Ok((number >= self.at_least).then_some(record))
+    }
+}
+
+const FOLDER: &str = "{folder}";
+
+/// An empty folder of its own, resolved, as Python's is: the answers name files by their
+/// resolved paths.
+fn folder() -> PathBuf {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "recordstream-mcp-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::SeqCst)
+    ));
+    std::fs::create_dir_all(&path).unwrap();
+    path.canonicalize().unwrap()
+}
+
+fn references() -> Json {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/references/mcp_answers.json");
+    serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap()
+}
+
+/// `value` with `from` written `to` in every text, and every time `null` when `times` is set.
+fn replaced(value: &Json, from: &str, to: &str, times: bool) -> Json {
+    match value {
+        Json::String(text) => json!(text.replace(from, to)),
+        Json::Array(members) => Json::Array(
+            members
+                .iter()
+                .map(|member| replaced(member, from, to, times))
+                .collect(),
+        ),
+        Json::Object(mapping) => Json::Object(
+            mapping
+                .iter()
+                .map(|(key, member)| {
+                    let member = if times && (key == "ms" || key == "total_ms") {
+                        Json::Null
+                    } else {
+                        replaced(member, from, to, times)
+                    };
+                    (key.clone(), member)
+                })
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+/// Replay the case `name` against a fresh server and compare every answer and the files after.
+fn replay(name: &str) {
+    let references = references();
+    let case = references["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["name"] == name)
+        .unwrap_or_else(|| panic!("no case {name}"));
+    let folder = folder();
+    let real = folder.to_string_lossy().into_owned();
+    for (file, text) in case["files"].as_object().unwrap() {
+        std::fs::write(folder.join(file), text.as_str().unwrap()).unwrap();
+    }
+    let mut server = Server::new();
+    for call in case["calls"].as_array().unwrap() {
+        let (tool, arguments, expected) = (call[0].as_str().unwrap(), &call[1], &call[2]);
+        let answer = server
+            .call_tool(tool, &replaced(arguments, FOLDER, &real, false))
+            .unwrap();
+        assert_eq!(
+            &replaced(&answer, &real, FOLDER, true),
+            expected,
+            "{name}: {tool} {arguments}"
+        );
+    }
+    let mut after = serde_json::Map::new();
+    let mut files: Vec<_> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    files.sort();
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap();
+        after.insert(
+            file.file_name().unwrap().to_string_lossy().into(),
+            json!(text),
+        );
+    }
+    assert_eq!(
+        Json::Object(after),
+        case["after"],
+        "{name}: the files afterwards"
+    );
+}
+
+// Python: mcp_rust_references.py case "describe" (test_mcp_server.py::
+// test_a_graph_is_described_by_its_nodes_and_settings, test_a_graph_that_is_not_there_names_the_file)
+#[test]
+fn a_graph_is_described_by_its_nodes_settings_values_and_problems() {
+    replay("describe");
+}
+
+// Python: case "run_and_rerun" (test_a_record_runs_through_the_graph_and_the_run_gets_an_id,
+// test_one_node_runs_again_by_the_runs_id, test_a_run_that_is_not_kept_is_refused_naming_the_runs_that_are)
+#[test]
+fn a_record_runs_and_one_node_runs_again_by_the_runs_id() {
+    replay("run_and_rerun");
+}
+
+// Python: case "params_for_one_run" (test_a_value_for_this_run_is_not_written)
+#[test]
+fn a_value_for_one_run_wins_over_the_settings_file_and_is_not_written() {
+    replay("params_for_one_run");
+}
+
+// Python: case "until" (Tracer.run's `until`, through run_graph)
+#[test]
+fn a_run_pauses_before_a_node_and_a_rerun_carries_on_from_it() {
+    replay("until");
+}
+
+// Python: case "branches" (a bind, a fan-in step without an op, a dropped record)
+#[test]
+fn a_graph_that_branches_binds_and_drops_is_traced_node_by_node() {
+    replay("branches");
+}
+
+// Python: case "set_setting" (test_a_setting_is_written_to_the_settings_file,
+// test_a_setting_that_is_none_names_the_settings)
+#[test]
+fn a_setting_is_written_to_the_settings_file_and_a_wrong_one_refused() {
+    replay("set_setting");
+}
+
+// Python: case "refusals" (test_a_run_needs_a_record_or_a_file_and_not_both)
+#[test]
+fn a_run_refuses_in_band() {
+    replay("refusals");
+}
+
+// Python: case "runs_kept" (test_only_the_last_runs_are_kept)
+#[test]
+fn only_the_last_runs_are_kept() {
+    replay("runs_kept");
+    assert_eq!(RUNS_KEPT, 8);
+}
+
+// Python: mcp_rust_references.py's `tools` (test_every_tool_says_what_it_does_and_names_its_arguments,
+// test_every_advertised_schema_is_one_a_strict_client_accepts)
+#[test]
+fn the_tools_are_offered_as_python_offers_them() {
+    assert_eq!(Server::tools(), references()["tools"]);
+}
+
+// Python: test_the_instructions_tell_a_model_where_to_start
+#[test]
+fn the_instructions_are_pythons_for_the_tools_there_are() {
+    let python = references()["instructions"].as_str().unwrap().to_owned();
+    let first: Vec<&str> = python.lines().take(4).collect();
+    assert_eq!(INSTRUCTIONS.lines().take(4).collect::<Vec<_>>(), first);
+    for tool in ["set_param", "add_step", "add_wire", "rename_node"] {
+        assert!(!INSTRUCTIONS.contains(tool), "{tool} is not a tool here");
+    }
+}
+
+// no Python twin: Python reads a file through its formats, the Rust crate has none
+#[test]
+fn a_file_for_the_record_is_refused_naming_it() {
+    let made = folder();
+    let graph = made.join("numbers.yaml");
+    std::fs::write(&graph, "flow:\n  first:\n    op: !class:twins.Times {}\n").unwrap();
+    let answer = Server::new()
+        .call_tool(
+            "run_graph",
+            &json!({"graph": graph.to_string_lossy(), "file": "capture.npy"}),
+        )
+        .unwrap();
+    let error = answer["error"].as_str().unwrap();
+    assert!(
+        error.starts_with("capture.npy: a file is read as a record by a format"),
+        "{error}"
+    );
+}
+
+// Python: test_a_value_a_class_refuses_on_a_rerun_keeps_the_run (the words are Rust's own)
+#[test]
+fn a_parameter_the_class_does_not_have_keeps_the_run() {
+    let made = folder();
+    let graph = made.join("numbers.yaml");
+    std::fs::write(
+        &graph,
+        "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n",
+    )
+    .unwrap();
+    let mut server = Server::new();
+    let path = graph.to_string_lossy();
+    server
+        .call_tool(
+            "run_graph",
+            &json!({"graph": path, "record": {"number": 3.0}}),
+        )
+        .unwrap();
+    let refused = server
+        .call_tool(
+            "rerun_node",
+            &json!({"run": "run-1", "node": "then", "params": {"amout": 4.0}}),
+        )
+        .unwrap();
+    assert_eq!(
+        refused["error"],
+        json!(format!(
+            "{path}:then: Plus takes no parameter 'amout' (its parameters are: amount)"
+        ))
+    );
+    let again = server
+        .call_tool(
+            "rerun_node",
+            &json!({"run": "run-1", "node": "then", "params": {"amount": 4.0}}),
+        )
+        .unwrap();
+    assert_eq!(again["result"][0]["number"]["value"], json!(10.0));
+}
+
+// no Python twin: the words are Rust confluid's own
+#[test]
+fn a_value_the_class_refuses_is_not_written() {
+    let made = folder();
+    let graph = made.join("numbers.yaml");
+    std::fs::write(
+        &graph,
+        "flow:\n  first:\n    op: !class:twins.Times {}\napp:\n  inputs:\n    - [Times, factor]\n",
+    )
+    .unwrap();
+    let answer = Server::new()
+        .call_tool(
+            "set_setting",
+            &json!({"graph": graph.to_string_lossy(), "key": "factor", "value": [1, 2]}),
+        )
+        .unwrap();
+    assert!(answer["error"].is_string(), "{answer}");
+    assert!(!made.join("numbers.settings.yaml").exists());
+}
+
+// Python: the SDK's stdio transport — one JSON-RPC message a line
+#[test]
+fn the_server_speaks_json_rpc_over_lines() {
+    let made = folder();
+    let graph = made.join("numbers.yaml");
+    std::fs::write(&graph, "flow:\n  first:\n    op: !class:twins.Times {}\n").unwrap();
+    let call = json!({
+        "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+        "params": {"name": "run_graph", "arguments": {"graph": graph.to_string_lossy(), "record": {"number": 1.5}}},
+    });
+    let input = [
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}),
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+        call,
+        json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "add_step", "arguments": {}}}),
+        json!({"jsonrpc": "2.0", "id": 5, "method": "resources/list"}),
+    ]
+    .iter()
+    .map(Json::to_string)
+    .collect::<Vec<_>>()
+    .join("\n")
+        + "\nnot json\n";
+    let mut output = Vec::new();
+    serve_on(input.as_bytes(), &mut output).unwrap();
+    let answers: Vec<Json> = String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(answers.len(), 6, "the notification is not answered");
+    assert_eq!(answers[0]["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(answers[0]["result"]["serverInfo"]["name"], "recordstream");
+    assert_eq!(answers[1]["result"]["tools"], Server::tools());
+    let result = &answers[2]["result"];
+    assert_eq!(result["isError"], false);
+    assert_eq!(
+        result["structuredContent"]["result"]["result"][0]["number"]["value"],
+        json!(3.0)
+    );
+    let text: Json = serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(text, result["structuredContent"]["result"]);
+    assert_eq!(answers[3]["result"]["isError"], true);
+    assert_eq!(
+        answers[3]["result"]["content"][0]["text"],
+        "Unknown tool: add_step"
+    );
+    assert_eq!(answers[4]["error"]["code"], -32601);
+    assert_eq!(answers[5]["error"]["code"], -32700);
+    assert!(answers[5]["id"].is_null());
+}
