@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **`recordstream-mcp`** (extra `recordstream[mcp]`, [docs/mcp.md](docs/mcp.md)): an MCP server offering the graph
+  session as eleven tools — `describe_graph`, `run_graph`, `rerun_node`, `set_setting`, `set_param`, `add_step`,
+  `remove_step`, `add_node`, `add_wire`, `remove_wire`, `rename_node`. A run is kept by an id, a refusal is answered
+  as `{"error": ...}`, and no app has to run. `import recordstream` does not import the MCP SDK.
 - **A graph's model and its edits** (`recordstream.flow.document`, [docs/document.md](docs/document.md)): `Graph.open`
   reads a graph file and its settings file, `graph.model` and `graph.check()` give its nodes, wires and located
   problems, and `set_param`, `add_step`, `remove_step`, `add_node`, `add_wire`, `remove_wires`, `rename_node` and the

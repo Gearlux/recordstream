@@ -72,7 +72,11 @@ torch = ["torch"]
 # names NO compute engine — `recordstream.keras` defaults KERAS_BACKEND to whichever of
 # torch/tensorflow/jax is actually installed, and the consumer's own extra picks one.
 keras = ["keras>=3.0"]
+# `recordstream-mcp` (recordstream/mcp_server.py): the graph session as MCP tools. The server class and the MCP SDK
+# (`mcp>=2.0`) come from `liquifai[mcp]`; 0.5.0 is the first liquifai with `liquifai.mcp`. Nothing else imports them.
+mcp = ["liquifai[mcp]>=0.5.0"]
 dev = [
+    "liquifai[mcp]>=0.5.0",
     # Release tooling: `python -m build` produces the sdist + wheel, `twine check`
     # validates the metadata PyPI will re-validate on upload.
     "build>=1.0.0",
@@ -189,6 +193,8 @@ recordstream-workflow = "recordstream.workflow"
 # runnable (a trainer, an evaluator, a DatasetProcessor, a workflow).
 [project.scripts]
 recordstream = "recordstream.cli:main"
+# The MCP server an MCP client starts (needs the `mcp` extra).
+recordstream-mcp = "recordstream.mcp_server:main"
 
 # Liquifai app registration: lets `liquifai-install-completions` discover this CLI via an
 # instant entry-point metadata read instead of a subprocess probe. Name = the binary name;
@@ -200,6 +206,9 @@ recordstream = "recordstream.cli:app"
 # RunConfig steps start (liquifai.completion.config_refs). Name = <class>.<parameter>; no class is imported.
 [project.entry-points."liquifai.config_refs"]
 "recordstream.workflow.RunConfig.config" = "recordstream.workflow:RunConfig"
+
+[tool.aisland]
+mcp-servers = ["recordstream-mcp"]   # the script an MCP client starts: `aisland setup` lists it in the clients' files
 
 # Which of this project's extras are ML FRAMEWORKS, for aisland's `framework` selection. Choosing a name
 # is what makes `aisland setup` add the matching extra to this project's install.

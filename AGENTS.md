@@ -25,7 +25,7 @@ numpy, Pillow, h5py, zarr, datasets, albumentations, psutil; `torch`, `keras`, `
 | batching | `collate.py`, `batch.py` (read-back), `keras.py`, `loaders.py` |
 | boundaries | `projection.py`, `uri.py`, `record_id.py`, `parts.py` (+ `graphs/box.yaml`), `labels.py`, `outputs.py`, `predictions.py` |
 | drawing | `describe.py`, `payloads.py` (`Raster`, `Overlay`, `Series`, `Scatter`, `Table`), `views.py` (`ImageView`), `summaries.py` |
-| runnables | `runnable.py`, `workflow.py`, `processing.py`, `resources.py`, `cli.py`; `discovery.py` |
+| runnables | `runnable.py`, `workflow.py`, `processing.py`, `resources.py`, `cli.py`; `discovery.py`; `mcp_server.py` (`recordstream-mcp`, needs the `mcp` extra) |
 
 `examples/*.py` are executed examples; `notebooks/01 - cat_exploration.ipynb` is the notebook. Docs pages (`docs/`),
 by topic: the record — `record-model`, `algorithm`, `kinds`, `image`, `augmentation`, `configure`; graphs — `graph`,
@@ -198,6 +198,12 @@ Each is a record of `docs/architecture.md`, by number.
   problem, then call the hooks (`_accepted`, `_members_shifted`, `_members_reordered`; `_renamed` after a rename)
   and replace the texts. The hooks do nothing here: no history, no saved baseline, no layout and no web import in
   this module (`TestNoEditorState`). An edit patches text through `flow/yamltext.py`, never dumps.
+- **The MCP server (`mcp_server.py`, `tests/test_mcp_server.py`, [`docs/mcp.md`](docs/mcp.md)):** one tool per
+  function of `flow/session.py`, with that function's arguments and answer and no rule of its own. A tool is wrapped
+  by `_in_band`: what the function raises is answered as `{"error": <its words>}`. Every argument carries a
+  `Field(description=…)`; an argument has ONE type (a union needs `anyOf`, which a strict client refuses — hence
+  `record` and `file`). A run is kept in `RUNS` by id, the last `RUNS_KEPT`. The module is the only one that imports
+  `liquifai.mcp` / `mcp`, and has no `from __future__ import annotations` (the SDK reads live annotations).
 - **A short class name is looked up one entry point at a time** (`flow/classes.py::resolve_target`,
   `tests/test_short_name_lookup.py`): never `load_configurables()` on a document path, never skip an entry point
   because its module is in `sys.modules` (another thread may be half-way through importing it). The list of entry

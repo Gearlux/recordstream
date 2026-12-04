@@ -441,6 +441,7 @@ wire evaluates it when it saves the graph and writes the resulting list into `na
 | [docs/graph-contract.md](https://github.com/Gearlux/recordstream/blob/main/docs/graph-contract.md) | what ONE graph must deliver — outputs (all required), the records of a delivered stream, `delivered:` written by the editor, the `classes` slot rule, and every refusal `check()` gives |
 | [docs/settings.md](https://github.com/Gearlux/recordstream/blob/main/docs/settings.md) | A graph's settings file: the `app:` block, `<graph>.settings.yaml` and how a line names its node, `load_graph`, the nodes of a graph (`setting_nodes`), reading and setting a setting in the text |
 | [docs/document.md](https://github.com/Gearlux/recordstream/blob/main/docs/document.md) | Changing a graph file from a script: `Graph.open`, the model and its check, every edit as a text patch (`set_param`, `add_step`, `remove_step`, `add_node`, `add_wire`, `rename_node`), `write`, the hooks a subclass overrides |
+| [docs/mcp.md](https://github.com/Gearlux/recordstream/blob/main/docs/mcp.md) | `recordstream-mcp` (`recordstream[mcp]`): the graph session as eleven MCP tools for an AI client — describe, run, rerun, set, add, remove, wire, rename |
 | [docs/session.md](https://github.com/Gearlux/recordstream/blob/main/docs/session.md) | Changing a graph file by one call (`set_param`, `add_step`, `remove_step`, `add_node`, `add_wire`, `remove_wire`, `rename_node`), and running a graph file on one record from a script or a tool: `describe_graph`, `run_graph` (a file or a record, values for one run), `rerun_node`, `set_setting` |
 | [docs/trace.md](https://github.com/Gearlux/recordstream/blob/main/docs/trace.md) | Tracing one record through a `Stream` or a `FlowGraph` (`Tracer`): the static check, pausing before a node, `step` / `resume`, rerunning one node through its constructor, looking inside a subgraph (`prep/grey`), the JSON trace, every refusal |
 | [docs/sources.md](https://github.com/Gearlux/recordstream/blob/main/docs/sources.md) | `HuggingFaceSource`, `FilesSource`, `DatasetSplit` train/val/test views, `RangeSource`, `ConcatSource`, `DifferenceSource` (one dataset less another's records), `GroupedFilesSource` (a folder of files, a group folder one record, another file of it per epoch), `GroupedSource` (the same over any source, the groups named by a groups file), `FileSelection` (the files of several folders, limited by depth, folders and files), `DrawSource` (a generator's settings drawn per record), Confluid `!ref:` sharing, dataset identity (`dataset_uri` / `dataset_url`), record ids (`record_ids`, `IdentifiedSource`) |
@@ -491,12 +492,13 @@ that needs it:
 |---|---|
 | `torch` | The pieces that genuinely produce tensors — the `ToTensor` op, `batch_tensor`, and the `classification_output` / `segmentation_output` builders |
 | `keras` | `recordstream.keras` — the `RecordSequence` `PyDataset` adapter and the `KERAS_BACKEND` ordering. Keras 3 is an API, so this names no compute engine; it runs on whichever of torch / TensorFlow / JAX you have |
+| `mcp` | `recordstream-mcp`, the MCP server offering the graph session as tools ([docs/mcp.md](https://github.com/Gearlux/recordstream/blob/main/docs/mcp.md)); installs the MCP SDK |
 
 ```bash
 pip install "recordstream[torch]"
 ```
 
-Everything else works without either. A `Stream` is map-style (`__len__`/`__getitem__`), so a
+Everything else works without any of them. A `Stream` is map-style (`__len__`/`__getitem__`), so a
 `DataLoader` still accepts one directly on a torch install; `batch_values`, `multi_hot` and the
 class-balance statistics return numpy, so a non-torch backend converts in one line. Reaching for
 `recordstream.ops.ToTensor` without the extra raises an `ImportError` naming it.

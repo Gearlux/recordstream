@@ -57,13 +57,6 @@ Completed items are not archived here — git history is the record.
   `value_to_image` with a stricter question of its own. Routing it through the view would give a 2-D tensor a
   picture and read a bare planes-first array by its shape — both change what a debugger shows. Decide first.
 
-- [ ] **`recordstream-mcp`: the graph session as MCP tools** @medium @feature — a console script behind
-  an extra `recordstream[mcp]` serving `recordstream/flow/session.py`'s eleven functions (`describe_graph`, `run_graph`,
-  `rerun_node`, `set_setting`, `set_param`, `add_step`, `remove_step`, `add_node`, `add_wire`, `remove_wire`,
-  `rename_node`) as tools. Depends on the
-  LLM-safe server base being importable without an app framework. Done: an MCP client lists the eleven tools, adds a step to a graph and
-  reruns one node of a graph with a new value.
-
 ## Parallel runs and compute
 
 - [ ] **`workers: auto` and the memory guard for the other parallel routes** @medium — `Stream.parallel`,

@@ -3701,3 +3701,25 @@ names. They hold no rule: what is refused, and in which words, is `Graph`'s. A c
 from disk, changed and written, with nothing held between two calls — so a tool needs no session object to edit.
 A rename is refused while a line of the settings file names the old node, as `Graph` refuses it. Pins:
 `tests/test_flow_session_edits.py`.
+
+## 53. The graph session is served to an AI client as tools, one per function (`recordstream-mcp`, 2026-12-04)
+
+**Context.** A graph can be described, run on one record and changed by eleven functions (`flow.session`, §52). An
+AI client reaches a program through MCP tools. The tools for graphs were planned inside a visual editor, which a
+client would then have to start and keep running to change one line of a YAML file.
+
+**Decision.** `recordstream/mcp_server.py` is an MCP server (`liquifai.mcp.LLMSafeMCPServer`) started as the console
+script `recordstream-mcp`, behind the extra `recordstream[mcp]`. It registers one tool per function of
+`flow.session`, with the function's arguments and answer. Three things are the server's own. A run is kept by id
+(`run-1`, …; the last eight), because a tool call cannot carry a run object. Every tool answers what its function
+raises as `{"error": <the function's words>}`, so a model reads the located refusal and corrects its call.
+`run_graph` takes the record as `record` or as `file`, two arguments of one type each, because a union in a schema
+is refused by strict clients.
+
+**Consequences.** A graph is changed by a client with nothing running but the server, in the environment that has
+the graph's classes. The server holds no graph between two calls and no rule of an edit. Runs are lost when the
+server stops. The MCP SDK is installed by the extra only, and `import recordstream` never reaches it.
+
+**What you may change.** The number of runs kept, and a tool for a function added to `flow.session`. Not: a rule
+of an edit or of a run in this module, a tool that raises, an argument with two types, or state on disk. Pins:
+`tests/test_mcp_server.py`.
