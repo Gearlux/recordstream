@@ -187,7 +187,6 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | an object beside the flow (`contract:`) | built | read, never built |
 | a host fills the window and the band | sets the built ops' attributes | `Graph::fill`, through confluid's slots |
 | a value for one run (`params`) | dumped by PyYAML into the line | spelled by the crate; the same value, maybe other text |
-| a class no crate registered | `Cannot resolve class: tests.Nowhere at <file>:3:9` | confluid quotes the name, `'tests.Nowhere'`, and puts a `{}` marker at the column after its mapping |
 
 ## What is not there yet
 

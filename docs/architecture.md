@@ -3255,7 +3255,7 @@ crate's registrations only with code of that crate the program uses: a host name
 with. Measured on a domain package's shipped two-step pane: its file, filled with seven windows and bands, answers in
 Rust what the Python graph answers, every note letter for letter and every number to 1e-9. The differences are rows
 of `docs/rust.md`: only a `flow:` document is read (no `Stream`, no subgraph, no `compute:` track), only flow steps
-are nodes, and confluid's Rust refusals quote a class name and place a `{}` marker at the column after its mapping.
+are nodes.
 
 **Example.** `Graph`'s documentation (`cargo test --doc`, from `rust/`): an op registered, a graph file loaded,
 filled and run. Usage: [`rust.md`](rust.md).

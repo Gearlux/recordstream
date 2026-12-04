@@ -259,8 +259,6 @@ fn a_document_with_nothing_to_run_through_is_refused() {
 }
 
 /// confluid's refusal, as the Python graph gives it: `Cannot resolve class: <name> at <file>:<line>:<col>`
-/// (Rust confluid quotes the name, `'tests.Nowhere'`, and places a `{}` marker at the column after
-/// its mapping: the line is held, the column is not)
 #[test]
 fn a_class_no_crate_registered_is_refused_naming_it_and_its_place() {
     let dir = folder();
@@ -270,9 +268,13 @@ fn a_class_no_crate_registered_is_refused_naming_it_and_its_place() {
         "flow:\n  first:\n    op: !class:tests.Nowhere {}\noutputs: first\n",
     );
     let error = refusal(Graph::load(&graph));
-    assert!(error.contains("Cannot resolve class"), "{error}");
-    assert!(error.contains("tests.Nowhere"), "{error}");
-    assert!(error.contains("lost.yaml:3:"), "{error}");
+    assert!(
+        error.contains(&format!(
+            "Cannot resolve class: tests.Nowhere at {}:3:9",
+            graph.display()
+        )),
+        "{error}"
+    );
 }
 
 #[test]
