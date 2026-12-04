@@ -3284,6 +3284,12 @@ chose the library and a domain program.
 - `session.rs`: `describe_graph`, `run_graph`, `rerun_node`, `set_setting` of `flow/session.py`. The settings
   module now reads the graph's mode and its located problems (`declared_settings`) and the entries a settings file
   sets (`read_settings`), as Python's do.
+- `document.rs`: `set_param` of `flow/document.py`'s `Graph`. A setting goes to the settings file; any other
+  parameter is patched where the marker writes it (`yamltext.rs`: `set_kwarg`, the marker located at its tag as
+  confluid locates it), every other byte kept. Python checks an edit by deriving the edited graph's model and refusing
+  a gained problem (`_commit`); that model is not in the crate, so here the edited graph must LOAD — its settings
+  read, every op built — and may keep, never gain, a refusal the graph had before. The user chose this check now and
+  the model's full check as the next step.
 - `mcp.rs`: `Server::call_tool` answers a tool as `_in_band` does, `{"error": ...}` for a refusal; `serve_on` speaks
   JSON-RPC a line at a time (the `initialize` handshake, `tools/list`, `tools/call`). The tools' descriptions and
   schemas are the Python server's, word for word.
@@ -3293,8 +3299,8 @@ server's: `tests/mcp_rust_references.py` makes the same calls on twin ops (regis
 sides, declaring no entries, as a Rust op declares none) and writes each answer with the times left out;
 `rust/recordstream/tests/test_mcp.rs` replays them and finds every answer equal. Where an answer cannot be the same
 is a row of `docs/rust.md`: a check row is always `ok`, `in_place` always `false` (an op takes its record by value),
-`changed` compares values, not objects, and a typed item is summarised by its text. The edit tools are not served:
-they need `flow/document.py`'s editor.
+`changed` compares values, not objects, and a typed item is summarised by its text. The other six edit tools are not served
+yet: the step edits need the step-rename and insert patches, the wire tools the model's sockets and wires.
 
 **Example.** `rust/recordstream/tests/test_mcp.rs::the_server_speaks_json_rpc_over_lines`. Usage:
 [`rust.md`](rust.md).

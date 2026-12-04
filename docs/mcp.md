@@ -15,7 +15,7 @@ A client is told to start the console script `recordstream-mcp` over stdio. For 
 
 The server imports the classes a graph names, so start it in the environment that has them installed.
 
-The Rust crate serves four of these tools (`describe_graph`, `run_graph`, `rerun_node`, `set_setting`) with the same
+The Rust crate serves five of these tools (`describe_graph`, `run_graph`, `rerun_node`, `set_setting`, `set_param`) with the same
 answers, from a program a domain crate builds with its ops: [rust.md](rust.md#the-graph-tools-over-mcp).
 
 ## The tools

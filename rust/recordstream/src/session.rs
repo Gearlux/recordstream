@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use confluid::{load_with, LoadInput, LoadOptions, Stage, ValueMapExt};
 use serde_json::{json, Map, Value as Json};
 
+use crate::document;
 use crate::error::{repr, Error};
 use crate::graph::{setting_nodes, Graph};
 use crate::settings::{
@@ -50,7 +51,7 @@ fn settings_file(graph: &Path, settings: Option<&Path>) -> PathBuf {
 }
 
 /// A file's text, refused as Python's `read_text` refuses.
-fn read_text(path: &Path) -> Result<String, Error> {
+pub(crate) fn read_text(path: &Path) -> Result<String, Error> {
     std::fs::read_to_string(path).map_err(|error| {
         let what = match error.kind() {
             std::io::ErrorKind::NotFound => "[Errno 2] No such file or directory".to_owned(),
@@ -174,4 +175,18 @@ pub fn set_setting(
     std::fs::write(&file, text)
         .map_err(|error| Error::Value(format!("{}: {error}", file.display())))?;
     Ok(file)
+}
+
+/// Set one parameter of one node and write it — a parameter the graph declares as a setting
+/// goes to the settings file beside the graph, any other is patched in the graph's own file —
+/// and answer `{node, files}`: the node and the files written.
+///
+/// The edited graph is loaded before anything is written: a parameter the class does not have,
+/// and a value it refuses, change nothing.
+pub fn set_param(graph: &Path, node: &str, param: &str, value: &Value) -> Result<Json, Error> {
+    let files: Vec<String> = document::set_param(graph, node, param, value)?
+        .iter()
+        .map(|file| file.to_string_lossy().into_owned())
+        .collect();
+    Ok(json!({"node": node, "files": files}))
 }

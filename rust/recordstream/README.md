@@ -39,8 +39,8 @@ fn main() -> Result<(), Error> {
 | `FlowStep`, `Flow` | named steps with `from`, `merge_from` and `bind`, checked once and run record after record |
 | `Graph` | a `flow:` file with its settings file over it, each op built by confluid's registry under its Python class name |
 | `Tracer` | one record's run through a `Graph`, each node's visit kept; one node run again with new parameters |
-| `session` | `describe_graph`, `run_graph`, `rerun_node`, `set_setting`: a graph file described, run and set |
-| `mcp` | those four as MCP tools over stdio, `mcp::serve()`, answering as `recordstream-mcp` does |
+| `session` | `describe_graph`, `run_graph`, `rerun_node`, `set_setting`, `set_param`: a graph file described, run and set |
+| `mcp` | those five as MCP tools over stdio, `mcp::serve()`, answering as `recordstream-mcp` does |
 | `Error` | a refusal, sorted as Python sorts it: value, type, attribute, key, step reference |
 
 A step reads the step before it, or the one `from` names. `merge_from` adds the entries of other
@@ -58,7 +58,7 @@ crates it builds graphs with: the linker keeps a crate's registrations only with
 program uses. `fill(values)` hands values to every op declaring all their names.
 
 `mcp::serve()` is the server of a program a domain crate ships: the program names its op crates,
-then serves the four tools to an AI client over stdio.
+then serves the five tools to an AI client over stdio.
 
 ## Where it differs from Python
 

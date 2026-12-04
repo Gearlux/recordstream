@@ -174,6 +174,54 @@
     "title": "set_settingOutput",
     "type": "object"
    }
+  },
+  {
+   "name": "set_param",
+   "description": "Set one parameter of one node and write it: a declared setting goes to the settings file, any other parameter\ninto the graph's own file. Answers the node and the files written.",
+   "inputSchema": {
+    "properties": {
+     "graph": {
+      "description": "Path of the graph's YAML file.",
+      "title": "Graph",
+      "type": "string"
+     },
+     "node": {
+      "description": "The node, named as describe_graph names it.",
+      "title": "Node",
+      "type": "string"
+     },
+     "param": {
+      "description": "A constructor parameter of the node's class.",
+      "title": "Param",
+      "type": "string"
+     },
+     "value": {
+      "description": "Its value: a number, a text, a list or a mapping.",
+      "title": "Value"
+     }
+    },
+    "required": [
+     "graph",
+     "node",
+     "param",
+     "value"
+    ],
+    "title": "set_paramArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "object"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "set_paramOutput",
+    "type": "object"
+   }
   }
  ],
  "cases": [
@@ -2305,6 +2353,414 @@
    "after": {
     "numbers.settings.yaml": "# kept\nflow.first.op.factor: 10.0\n",
     "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n"
+   }
+  },
+  {
+   "name": "set_param",
+   "files": {
+    "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n"
+   },
+   "calls": [
+    [
+     "set_param",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "node": "then",
+      "param": "amount",
+      "value": 5.0
+     },
+     {
+      "node": "then",
+      "files": [
+       "{folder}/numbers.yaml"
+      ]
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "node": "first",
+      "param": "factor",
+      "value": 3.0
+     },
+     {
+      "node": "first",
+      "files": [
+       "{folder}/numbers.settings.yaml"
+      ]
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "node": "then",
+      "param": "amout",
+      "value": 5.0
+     },
+     {
+      "error": "then has no parameter 'amout' (its parameters are: ['amount'])"
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "node": "thn",
+      "param": "amount",
+      "value": 5.0
+     },
+     {
+      "error": "no node 'thn' (the nodes are: ['first', 'then'])"
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/numbers.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 3.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 5.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 8.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 8.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ]
+   ],
+   "after": {
+    "numbers.settings.yaml": "flow.first.op.factor: 3.0\n",
+    "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {amount: 5.0}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n"
+   }
+  },
+  {
+   "name": "set_param_shapes",
+   "files": {
+    "shapes.yaml": "# a comment every edit keeps\nflow:\n  first:\n    op: !class:twins.Times\n  then:\n    op: !class:twins.Plus\n      amount: 2.0  # kept\n    from: first\n  keep:\n    op: !class:twins.Keep {at_least: 100.0}\n    from: then\noutputs: keep\n"
+   },
+   "calls": [
+    [
+     "set_param",
+     {
+      "graph": "{folder}/shapes.yaml",
+      "node": "first",
+      "param": "factor",
+      "value": 3.0
+     },
+     {
+      "node": "first",
+      "files": [
+       "{folder}/shapes.yaml"
+      ]
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/shapes.yaml",
+      "node": "then",
+      "param": "amount",
+      "value": 4.0
+     },
+     {
+      "node": "then",
+      "files": [
+       "{folder}/shapes.yaml"
+      ]
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/shapes.yaml",
+      "node": "keep",
+      "param": "at_least",
+      "value": 5.0
+     },
+     {
+      "node": "keep",
+      "files": [
+       "{folder}/shapes.yaml"
+      ]
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/shapes.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/shapes.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "keep",
+        "op": "Keep",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 3.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 4.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 7.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "keep",
+        "op": "Keep",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "at_least": 5.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 7.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 7.0
+         }
+        },
+        "changed": [],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 7.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ]
+   ],
+   "after": {
+    "shapes.yaml": "# a comment every edit keeps\nflow:\n  first:\n    op: !class:twins.Times {factor: 3.0}\n  then:\n    op: !class:twins.Plus\n      amount: 4.0  # kept\n    from: first\n  keep:\n    op: !class:twins.Keep {at_least: 5.0}\n    from: then\noutputs: keep\n"
+   }
+  },
+  {
+   "name": "set_param_locked",
+   "files": {
+    "locked.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  graph: settings-only\n  inputs:\n    - [Times, factor]\n"
+   },
+   "calls": [
+    [
+     "set_param",
+     {
+      "graph": "{folder}/locked.yaml",
+      "node": "then",
+      "param": "amount",
+      "value": 5.0
+     },
+     {
+      "error": "locked offers its settings only — its graph is fixed where it is shipped"
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/locked.yaml",
+      "node": "first",
+      "param": "factor",
+      "value": 3.0
+     },
+     {
+      "node": "first",
+      "files": [
+       "{folder}/locked.settings.yaml"
+      ]
+     }
+    ]
+   ],
+   "after": {
+    "locked.settings.yaml": "flow.first.op.factor: 3.0\n",
+    "locked.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  graph: settings-only\n  inputs:\n    - [Times, factor]\n"
    }
   },
   {

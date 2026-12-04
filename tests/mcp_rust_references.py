@@ -26,7 +26,7 @@ from recordstream import Record, mcp_server
 DATA = Path(__file__).resolve().parent.parent / "rust" / "recordstream" / "tests" / "references"
 FILE = DATA / "mcp_answers.json"
 #: The tools the Rust server has.
-RUST_TOOLS = ("describe_graph", "run_graph", "rerun_node", "set_setting")
+RUST_TOOLS = ("describe_graph", "run_graph", "rerun_node", "set_setting", "set_param")
 FOLDER = "{folder}"
 
 
@@ -124,6 +124,33 @@ flow:
   keep:
     op: !class:twins.Keep {at_least: 100.0}
 """
+SHAPES = """\
+# a comment every edit keeps
+flow:
+  first:
+    op: !class:twins.Times
+  then:
+    op: !class:twins.Plus
+      amount: 2.0  # kept
+    from: first
+  keep:
+    op: !class:twins.Keep {at_least: 100.0}
+    from: then
+outputs: keep
+"""
+LOCKED = """\
+flow:
+  first:
+    op: !class:twins.Times {}
+  then:
+    op: !class:twins.Plus {}
+    from: first
+outputs: then
+app:
+  graph: settings-only
+  inputs:
+    - [Times, factor]
+"""
 RECORD = {"number": 3.0, "label": "x", "values": [1, 2.5], "none": None, "flag": True, "count": 4}
 
 Call = Tuple[str, Dict[str, Any]]
@@ -192,6 +219,35 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
                 ("set_setting", {"graph": numbers, "key": "flow.first.op.factor", "value": 10.0}),
                 ("set_setting", {"graph": numbers, "key": "flow.then.op.amout", "value": 1.0}),
                 ("run_graph", {"graph": numbers, "record": {"number": 1.0}}),
+            ],
+        ),
+        (
+            "set_param",
+            {"numbers.yaml": NUMBERS},
+            [
+                ("set_param", {"graph": numbers, "node": "then", "param": "amount", "value": 5.0}),
+                ("set_param", {"graph": numbers, "node": "first", "param": "factor", "value": 3.0}),
+                ("set_param", {"graph": numbers, "node": "then", "param": "amout", "value": 5.0}),
+                ("set_param", {"graph": numbers, "node": "thn", "param": "amount", "value": 5.0}),
+                ("run_graph", {"graph": numbers, "record": {"number": 1.0}}),
+            ],
+        ),
+        (
+            "set_param_shapes",
+            {"shapes.yaml": SHAPES},
+            [
+                ("set_param", {"graph": f"{FOLDER}/shapes.yaml", "node": "first", "param": "factor", "value": 3.0}),
+                ("set_param", {"graph": f"{FOLDER}/shapes.yaml", "node": "then", "param": "amount", "value": 4.0}),
+                ("set_param", {"graph": f"{FOLDER}/shapes.yaml", "node": "keep", "param": "at_least", "value": 5.0}),
+                ("run_graph", {"graph": f"{FOLDER}/shapes.yaml", "record": {"number": 1.0}}),
+            ],
+        ),
+        (
+            "set_param_locked",
+            {"locked.yaml": LOCKED},
+            [
+                ("set_param", {"graph": f"{FOLDER}/locked.yaml", "node": "then", "param": "amount", "value": 5.0}),
+                ("set_param", {"graph": f"{FOLDER}/locked.yaml", "node": "first", "param": "factor", "value": 3.0}),
             ],
         ),
         (

@@ -92,6 +92,41 @@ pub(crate) fn repr_list<'a>(names: impl IntoIterator<Item = &'a str>) -> String 
     out
 }
 
+/// `value` as Python's `repr()` writes the JSON value it stands for: `5.0`, `'x'`, `[1, 'a']`,
+/// `{'k': None}`, `True`.
+pub(crate) fn value_repr(value: &crate::value::Value) -> String {
+    use crate::value::Value;
+    match value {
+        Value::Null => "None".to_owned(),
+        Value::Bool(true) => "True".to_owned(),
+        Value::Bool(false) => "False".to_owned(),
+        Value::Int(number) => number.to_string(),
+        Value::Float(number) if number.is_nan() => "nan".to_owned(),
+        Value::Float(number) if number.is_infinite() => {
+            if *number > 0.0 { "inf" } else { "-inf" }.to_owned()
+        }
+        Value::Float(number) => format!("{number:?}"),
+        Value::Text(text) => repr(text),
+        Value::List(members) => format!(
+            "[{}]",
+            members
+                .iter()
+                .map(value_repr)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Value::Map(record) => format!(
+            "{{{}}}",
+            record
+                .iter()
+                .map(|(key, member)| format!("{}: {}", repr(key), value_repr(member)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        other => format!("<{}>", other.type_name()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{repr, repr_list};

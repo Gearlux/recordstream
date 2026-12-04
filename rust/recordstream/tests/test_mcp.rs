@@ -204,6 +204,49 @@ fn a_setting_is_written_to_the_settings_file_and_a_wrong_one_refused() {
     replay("set_setting");
 }
 
+// Python: case "set_param" (test_flow_session_edits.py::TestSettingAParameter: every test of it)
+#[test]
+fn a_parameter_is_written_into_the_graph_and_a_setting_into_the_settings_file() {
+    replay("set_param");
+}
+
+// Python: case "set_param_shapes" (test_flow_document_document.py::
+// test_a_param_the_file_left_at_its_default_is_inserted_under_the_node, TestPatcher)
+#[test]
+fn a_parameter_is_patched_in_each_form_a_marker_is_written_in() {
+    replay("set_param_shapes");
+}
+
+// Python: case "set_param_locked" (test_flow_settings.py — a settings-only graph takes its
+// settings and refuses every other change)
+#[test]
+fn a_settings_only_graph_takes_a_setting_and_refuses_a_parameter() {
+    replay("set_param_locked");
+}
+
+// Python: case "set_param_shapes" before its pydantic refusal was taken out (the words after
+// "refused at <loc>:" are Rust confluid's own)
+#[test]
+fn a_parameter_value_the_class_refuses_is_not_written() {
+    let made = folder();
+    let graph = made.join("numbers.yaml");
+    let text = "flow:\n  keep:\n    op: !class:twins.Keep {at_least: 1.0}\n";
+    std::fs::write(&graph, text).unwrap();
+    let path = graph.to_string_lossy();
+    let answer = Server::new()
+        .call_tool(
+            "set_param",
+            &json!({"graph": path, "node": "keep", "param": "at_least", "value": "x"}),
+        )
+        .unwrap();
+    let error = answer["error"].as_str().unwrap();
+    assert!(
+        error.starts_with(&format!("keep.at_least = 'x' refused at {path}:3:9: ")),
+        "{error}"
+    );
+    assert_eq!(std::fs::read_to_string(&graph).unwrap(), text);
+}
+
 // Python: case "refusals" (test_a_run_needs_a_record_or_a_file_and_not_both)
 #[test]
 fn a_run_refuses_in_band() {
@@ -230,7 +273,7 @@ fn the_instructions_are_pythons_for_the_tools_there_are() {
     let python = references()["instructions"].as_str().unwrap().to_owned();
     let first: Vec<&str> = python.lines().take(4).collect();
     assert_eq!(INSTRUCTIONS.lines().take(4).collect::<Vec<_>>(), first);
-    for tool in ["set_param", "add_step", "add_wire", "rename_node"] {
+    for tool in ["add_step", "add_wire", "rename_node"] {
         assert!(!INSTRUCTIONS.contains(tool), "{tool} is not a tool here");
     }
 }

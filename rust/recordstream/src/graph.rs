@@ -168,22 +168,41 @@ impl Graph {
         file: &Path,
         held: Option<String>,
     ) -> Result<Self, Error> {
+        Self::load_texts(graph, None, file, held)
+    }
+
+    /// [`Graph::load_held`] with the graph's own text `text` read in place of its file when
+    /// given: an edit's candidate, loaded before it is written.
+    pub(crate) fn load_texts(
+        graph: &Path,
+        text: Option<&str>,
+        file: &Path,
+        held: Option<String>,
+    ) -> Result<Self, Error> {
         let held = match held {
             Some(text) => Some(text),
             None => file.is_file().then(|| read(file)).transpose()?,
         };
         let whole = absolute(graph)?;
+        let mut texts = HashMap::new();
+        if let Some(text) = text {
+            texts.insert(whole.clone(), text.to_owned());
+        }
         let document = match held {
-            None => load(LoadInput::Path(whole), None)?,
-            Some(text) => {
+            None => load(LoadInput::Path(whole), Some(texts))?,
+            Some(held) => {
                 let file = absolute(file)?;
+                let graph_text = match text {
+                    Some(text) => text.to_owned(),
+                    None => read(graph)?,
+                };
                 let declared = declared_settings(
-                    &read(graph)?,
+                    &graph_text,
                     &graph.to_string_lossy(),
-                    &setting_nodes(graph)?,
+                    &setting_nodes_in(graph, text)?,
                 );
                 let (_, refused) = read_settings(
-                    &text,
+                    &held,
                     &file.to_string_lossy(),
                     &declared,
                     &graph_name(&file),
@@ -192,7 +211,8 @@ impl Graph {
                     return Err(Error::Value(refused.join("\n")));
                 }
                 let (wrapper, wrapper_text) = composed(&whole, &file);
-                let texts = HashMap::from([(wrapper.clone(), wrapper_text), (file, text)]);
+                texts.insert(wrapper.clone(), wrapper_text);
+                texts.insert(file, held);
                 load(LoadInput::Path(wrapper), Some(texts))?
             }
         };
@@ -470,7 +490,18 @@ fn build_op(marker: TargetMarker) -> Result<(SharedOp, SharedObject), Error> {
 /// The flow steps of the graph at `graph`, each with its class and the parameters a value is
 /// typed into (`setting_nodes`, for a flow's steps). Nothing is built.
 pub(crate) fn setting_nodes(graph: &Path) -> Result<Vec<SettingNode>, Error> {
-    let options = LoadOptions::default().until(Stage::Document);
+    setting_nodes_in(graph, None)
+}
+
+/// [`setting_nodes`] of the graph's text `text`, read in place of its file when given.
+pub(crate) fn setting_nodes_in(
+    graph: &Path,
+    text: Option<&str>,
+) -> Result<Vec<SettingNode>, Error> {
+    let mut options = LoadOptions::default().until(Stage::Document);
+    if let Some(text) = text {
+        options.texts = Some(HashMap::from([(absolute(graph)?, text.to_owned())]));
+    }
     let document =
         load_with(LoadInput::Path(absolute(graph)?), &options).map_err(confluid_error)?;
     let Some(confluid::Value::Map(flow)) = document.as_map().and_then(|top| top.get_str("flow"))
@@ -533,7 +564,7 @@ fn read(path: &Path) -> Result<String, Error> {
 
 /// `path` made absolute, its folder's links resolved (Python's `Path.resolve()`); the file
 /// itself need not be there.
-fn absolute(path: &Path) -> Result<PathBuf, Error> {
+pub(crate) fn absolute(path: &Path) -> Result<PathBuf, Error> {
     let name = path.file_name().unwrap_or_default();
     let folder = match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),

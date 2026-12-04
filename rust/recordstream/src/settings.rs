@@ -32,7 +32,12 @@ const APP: &str = "app";
 const INPUTS: &str = "inputs";
 const MODE: &str = "graph";
 /// What a graph lets a person change, by the word its `app: {graph: …}` gives.
-pub(crate) const GRAPH_MODES: [&str; 2] = ["editable", "settings-only"];
+pub(crate) const GRAPH_MODES: [&str; 2] = ["editable", SETTINGS_ONLY];
+/// The mode of a graph that offers its settings only: every other change is refused.
+pub(crate) const SETTINGS_ONLY: &str = "settings-only";
+/// The refusal of a change to a graph that offers its settings only.
+pub(crate) const LOCKED: &str =
+    "{name} offers its settings only — its graph is fixed where it is shipped";
 
 /// One node of a graph: its name, its class and the parameters a value is typed into.
 pub(crate) struct SettingNode {
@@ -58,7 +63,7 @@ pub(crate) struct Declared {
     pub(crate) problems: Vec<String>,
     pub(crate) fields: Vec<SettingField>,
     /// `(node, param)` no setting can reach, with why.
-    unaddressable: IndexMap<(String, String), String>,
+    pub(crate) unaddressable: IndexMap<(String, String), String>,
     /// A parameter one node alone has → its setting's key.
     bare: IndexMap<String, String>,
     /// A declared parameter several nodes have → why a bare line is refused.

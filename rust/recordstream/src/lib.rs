@@ -22,6 +22,7 @@
 //! # Ok::<(), Error>(())
 //! ```
 
+mod document;
 mod error;
 mod flow;
 mod graph;

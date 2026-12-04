@@ -13,7 +13,7 @@ is a plain `dict` of typed values: sources yield records, ONE per-record step-gr
 `recordstream` command (`run`, the default; `compute status` / `calibrate`). Depends on confluid, loggair, liquifai,
 numpy, Pillow, h5py, zarr, datasets, albumentations, psutil; `torch`, `keras`, `vision`, `notebook` are extras.
 A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record model, the step kernel, a `flow:`
-graph file loaded with its settings, its trace, and four of the MCP server's tools as a library.
+graph file loaded with its settings, its trace, and five of the MCP server's tools as a library.
 
 ## Structure
 
@@ -36,8 +36,8 @@ by topic: the record — `record-model`, `algorithm`, `kinds`, `image`, `augment
 `architecture`.
 
 `rust/Cargo.toml` joins `rust/recordstream` (`src/`: `value`, `resolve`, `flow`, `error`, `graph`, `settings`,
-`yamltext`, `trace`, `session`, `mcp`; `examples/`; integration suites in `tests/`, the Python server's answers in
-`tests/references/`).
+`yamltext`, `trace`, `session`, `document`, `mcp`; `examples/`; integration suites in `tests/`, the Python server's
+answers in `tests/references/`).
 
 ## Architecture decisions
 
@@ -414,9 +414,10 @@ Usage: [`docs/views.md`](docs/views.md). Say which "view" is meant: a view SOURC
 - **The graph tools are `mcp.rs` (§56):** their answers are the Python server's, held to
   `rust/recordstream/tests/references/mcp_answers.json`, which `tests/mcp_rust_references.py` writes
   (`python tests/mcp_rust_references.py`) and `tests/test_mcp_rust_references.py` keeps current. A change to
-  `mcp_server.py`, `flow/session.py` or `flow/trace.py` that changes an answer is a change to both: write the file
-  again, then make the crate agree. The crate serves from no program of its own: a domain crate's program names its
-  op crates and calls `mcp::serve()`.
+  `mcp_server.py`, `flow/session.py`, `flow/document.py` or `flow/trace.py` that changes an answer is a change to
+  both: write the file again, then make the crate agree. An edit (`document.rs`) patches the text where it changes
+  (`yamltext.rs`) and writes nothing until the edited graph loads. The crate serves from no program of its own: a
+  domain crate's program names its op crates and calls `mcp::serve()`.
 - The crate imports no Python and the package does not load it. It names no domain, like the package.
 - Gates of a change under `rust/`, from `rust/`: `cargo fmt --all -- --check`, `cargo clippy --all-targets
   --all-features -- -D warnings`, `cargo test --all-features`, `cargo test`, `RUSTDOCFLAGS="-D warnings" cargo doc

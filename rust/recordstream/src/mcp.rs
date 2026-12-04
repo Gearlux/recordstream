@@ -1,5 +1,5 @@
 //! The graph session as MCP tools over stdio — `mcp_server.py`'s server, for the tools the Rust
-//! crate has: `describe_graph`, `run_graph`, `rerun_node` and `set_setting`.
+//! crate has: `describe_graph`, `run_graph`, `rerun_node`, `set_setting` and `set_param`.
 //!
 //! A tool calls its [`session`] function and answers its JSON; a refusal is
 //! answered in-band (`{"error": ...}`, the function's own words), never raised. A run is kept by
@@ -37,9 +37,10 @@ Tools over recordstream graph files (YAML): describe, run on one record, and cha
 Start with describe_graph: the graph's nodes (by name), its settings and its problems. run_graph sends one record
 (or one file) through the graph and answers a trace — per node its status, time and what it changed, arrays
 summarised — with a `run` id; rerun_node runs one node of that run again with new parameters, writing nothing.
-To change a graph: set_setting for a value, in the settings file beside it. It is checked first and written at
-once; it answers the file written. Every tool answers {\"error\": \"...\"} instead of raising: the message names
-the file, line and column, and what to use instead.
+To change a graph: set_setting / set_param for a value — a setting in the settings file beside it, any other
+parameter in the graph's own file. Each is checked first and written at once; it answers the files written. Every
+tool answers {\"error\": \"...\"} instead of raising: the message names the file, line and column, and what to
+use instead.
 ";
 
 /// The protocol revisions the `initialize` handshake agrees on, oldest first.
@@ -161,6 +162,21 @@ impl Server {
                 }),
                 &["graph", "key", "value"],
             ),
+            tool(
+                "set_param",
+                "Set one parameter of one node and write it: a declared setting goes to the settings file, any other parameter\n\
+                 into the graph's own file. Answers the node and the files written.",
+                json!({
+                    "graph": graph,
+                    "node": text("Node", "The node, named as describe_graph names it.", None),
+                    "param": text("Param", "A constructor parameter of the node's class.", None),
+                    "value": {
+                        "description": "Its value: a number, a text, a list or a mapping.",
+                        "title": "Value",
+                    },
+                }),
+                &["graph", "node", "param", "value"],
+            ),
         ])
     }
 
@@ -193,6 +209,15 @@ impl Server {
                     .ok_or_else(|| "set_setting: the argument 'value' is required".to_owned())?;
                 session::set_setting(Path::new(&graph), &key, &value_of(value), None)
                     .map(|file| json!({"file": file.to_string_lossy()}))
+            }
+            "set_param" => {
+                let graph = text(arguments, "graph", None)?;
+                let node = text(arguments, "node", None)?;
+                let param = text(arguments, "param", None)?;
+                let value = arguments
+                    .get("value")
+                    .ok_or_else(|| "set_param: the argument 'value' is required".to_owned())?;
+                session::set_param(Path::new(&graph), &node, &param, &value_of(value))
             }
             other => return Err(format!("Unknown tool: {other}")),
         };
