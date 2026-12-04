@@ -3680,7 +3680,7 @@ lines over what exists: `setting_nodes` and `read_settings` to describe, `load_g
 `Tracer.rerun_from` to rerun, the text patcher to set. A value for one run is a settings line laid over the file in
 memory (`load_graph(text=)`), so it is named, checked and delivered exactly as a line of the file is, and nothing is
 written. The record is a record, or a file read through the format registry (`ReadFile`). The module changes a
-settings file only; changing a graph's own file (a step added, a wire moved) is not here. Pins:
+settings file only through these four. Pins:
 `tests/test_flow_session.py`.
 
 **Amendment 2026-12-04 — the model and the edits of a graph are here too (`recordstream.flow.document`).** The class
@@ -3693,3 +3693,11 @@ file — as a subclass. The two meet in hooks `Graph._commit` calls after an edi
 around them); in `Graph` they do nothing. `Graph.write()` compares with the disk at that moment and keeps no
 baseline. Not here: a history, a drawing's positions, a web import. Pins: `tests/test_flow_graph.py`,
 `tests/test_flow_document_*.py`.
+
+**Amendment 2026-12-04 — the graph itself is changed by one call an edit (`flow.session`).** `set_param`,
+`add_step`, `remove_step`, `add_node`, `add_wire`, `remove_wire` and `rename_node` each open the graph as a `Graph`,
+make one of its edits, write the files it changed and answer plain JSON: the `files` written and the `node` the edit
+names. They hold no rule: what is refused, and in which words, is `Graph`'s. A call is whole — the graph is read
+from disk, changed and written, with nothing held between two calls — so a tool needs no session object to edit.
+A rename is refused while a line of the settings file names the old node, as `Graph` refuses it. Pins:
+`tests/test_flow_session_edits.py`.

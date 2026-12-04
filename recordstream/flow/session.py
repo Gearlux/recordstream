@@ -1,4 +1,4 @@
-"""A graph run on ONE record, with its settings, by four functions — no app, no server.
+"""A graph run on ONE record with its settings, and changed by one call — no app, no server.
 
 A graph is a file; the values a person changed sit in its settings file (:mod:`recordstream.flow.settings`); a record
 is a file some format reads, or a record handed in. What a script, a command line or an agent's tool does with them::
@@ -9,6 +9,17 @@ is a file some format reads, or a record handed in. What a script, a command lin
     rerun_node(run, "then", {"amount": 4.0})                     # one node again, and what follows it
     set_setting("sum.yaml", "flow.then.op.amount", 10.0)         # a line of sum.settings.yaml, never the graph
     run.to_dict()                                                # the trace as plain JSON
+
+and what changes the graph ITSELF, one edit a call, each written at once (:class:`~recordstream.flow.document.Graph`'s
+edits: checked first, refused unchanged when the graph would gain a problem)::
+
+    set_param("sum.yaml", "then", "amount", 5.0)                 # a setting → the settings file, else the graph
+    add_step("sum.yaml", "again", "first", "mypackage.Plus", {"amount": 3.0})   # a step after `first`
+    remove_step("sum.yaml", "again")
+    add_node("sum.yaml", "recordstream.sources.RangeSource", {"stop": 3})       # a top-level object
+    add_wire("sum.yaml", "range_source", "stream", "stream", "source")          # written as `source: !ref:…`
+    remove_wire("sum.yaml", "range_source", "stream", "stream", "source")
+    rename_node("sum.yaml", "first", "double")                   # every reader follows
 
 A run is :class:`~recordstream.flow.trace.Tracer`'s: the same kernel, a snapshot per node. Nodes are named as
 :func:`~recordstream.flow.settings.setting_nodes` names them — a step by its key, ``prep/grey`` inside a subgraph,
@@ -21,6 +32,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
 import yaml
 
 from recordstream.exceptions import RecordstreamError
+from recordstream.flow.document import Graph
 from recordstream.flow.graph import FlowGraph
 from recordstream.flow.settings import (
     GATE_PARAM,
@@ -242,3 +254,119 @@ def set_setting(
     load_graph(graph, file, text=text, solidify=False)
     file.write_text(text)
     return file
+
+
+# ------------------------------------------------------------------------------------------------
+# one edit of the graph itself, written at once
+# ------------------------------------------------------------------------------------------------
+
+
+def _written(graph: Graph, node: Optional[str] = None) -> Dict[str, Any]:
+    """Write what the edit changed and answer it as plain JSON: the ``files`` written and the ``node`` it names."""
+    files = [str(path) for path in graph.write()]
+    return {"files": files} if node is None else {"node": node, "files": files}
+
+
+def set_param(graph: Union[str, Path], node: str, param: str, value: Any) -> Dict[str, Any]:  # value: any YAML value
+    """Set one parameter of one node and write it: a parameter the graph declares as a setting goes to the settings
+    file beside the graph, any other is patched in the graph's own file.
+
+    Args:
+        graph: The graph's file.
+        node: The node, named as :func:`describe_graph` names it.
+        param: A constructor parameter of the node's class.
+        value: Its value.
+    """
+    held = Graph.open(Path(graph))
+    held.set_param(node, param, value)
+    return _written(held, node)
+
+
+def add_step(
+    graph: Union[str, Path], name: str, after: str, class_path: str, params: Optional[Mapping[str, Any]] = None
+) -> Dict[str, Any]:
+    """Add a node of ``class_path`` after the node ``after`` and answer the name it got: a flow step is ``name``, a
+    member of an op list is named by its place (``stream.ops[1]``).
+
+    Args:
+        graph: The graph's file.
+        name: The new step's name (a list member takes its place's name instead).
+        after: The node it follows.
+        class_path: The op's class, dotted.
+        params: Its constructor parameters; the ones left out keep the class's defaults.
+    """
+    held = Graph.open(Path(graph))
+    return _written(held, held.add_step(name, after, class_path, dict(params or {})))
+
+
+def remove_step(graph: Union[str, Path], name: str) -> Dict[str, Any]:
+    """Remove the step or list member ``name``; what read it reads the one before it.
+
+    Args:
+        graph: The graph's file.
+        name: The node to remove.
+    """
+    held = Graph.open(Path(graph))
+    held.remove_step(name)
+    return _written(held, name)
+
+
+def add_node(graph: Union[str, Path], class_path: str, params: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    """Add an object of its own at the top level (a source, a sink, a value — never an op, which is a step) and
+    answer the name it got, after its class.
+
+    Args:
+        graph: The graph's file.
+        class_path: The class, dotted.
+        params: Its constructor parameters.
+    """
+    held = Graph.open(Path(graph))
+    return _written(held, held.add_node(class_path, dict(params or {})))
+
+
+def add_wire(
+    graph: Union[str, Path], source: str, source_socket: str, target: str, target_socket: str
+) -> Dict[str, Any]:
+    """Wire the output ``source_socket`` of ``source`` into the input ``target_socket`` of ``target`` and answer the
+    name the source has afterwards (a card moved out of a slot takes a top-level name).
+
+    Args:
+        graph: The graph's file.
+        source: The node the wire leaves.
+        source_socket: Its output.
+        target: The node the wire enters.
+        target_socket: Its input.
+    """
+    held = Graph.open(Path(graph))
+    return _written(held, held.add_wire(source, source_socket, target, target_socket))
+
+
+def remove_wire(
+    graph: Union[str, Path], source: str, source_socket: str, target: str, target_socket: str
+) -> Dict[str, Any]:
+    """Remove one wire, named by its four ends as :func:`add_wire` names them. The nodes stay.
+
+    Args:
+        graph: The graph's file.
+        source: The node the wire leaves.
+        source_socket: Its output.
+        target: The node the wire enters.
+        target_socket: Its input.
+    """
+    held = Graph.open(Path(graph))
+    held.remove_wires([(source, source_socket, target, target_socket)])
+    return _written(held)
+
+
+def rename_node(graph: Union[str, Path], old: str, new: str) -> Dict[str, Any]:
+    """Rename a node; every ``from:``, reference and output that names it follows. Refused while a line of the
+    settings file names the old node: the rename does not rewrite that file.
+
+    Args:
+        graph: The graph's file.
+        old: The node's name.
+        new: Its new name.
+    """
+    held = Graph.open(Path(graph))
+    held.rename_node(old, new)
+    return _written(held, new)

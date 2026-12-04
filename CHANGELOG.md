@@ -30,6 +30,9 @@ All notable changes to this project are documented here. The format follows
   (`recordstream.flow.yamltext`). `recordstream.flow.classes.resolve_target` finds the class a short name stands for,
   importing one entry point at a time. PyYAML is now a declared dependency.
 
+- **A graph changed by one call** (`recordstream.flow.session`, [docs/session.md](docs/session.md)): `set_param`,
+  `add_step`, `remove_step`, `add_node`, `add_wire`, `remove_wire` and `rename_node` open a graph file, make one
+  edit, write it and answer the files written and the node's name as plain JSON.
 - **A graph run on one record without an app** (`recordstream.flow.session`, [docs/session.md](docs/session.md)):
   `describe_graph(graph)` answers a graph's nodes and settings as JSON; `run_graph(graph, record, params)` runs one
   record — a record or a file an installed format reads — with the settings file applied and `params` laid over it
