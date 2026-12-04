@@ -1,6 +1,6 @@
 """``RelabelBoxes``: a box set's classes renamed by name — one vocabulary folded into another, as a step."""
 
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import numpy as np
 import pytest
@@ -39,7 +39,7 @@ class TestRenaming:
         assert out.classes == ["802.11ax", "802.11b"] and out.labels == [0, 1]
 
     def test_names_no_key_matches_are_kept_dropped_or_refused(self) -> None:
-        mapping = {"BLE": "BTE"}
+        mapping: Dict[str, Optional[str]] = {"BLE": "BTE"}
         assert RelabelBoxes(mapping=mapping, unmapped="drop")(_record())["target"].labels == [0]
         with pytest.raises(KeyError, match="802.11ax"):
             RelabelBoxes(mapping=mapping, unmapped="refuse")(_record())
