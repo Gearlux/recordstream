@@ -1695,6 +1695,44 @@ cheap path is refused. What must hold: a placeholder is marked on the value and 
 absence, a record the cheap chain drops is not re-run (dropping is a decision about the file, not
 the keys), and a cheap chain that cannot finish yields to the real one instead of to an error.
 
+### Amendment: a source offers a cheap twin, a stand-in may say what it knows, and full reads have a budget (recorded 2026-12-04)
+
+**Context.** A `Stream` with ops never reached its source's own `project`, so a question an archive's index could
+answer (which capture a window comes from) read every record whole. A record that has no such entry at all was read
+in full only to learn so. A `RecordContract` at the end of a chain refused a stand-in, which sent every record back
+to a full read. And a caller that must answer at once (a page being drawn) had no way to bound how many records a
+walk reads in full where the cheap answer falls short.
+
+**Decision.**
+
+- An INDEXABLE source may offer `for_projection()` as an op does: a twin of the same records, in the same order and
+  of the same count, with `STAND_IN` where the payload would be. `Stream.project` runs the cheap chain over the twin
+  and reads a record whose answer falls short as `source[i]` — never by walking the source. A twin of another
+  length is not used.
+- A stand-in may carry what the twin knows of the value (`StandIn(samplerate=…)`, an archive index's sample rate)
+  and is still never an answer.
+- An entry the full record does NOT carry is `ABSENT` in the twin: an answer, left out of the record the walk
+  yields. A missing key is not that answer — it sends the record to a full read.
+- `RecordContract.for_projection()` hands the walk the same check with a stand-in and `ABSENT` let through, and
+  nothing else: a missing entry and a wrong type are still refused, and the contract of a full read is unchanged.
+- `projection.full_read_budget(n)` lets the walks in its block read at most `n` records in full; the cheap walk's
+  fallback spends it (`spend_full_read`), a cheap answer spends nothing, a nested block keeps its own count, and
+  past it the walk raises `FullReadsExceeded`.
+
+**Consequences.** A source's index answers through the ops after it. A caller that must answer at once walks under
+a budget and hands a spent one to a background run.
+
+**Example.**
+
+```python
+with full_read_budget(20):
+    rates = list(project(stream, ("samplerate",)))   # the twin answers; at most 20 records read in full
+```
+
+**What you may change.** Which sources offer a twin, what a stand-in carries. Not a twin of another order or count,
+not a stand-in counted as an answer, and not a missing key read as "absent". Pins:
+`tests/test_projection.py::TestASourceCanOfferACheapTwin`, `::TestAFullReadBudget`.
+
 ## 20. `ToTensor` converts; the channel layout, the value range and the element type are ops of their own (2026-09-27)
 
 **Context.** `ToTensor` used to do four jobs: transpose to CHW, turn an array into a tensor, force
@@ -2333,6 +2371,31 @@ files.class_names    # []  — and the host answers with its source graph's list
 named in its docs. What must hold: `outputs` stay required, and an optional slot, once wired, is
 checked exactly like an output. Usage: [graph-contract.md](graph-contract.md#a-slot-the-host-can-do-without-optional).
 
+### Amendment: a record entry the host can do without (`optional_records`, 2026-12-01)
+
+**Context.** Every entry a graph declared under `records` was required of every record, so an entry only some
+records carry — a map's coordinates, which an op writes only for the records that had a vector — could not be
+declared or wired at all.
+
+**Decision.** `GraphContract` takes `optional_records` beside `records`: an entry wired like a `records` entry
+(`delivered: {entry: <the key it is read from>}`) and checked for its type by the `WiredEntries` step where a record
+carries it, while a record without it passes. The step is built only when there is a wire or a type to check. An
+entry declared under both is refused. `RecordContract` — the card every pane of a host carries — keeps its two
+settings and gains no `optional`.
+
+**Consequences.** A host reads the entry where it is there and does without it elsewhere; what it does instead is
+the host's, as for an optional slot.
+
+**Example.**
+
+```python
+GraphContract(name="map", outputs={"stream": "Stream"}, records={"image": "Image"},
+              optional_records={"projection": "*"}, delivered={"stream": stream, "projection": "xy"})
+```
+
+**What you may change.** The refusal wording. Not an `optional` on `RecordContract`, and not an optional entry left
+unchecked where a record carries it. Pin: `tests/test_graph_contract.py::TestAnOptionalRecordEntry`.
+
 ## 28. A dataset run builds its records in workers, by index (`DatasetProcessor(workers=N)`, 2026-10-08)
 
 **Context.** A dataset run whose records are expensive to MAKE ran on one core: a signal
@@ -2796,6 +2859,13 @@ op that makes several records of one leaves no ids by place, so the stream is na
 
 **What you may change.** Give another source `record_keys()`. Give a new view `indices`. Not an id computed from a
 record's content (it would read every record to name it), and not a second entry name for the id.
+
+*Amendment 2026-12-01: a drawn dataset is named by what draws it.* A `DrawSource` had no `dataset_uri`, so its
+records were `#0`, `#1`, … whatever drew them. Measured before the change: two seeds' records were both `#0` … `#4`,
+and a `Derive` step handed the second seed's records the first seed's kept values. Its `dataset_uri` is
+`draw:<generator class>/<hash of the dumped generator, draws and seed>` — never `count`, which changes no record —
+so record 5 is `draw:Traffic/…#5` and two draws never share an id. Values kept under the earlier ids are computed
+once more. Pin: `tests/test_draw_source.py::TestARecordIsNamedByWhatDrawsIt`.
 
 ## 36. What is computed from a record is kept by what computed it (`DerivedStore`, `Derive`, 2026-11-27)
 
@@ -3508,3 +3578,98 @@ compiler where the machine has it and the kernel an implementation for it, else 
 reference on `cpu` for every kernel; host memory at a kernel's boundary; one precedence rule (the nearest track
 replaces, nothing merges); no timing stored for a backend that disagrees with the reference; no framework imported
 by `import recordstream`. Offering device-resident data between nodes, or lazy calibration, is a new decision.
+
+## 51. A model's step writes what is inside the model, a row per record, and one place calls the model (`ModelPredict(raw=, taps=)`, `forward`, recorded 2026-12-04)
+
+**Context.** A step that runs a model wrote the prediction alone. An analysis of the model — a feature map pooled
+over a labelled box, a row of scores before the answer is taken from it, a gradient of the output with respect to
+the input — needs what the model computed on the way, for the same record and from the same forward as the
+prediction. A second call of the model written beside the op would drift from it: another device, another mode,
+another preprocessing.
+
+**Decision.**
+
+- `raw` names the entry the model's raw output for the record is written under, before it is turned into the
+  stamped prediction; `taps` maps a record entry to the dotted path of a module inside the model
+  (`backbone.layer4`), whose output for the record is written under that entry as an array. The hooks are set once,
+  when the model is made ready, and the module is found by the model's own `get_submodule` — duck-typed, so the op
+  imports no framework.
+- A tap holds its module's LAST call, and a batch's rows are matched to its records. A module the model ran several
+  times for one batch, each on part of it (a call per picture size), is refused for that batch, naming the tap and
+  `batch_size: 1`: nothing says which records its rows belong to. One call per batch, and several calls that each
+  see the whole batch, are read.
+- `forward(batch, gradients=)` is the ONE place the model is called; `predict_batch` goes through it, and
+  `__call__` is a batch of one. It converts nothing, answers the model's own output and the tapped outputs as the
+  model's tensors, and sets the gradient mode itself — off unless asked.
+- `model_frame` names the frame the network saw each picture in, for a model that resizes inside itself: the op
+  writes the model's own `last_frames()` into the record's frames (§37) and never works a mapping out from sizes.
+- What a model gives at a stage has a type of its own (`Embedding`, `FeatureMap`, `Logits`, `Probabilities`);
+  `kind="embedding"` writes one vector per record and refuses any other shape in words — never a flatten of a
+  feature map.
+- The op's parameters are only ever appended, never inserted: a saved node of a visual editor holds its settings
+  in their order.
+
+**Consequences.** A prediction and an analysis read one forward. A tapped model that splits a batch runs one record
+at a time. The raw answer and the taps are the model's step's own: a later step may add to the record, never
+rewrite them (§39).
+
+**Example.**
+
+```python
+step = ModelPredict(model=detector, kind="detection", output="predictions", raw="answer",
+                    taps={"feature_map": "backbone.layer4"})
+sorted(step({"image": picture}))                 # ['answer', 'feature_map', 'image', 'predictions']
+output, tapped = step.forward(batch, gradients=True)   # the model's tensors, the graph kept
+```
+
+**What you may change.** Another thing the step writes, appended as a parameter. Not a second place that calls the
+model, not a tapped row guessed for a record, and not a parameter inserted before an existing one. Pins:
+`tests/test_ops_predict.py::TestTheRawOutputAndTheTaps`, `::TestATapGivesOneRowPerRecord`,
+`::TestAModelThatResizesInsideItselfSaysWhere`, `::test_frame_is_appended_last`.
+
+## 52. A graph's settings file is read here, and its nodes are named without an editor (`recordstream.flow.settings`, 2026-12-04)
+
+**Context.** A graph names the parameters a person tunes in its `app:` block, and the values they change are kept in
+`<graph>.settings.yaml` beside it. The code that reads that file — which line names which node, what is refused, how
+the two are loaded together — lived in a visual editor's package. So every program that RUNS a graph with its
+settings had to install and import the editor: a viewer's panes, a curation app, a test of a shipped graph. And the
+check of each line needed the editor's whole drawing model (sockets, wires, positions) only to learn three things per
+node: its name, its class and its parameters. A graph could not be run with its settings from a script, a command
+line or an agent's tool without the editor.
+
+**Decision.**
+
+- The settings file's rules are recordstream's: `recordstream.flow.settings` (`settings_path`, `declared_settings`,
+  `read_settings`, `set_setting`, `composed`, `load_graph`, `SettingsError`), with the YAML text patcher they use
+  (`recordstream.flow.yamltext`). They moved whole; no rule changed.
+- `setting_nodes(graph)` reads the nodes off the document itself (`confluid.load(until="document")`): one node per
+  `!class:` marker, named as `Tracer` names it, with the constructor parameters a value is typed into. A parameter
+  another node is wired into is none of them — by name (`WIRED_SLOTS`, the engine grammar), by annotation (an item
+  or a configurable class), or because the document puts a marker or a reference there. Nothing is built.
+- `load_graph` checks the settings file against those nodes, then loads graph and settings as one document by
+  confluid's `include:` rule.
+- The class a short name stands for is found by `recordstream.flow.classes.resolve_target`, one entry point at a
+  time. It moved with the node listing, so one process keeps one list of entry points still to import.
+- A visual editor keeps its own node list (it draws from its model) and pins it equal to `setting_nodes`.
+
+**Measured 2026-12-04.** On every graph file of the workspace that holds a node (335 files)
+`setting_nodes` answered the same names, classes and parameters, in the same order, as the editor's model; none
+differed.
+
+**Consequences.** A graph runs with its settings wherever recordstream is installed. PyYAML is a declared
+dependency. The naming rules exist twice (here and in an editor's model), held equal by the editor's test; a change
+here that the editor does not follow fails there.
+
+**Example.**
+
+```python
+from recordstream.flow.settings import load_graph, setting_nodes
+
+[node.name for node in setting_nodes(graph)]     # ['numbers', 'stream']
+load_graph(graph, settings)["numbers"].stop      # 5 — count.settings.yaml holds `numbers.stop: 5`
+```
+
+**What you may change.** How a value is spelled on its line, and a further way to name a node that confluid's own
+broadcast delivers to exactly that node. Not: a setting written into the graph, a second precedence rule beside
+`include:`, a line that names nothing left to a warning, or a node listing that builds the graph's objects. Pins:
+`tests/test_flow_settings.py`, `tests/test_short_name_lookup.py`.

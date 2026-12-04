@@ -1,39 +1,140 @@
 # recordstream — backlog
 
-Open work for this project. Cross-cutting / multi-project initiatives live in the
-workspace root `TASKS.md`. Completed items are not archived here — git history is the record.
+Open work for this project. Cross-cutting / multi-project initiatives live in the workspace root `TASKS.md`.
+Completed items are not archived here — git history is the record.
 
-- [ ] **Not drawn on a picture: a mask of several planes, uneven mask rows, cells centred on their positions** @low — `ImageView` (§44) draws a mask of one plane, its rows even, its cells starting at their positions; a domain's canvas draws the others. Add one to the view when a second canvas needs it. @2026-11-28
-- [ ] **The other payloads: a series, a scatter, a table** @low — `recordstream.payloads` holds `Raster` and `Overlay`; a summary over a dataset (a class histogram, a box-size distribution) and an analysis need lines over an axis, points with an id and named columns. Add each with its first producer, never ahead of one (§38). @2026-11-28
-- [ ] **Should the tracer's picture go through `ImageView`?** @low — `flow/picture.py` draws through `value_to_image` with a stricter question of its own (an array only, planes read as declared, never by shape; 1, 3 or 4 planes). Routing it through the view would give a tensor of two dimensions a picture and read a bare planes-first array by its shape, both changes to what the debugger shows — decide before touching it. @2026-11-28
-- [ ] **`copy.deepcopy` of an array item SHARES its attribute values** @low — `NDArrayItem` has no `__deepcopy__`, so numpy's copies the array and `__array_finalize__` hands over the attrs BY REFERENCE. Reproduction: `a = Spectrogram(np.zeros((2, 2)), params={"fft_size": 64}); b = copy.deepcopy(a); b.params["fft_size"] = 128` → `a.params["fft_size"] == 128` (measured 2026-09-27; the same holds for `GridMask.params`). It matters because the flow engine's fan-out gives each branch a `deepcopy` of the step result (`recordstream/flow/execute.py:162`), so two branches share one `params` dict. It is LATENT today: no op in recordstream or a consuming project edits an item's `params` in place (grep 2026-09-27). The likely fix is a `__deepcopy__` on `NDArrayItem` that deep-copies the `_item_attrs` values (next to the pickle `__reduce__`/`__setstate__` added 2026-09-27), pinned by a fan-out test where one branch edits `params`. Found while fixing the pickle defect; deferred by user decision. @2026-09-27
-- [ ] **A torch-less install WARNS on every discovery scan** @low — the documented default install (`pip install recordstream`, no extra) leaves `recordstream.ops.torch` unimportable, so `confluid.registry.load_configurables` logs `WARNING … entry point 'recordstream-ops-torch' … failed to import: No module named 'torch'` every time anything scans the registry. Measured 2026-08-24 in a clean venv. Discovery itself degrades correctly — it skips the module and continues — so this is noise, not breakage, but it fires on the SUPPORTED configuration and the workspace's own "Diagnostic Log Levels" mandate reserves `warning` for conditions an operator must act on. Two ways out, and they belong to different packages: demote the skip to `debug` in confluid (it cannot tell a missing optional extra from a real defect), or make the entry point importable without torch here. Decide which layer owns it before editing either. @2026-08-24
-- [ ] **`materialize_runnable` can shrink away now that liquifai 0.2.0 is on PyPI** @low @refactor — `recordstream/cli.py:33` exists because liquifai's DI dropped every top-level config key for an `Any`-annotated command parameter; liquifai 0.1.1 fixed that at its own layer (`di.deep_flow` now takes the document) and 0.2.0 is published, so the two `flow_mode="manual"` commands can go back to `flow_mode="auto"`. The floor was raised to `liquifai>=0.2.0` on 2026-08-24, which removes the blocker the docstring names. It is NOT urgent: building against the document is correct under either liquifai, so keeping the helper costs only the indirection. The matrainer, deltaid and distilaide CLIs call the same helper (`matrainer/matrainer/cli.py:119`, pinned by `deltaid/tests/test_cli_frameworks.py:61-76` and documented at `matrainer/README.md:962`), so revert them together. @2026-08-24
-- [ ] **`Stream.source`'s annotation is narrower than its documented contract** @low @refactor — the docstring says "any iterable **or indexable** dataset (duck-typed)" but the annotation is `Optional[Iterable[Any]]`. A torch map-style `Dataset` iterates at runtime via the legacy `__getitem__` protocol, which mypy does not model, so passing one is statically invalid though perfectly correct — `recordstream.ensure_record_dataset` (moved in from a consumer 2026-07-29) hits exactly this and carries a documented `cast`. Attempted 2026-07-29: widening to `Union[Iterable[Any], Indexable]` with a `Protocol` BREAKS `confluid.to_pydantic` for every Stream (`SchemaError: Error building "model" validator ... Field "source"` — pydantic cannot schema a bare Protocol), so it needs either a pydantic-friendly spelling or an entry in confluid's opaque-type coercion (`_is_opaque_type` -> `Any`, the same escape hatch the torchvision `Callable`/enum landmines use). Not worth a schema regression for a type nicety; revisit if a second consumer hits the cast.
-- [ ] **Evaluate consolidating the two callable-resolution grammars** @refactor — `recordstream.discovery.resolve_callable` (`"module:qualname"`, plus `.py`-file and `__main__` handling) overlaps confluid's `resolve_class` module-path branch / `!ref:` grammar (`"module.attr"`) for plain importable functions — two spellings of one job. The non-overlapping remainder (`get_callable_path` string *production*, `scan_module`, `ACCEPTS`/`PRODUCES` schemas) stays in recordstream; decide whether the resolution half should delegate to confluid. Three of the four modules that call `resolve_callable` are the ComfyUI editor that root `TASKS.md` "Phase 4 step 3" deletes (`streamstudio/bridge.py`, `graphio.py`, `export.py`); the fourth is `core/wrappers.py` — decide after that deletion. Flagged 2026-07-20 while writing the discovery architecture record. @low
-- [ ] **Decide whether `PredictionsSink` collapses into `DataSink`** @medium @refactor — since 2026-07-29 this package carries TWO sink protocols: `storage.base.DataSink.write(record)` (adapted into op chains by `RecordSinkOp`) and `predictions.PredictionsSink.write(prediction, metadata)`. The split is real — a model emits a BATCH while the sink contract is per-record, so the prediction and its record's metadata arrive separately — and it is load-bearing downstream, where a visual editor's node palette keys off the signature difference. The alternative: have the consuming runnable build the record (it already holds both halves — it slices the batch per record before calling `write`) and write through the ordinary `DataSink`, deleting `PredictionsSink` and letting prediction sinks become ordinary `category="sink"` canvas nodes. That touches the predict path of every consuming runnable, which is why it was NOT bundled into the move. Decide deliberately; do not let the two protocols blur by drift. Rationale for the current state: `docs/architecture.md` §8.
-- [ ] **`workers: auto` and the memory guard for the other parallel routes** @medium — `DatasetProcessor` measures its records and keeps a memory reserve (`recordstream.resources.WorkerGovernor`, §28 amendment 2026-10-22); `Stream.parallel(workers, window)`, `FlowGraph.parallel` and the `Parallel` op still run a fixed pool with no guard. They read the source in the running process and send each RECORD to a worker, so the cost a worker measures is the ops' alone, and `window × workers` records are in flight — hand-outs would be governed the same way. Scoped out of the first change by user decision 2026-10-22. @2026-10-22
-- [ ] **Compute backends: what the first slice left** @medium @performance — `recordstream.compute` (§50) runs kernels on a track. Open: (1) a `Stream` has no `compute` setting, so an `ops:` list follows only the machine's track; (2) a graph's settings file cannot yet carry a step's track (`<step>.compute`), and the graph editor shows and edits no track; (3) a step's report in a host app does not name the backend its kernels ran on (`compute.usage()` has it); (4) a `navigaitor` tool for `compute status` / `calibrate`; (5) an expanding (1→N) step's op is not run on its step's track; (6) prefetching to a device.
-- [ ] **Typed-bag PoC → torch-`Tensor`-subclass item base:** array-backed items are `np.ndarray` subclasses only; add a `TensorItem` base (torch `__torch_function__` attr-preservation) so torch payloads can be array items instead of riding wrapper `Signal`s. @low @ml
-- [ ] **Typed-bag PoC → confluid-native item-type discovery:** item types register in a local `register_item` registry (an `np.ndarray` subclass fights confluid's `__init__` validation wrap); make item types `@configurable(category="itemtype")` + entry-pointed so navigaitor/StreamStudio enumerate them as socket types. @low @tooling
-- [ ] **Record model → inverse-transform path:** design an inverse/back-projection hook on `recordstream.transform.Transform` (the old `Transform.decode` stub was dropped in the record conversion) for visualization / inference back-projection (e.g. Spectrogram→Signal, region px→signal coords). @low @ml
-- [ ] **S3 storage backend:** extend the `DataSource`/`DataSink` protocols (HDF5/Zarr/Directory exist) with cloud-native S3 support. @feature
-- [ ] **Stratified splits** — per-class balanced train/val/test on `DatasetSplit` so small classes don't fall entirely into one partition. @feature
-- [ ] **K-fold cross-validation** — a `KFoldSplit` companion yielding fold views; a single config loops over folds. @feature
-- [ ] **Grouped splits** — honour a `group_by` metadata key (patient id, source file) so records from one group never leak across train/val. @feature
-- [ ] **Pre-computed split manifests** — export the train/val index lists + seed as Confluid artifacts for reproducibility and dataset cards. @low @feature
-- [ ] **Auto-split when `val_set` is missing** — implicit fraction split if only `train_set` is wired; deliberately deferred in favour of explicit YAML, revisit for ergonomics. @low
-- [ ] **Give `Stream`'s streamed route a graph shape** @low — a stream-level op (`Parallel`, anything exposing `.stream`) sees the WHOLE stream, so it cannot be a step in the per-record graph; `Stream._iter_streamed` therefore splits the chain at each one and runs the per-record segments through the kernel. That is correct but it is a second iteration strategy. Modelling a stream-level stage as a step KIND would make it one shape again. Not urgent: the split is small and the semantics are clear.
-- [ ] **`check_chain` misreads a Transform's tuple `consumes`/`produces` as record-entry names** @bug — `recordstream/ops/contract.py:511-512` and `:516-517` iterate the declaration and `str(key)` each element — right for the `{record key: item type}` mapping the docstring describes, wrong for the tuple-of-types form (`consumes = (NDArrayItem,)`): the type object itself becomes the "key". Measured 2026-10-02: a one-op chain declaring `consumes = (NDArrayItem,)` raises `ChainContractError: … needs the record entry "<class 'recordstream.items.NDArrayItem'>", which nothing before it produces`. 41 ops declare that form (10 in recordstream's `ops/`, 31 in a signal project). Owned by that project's `Algorithm` migration, which declares them by name; until then `Tracer.check` marks such a node "unverifiable" and lets the run show the truth (`streamstudio/docs/rewrite.md` §5).
-- [ ] **`FlowGraph.to_stream` refuses chain-SPELLED linear documents** @low — `is_linear` (`flow/execute.py`) answers False whenever any step carries an explicit `from:`, even when each edge names exactly the previous step (a straight chain in the canvas exporter's spelling — it always writes `from:` edges). Reproduction: a two-step `flow:` doc with `from:` naming the prior step → `to_stream()` raises "not a straight chain". Nothing in the workspace consumes `to_stream` on exported docs any more (the annotation workspace now runs flows through `run_steps`), so this is a paper cut, not a blocker; the fix (accept `from_` == previous step, still refusing forks/merges/binds) also puts chain-spelled docs on the env-free fast path.
-- [ ] **`Tracer` keeps only the LAST branch of a 1→N expanding node** @low — `flow/trace.py::Tracer._visit` records one entry per node name, so an expanding step (`EXPANDS = True`) overwrites its entry once per child branch and the downstream nodes show the last branch only; `rerun_from` a node AFTER an expanding one is refused for that reason. A per-branch trace (entries keyed by branch path) is the fix when a consumer needs it. @2026-09-28
-- [ ] **A `bind:`/`merge_from:` failure inside the kernel is not attributed to a `Tracer` node** @low — the kernel resolves `bind:` and `merge_from:` BEFORE it calls the step's op (`flow/execute.py::_run_from`, steps 2–3), so a `KeyError` from `step[key]` or a `TypeError` from a non-record merge propagates out of `Tracer.run` with the node still `not reached`. Attributing it needs the probe to see the step, not only the op. @2026-09-28
-- [ ] **A types-only op's `flags` / `requires` / `reports` are not seen by `Tracer.check`** @low — an op declaring `consumes`/`produces` as tuples of classes is withheld from `check_chain` entirely (the tuple misread in the item above), so a flag it raised or a gate it carried would be invisible to the check. None of the tuple-declaring ops declares any (no `flags`/`requires`/`reports` in the 35 files holding them, grep 2026-10-02), so nothing is lost today; the Algorithm migration that makes them declare by name closes the gap. @2026-09-28
-- [ ] **A `from:` / `merge_from:` inside a `!class:` marker is silently ignored at the TOP level of a fully-built flow** @medium — the refusal added with `Subgraph` (2026-09-29) covers a subgraph's inside only. Reproduction (measured 2026-09-29): `runnable: !class:recordstream.flow.graph.FlowGraph {flow: {grey: !class:…ConvertMode {mode: L}, unit: !class:…Scale {source_min: 0.0, source_max: 255.0}, mask: !class:…Threshold {low_level: 100, from: grey}}, outputs: mask}` loaded with `confluid.load(...)["runnable"]` gives `mask` mean **0.0** (the step reads `unit`, confluid set `from` as a plain attribute with only a WARNING), while `FlowGraph.from_yaml` of the same `flow:` gives **0.2855** (markers unbuilt, `parse_flow` reads the key off the marker). `docs/graph.md` says scalar reserved keys "may ride inside a `!class:` marker" — true only for the second route. The fix is the subgraph's check (`flow/subgraph.py::_refuse_swallowed_keys`, reading `__confluid_extra__`) applied in `parse_flow` to every live op; it changes behaviour for top-level flows, so it needs its own scope. @2026-09-29
-- [ ] **A `bind:` MAPPING inside a `!class:` marker vanishes without a trace** @low — confluid reads a mapping under a marker as addressed configuration: `stamp: {op: !class:…SgStamp {key: stamp, bind: {value: level.level}}}` builds an op whose `vars()` hold no `bind` and whose `__confluid_extra__` is `[]` (measured 2026-09-29, both `until="settled"` and a full build), so the step runs unbound and no layer here can refuse it. The documented rule ("a step carrying `bind:` MUST use the plain-mapping form") is the only guard. Refusing it needs confluid to record or refuse an addressed key that names nothing — a confluid decision, possibly a root `TASKS.md` item. @2026-09-29
-- [ ] **A `Subgraph` does not derive `reports`** @low — `check_chain` refuses two ops reporting under one name, but a subgraph declares no `reports`, and the tracer's inner check is handed the flags raised before it (`raised=`) but not the reporters, so an outer op and an inner op reporting under the same name are not refused. No op in the workspace combines the two yet. Fix: derive `reports` like `flags`, or pass the reporters down beside `raised`. @2026-09-29
-- [ ] **A subgraph held in ANOTHER op's slot is opened only at the first record** @low — `Enable(ops=[Subgraph(…, result='nosuch')])` (also `RandomApply(op=…)`, `Pipeline(transforms=[…])`) as a flow step: `parse_flow` passes and the first record raises `ValueError: Subgraph: result 'nosuch' does not name an inner step`, naming no outer step; in a Stream, `[a, Parallel(ops=[bad])]` refuses only after `a` ran twice (measured 2026-09-29). `parse_flow` / `linear_steps` open a subgraph that IS the step's op or an ops-list member; reaching one inside a wrapper's slot needs a walk over the composing ops' slots (`ops`, `op`, `transforms`), each labelled (`flow step 'w' → Enable.ops[0] (a subgraph): …`). The docs say "a subgraph written as a flow step's op or as an ops-list member". @2026-09-29
-- [ ] **The `Tracer` does not descend into `recordstream.Pipeline` (or `Enable` / `RandomApply`)** @low — out of scope for the subgraph change (DESIGN §1.3): a Pipeline step stays ONE node. Descending would need member names (`transforms[0]`) that a visual editor spells differently, so it waits for a consumer that needs it. @2026-09-29
-- [ ] **An image-writing predictions sink** @medium — `recordstream/predictions.py` holds `PredictionsSink` (the protocol) and `ClassificationPredictionsSink` only; nothing writes an image, so an image-to-image `predict` run needs the caller to bring a sink. A generic "write each `RestorationOutput` (`recordstream/outputs.py:93`) to a PNG" sink is recordstream's to own, on the `ClassificationPredictionsSink` precedent.
-- [ ] **The image-array helpers have no test, so their large-array regression is pinned nowhere** @small @tests — `recordstream/recordstream/ops/image.py` `select_channel` (`:307`), `array_histogram` (`:352`), `confusion_matrix_payload` (`:418`) and `draw_text` (`:578`) have no test (`grep -rln "histogram\|confusion\|draw_text\|select_channel" recordstream/tests` → no hit), so the failure the comment at `:397-404` describes — `np.histogram(bins=<int>, range=…)` dying on an array above 65 536 elements — fails no test.
-- [ ] **The category pins leave out the `value`, `contract`, `source` and `formats` classes** @low @tests — `recordstream/tests/test_categories.py:46-52,124-147` pins no `value` class (`ClassNamesOutput`, `ClassNamesScan`, `RandomNumber`), no `contract` class (`GraphContract`), no `FilesSource` / `MetadataFilterSource` source tag and no `formats` group (`ReadFile`); dropping one of those tags fails nothing.
+## Bugs
+
+- [ ] **`check_chain` reads a tuple `consumes` / `produces` as record-entry names** @bug — `check_chain`
+  (`recordstream/ops/contract.py`) does `str(key)` on each element of the declaration, so for the tuple-of-types
+  form (`consumes = (NDArrayItem,)`) the type object becomes the "key" and a one-op chain is refused for needing the
+  entry `"<class 'recordstream.items.NDArrayItem'>"`. `Tracer.check` therefore marks such a node `unverifiable`, and
+  a flag, gate or report it declares is not seen by the check. Done: a types-only declaration is checked by type or
+  skipped by `check_chain` itself, with a test of a one-op chain; or every op here declares by name.
+- [ ] **A `from:` / `merge_from:` inside a `!class:` marker is ignored at the top level of a built flow** @medium —
+  `flow/subgraph.py::_refuse_swallowed_keys` (reading `__confluid_extra__`) covers a subgraph's inside only. A
+  `FlowGraph` built by `confluid.load` whose step is `!class:… {…, from: grey}` reads the previous step instead,
+  with only a warning; `FlowGraph.from_yaml` of the same `flow:` honours the key. Done: `parse_flow` applies the
+  check to every live op, a test compares the two routes, and `docs/graph.md` states the rule for both.
+- [ ] **A `bind:` mapping inside a `!class:` marker vanishes** @low — confluid reads a mapping under a marker as
+  addressed configuration, so the op holds no `bind` and `__confluid_extra__` is empty; the step runs unbound and
+  nothing here can refuse it. Needs confluid to record or refuse an addressed key that names nothing. Done: such a
+  step is refused when the flow is parsed.
+- [ ] **`copy.deepcopy` of an array item shares its attribute values** @low — `NDArrayItem` (`recordstream/items.py`)
+  has no `__deepcopy__`, so numpy copies the array and `__array_finalize__` hands the attributes over by reference;
+  the kernel's fan-out deep-copies a step result per branch (`recordstream/flow/execute.py`), so two branches share
+  one `params` dict. Done: `__deepcopy__` deep-copies the `_item_attrs` values, pinned by a fan-out test where one
+  branch edits `params`.
+- [ ] **A torch-less install warns on every discovery scan** @low — with no `torch` extra,
+  `confluid.registry.load_configurables` logs a WARNING that the entry point `recordstream-ops-torch` failed to
+  import, on the supported default install. Decide the owner first: confluid demotes a missing optional import to
+  `debug`, or `recordstream.ops.torch` imports without torch. Done: a clean install scans without a warning.
+
+## Graphs and tracing
+
+- [ ] **`FlowGraph.to_stream` refuses a chain spelled with `from:`** @low — `is_linear`
+  (`recordstream/flow/execute.py`) answers False for any explicit `from:`, even when each names the step before.
+  Done: `from_` equal to the previous step counts as linear (forks, merges and binds still refused), with a test.
+- [ ] **`Tracer` keeps only the last branch of a 1→N expanding node** @low — `flow/trace.py::Tracer._visit` records
+  one entry per node name, so `rerun_from` a node after an expanding one is refused. Done: entries keyed by branch
+  path, when a consumer needs it.
+- [ ] **A `bind:` / `merge_from:` failure is not attributed to a `Tracer` node** @low — the kernel resolves both
+  before it calls the step's op (`flow/execute.py::_run_from`), so the error leaves `Tracer.run` with the node
+  `not reached`. Done: the probe sees the step, and the node's status is `error`.
+- [ ] **A `Subgraph` does not derive `reports`** @low — an outer op and an inner op reporting under one name are not
+  refused by `check_chain`. Done: `reports` is derived like `flags` in `flow/subgraph.py`, or the reporters are
+  passed down beside `raised`.
+- [ ] **A subgraph held in another op's slot is opened only at the first record** @low —
+  `Enable(ops=[Subgraph(…)])`, `RandomApply(op=…)`, `Pipeline(transforms=[…])`: a wrong `result` raises at the
+  first record, naming no outer step. Done: `parse_flow` / `linear_steps` walk the composing ops' slots (`ops`,
+  `op`, `transforms`) and refuse with a located message.
+- [ ] **The `Tracer` does not descend into `Pipeline`, `Enable` or `RandomApply`** @low — such a step stays one
+  node. Done when a consumer needs member nodes: a naming of members (`transforms[0]`) agreed with the editor.
+- [ ] **Give `Stream`'s streamed route a graph shape** @low — a stream-level op sees the whole stream, so
+  `Stream._iter_streamed` splits the chain at each one: a second iteration strategy. Done: a stream-level stage is
+  a step kind of the one kernel.
+- [ ] **Should the tracer's picture go through `ImageView`?** @low — `flow/picture.py` draws through
+  `value_to_image` with a stricter question of its own. Routing it through the view would give a 2-D tensor a
+  picture and read a bare planes-first array by its shape — both change what a debugger shows. Decide first.
+
+- [ ] **Run a graph on a file, with its settings, without an app** @medium @feature — slice 2 of the graph-session
+  work (slice 1, `recordstream/flow/settings.py`, landed 2026-12-04). `recordstream/flow/session.py`:
+  `describe_graph(graph)`, `run_graph(graph, record, params)` (the record a file path read through
+  `formats.scan_file`, `params` named by settings keys), `rerun_node(run, node, params)` over `Tracer.rerun_from`,
+  `set_setting(graph, key, value)`. The settings file beside the graph applies by default. Done: each of the four
+  has a test on a graph with a subgraph, and a run's answer is `Tracer.to_dict`.
+- [ ] **`recordstream-mcp`: the graph session as MCP tools** @medium @feature — slice 3: a console script behind
+  an extra `recordstream[mcp]` serving the four functions above as tools. Depends on the task above and on the
+  LLM-safe server base being importable without an app framework. Done: an MCP client lists the four tools and
+  reruns one node of a graph with a new value.
+
+## Parallel runs and compute
+
+- [ ] **`workers: auto` and the memory guard for the other parallel routes** @medium — `Stream.parallel`,
+  `FlowGraph.parallel` and the `Parallel` op run a fixed pool with no guard; only `DatasetProcessor` uses
+  `recordstream.resources.WorkerGovernor` (§28). Done: the three routes govern their hand-outs the same way.
+- [ ] **Compute backends: what the first slice left** @medium @performance — `recordstream.compute` (§50). Open:
+  (1) a `Stream` has no `compute` setting, so an `ops:` list follows only the machine's track; (2) a graph's
+  settings file cannot carry a step's track (`<step>.compute`) and no editor shows one; (3) a step's report in a
+  host app does not name the backend its kernels ran on (`compute.usage()` has it); (4) no MCP tool for
+  `compute status` / `calibrate`; (5) an expanding (1→N) step's op is not run on its step's track; (6) prefetching
+  to a device.
+
+## Model boundary
+
+- [ ] **Decide whether `PredictionsSink` collapses into `DataSink`** @medium @refactor — two sink protocols:
+  `storage.base.DataSink.write(record)` and `predictions.PredictionsSink.write(prediction, metadata)` (§8b). The
+  alternative: the consuming runnable builds the record and writes through `DataSink`, and prediction sinks become
+  `category="sink"` nodes. It touches the predict path of every consuming runnable. Decide; do not let the two blur.
+- [ ] **An image-writing predictions sink** @medium — `recordstream/predictions.py` holds the protocol and
+  `ClassificationPredictionsSink` only. Done: a generic sink writes each `RestorationOutput` to a PNG.
+- [ ] **A torch-`Tensor`-subclass item base** @low @ml — array items are `np.ndarray` subclasses only. Done: a
+  `TensorItem` base (attributes kept through `__torch_function__`) holds a torch payload as an item.
+- [ ] **An inverse-transform path** @low @ml — `recordstream.transform.Transform` has no hook to project a result
+  back (a prediction onto the stored record). Done: a designed hook with one op using it.
+
+## API and discovery
+
+- [ ] **`materialize_runnable` can shrink away** @low @refactor — `recordstream/cli.py::materialize_runnable` and
+  the two `flow_mode="manual"` commands work around a liquifai defect its current floor no longer has. The
+  matrainer, deltaid and distilaide CLIs call the same helper (pinned by their tests). Done: the commands use
+  `flow_mode="auto"`, the helper and its callers go together.
+- [ ] **`Stream.source`'s annotation is narrower than its contract** @low @refactor — annotated
+  `Optional[Iterable[Any]]` while an indexable dataset is accepted, so `ensure_record_dataset` carries a `cast`. A
+  bare `Protocol` in the union breaks `confluid.to_pydantic` for every `Stream`. Done: a spelling pydantic can
+  schema, or an entry in confluid's opaque-type coercion, and the `cast` removed.
+- [ ] **Decide whether callable resolution delegates to confluid** @low @refactor —
+  `recordstream.discovery.resolve_callable` (`"module:qualname"`, `.py` files, `__main__`) overlaps confluid's
+  module-path / `!ref:` grammar for plain importable functions. Its one caller outside `discovery.py` is
+  `core/wrappers.py`. Done: one grammar resolves, or the reason for two is in `docs/architecture.md` §4.
+- [ ] **Item types discovered through confluid** @low @tooling — item types register in the local `register_item`
+  registry (`recordstream/items.py`). Done: they are `@configurable(category="itemtype")` and entry-pointed, so a
+  discovery service lists them as socket types.
+
+## Sources and storage
+
+- [ ] **S3 storage backend** @feature — a `DataSource` / `DataSink` pair for S3 beside HDF5, Zarr and Directory.
+- [ ] **Stratified splits** @feature — per-class balanced train/val/test on `DatasetSplit` (`sources/split.py`).
+- [ ] **K-fold cross-validation** @feature — a `KFoldSplit` companion yielding fold views.
+- [ ] **Grouped splits** @feature — a `group_by` metadata key on `DatasetSplit`, so records of one group never
+  fall on both sides.
+- [ ] **Split manifests** @low @feature — export the train/val index lists and seed as a Confluid artifact.
+- [ ] **Auto-split when `val_set` is missing** @low — an implicit fraction split when only `train_set` is wired;
+  deferred in favour of explicit YAML.
+
+## Drawing
+
+- [ ] **Not drawn on a picture: a mask of several planes, uneven mask rows, cells centred on their positions**
+  @low — `ImageView` (§44) draws a mask of one plane, its rows even, its cells starting at their positions. Add one
+  to the view when a second consumer needs it.
+
+## Tests
+
+- [ ] **The image-array helpers have no test** @small @tests — `select_channel`, `array_histogram`,
+  `confusion_matrix_payload` and `draw_text` (`recordstream/ops/image.py`) are named in no test, so
+  `array_histogram`'s explicit bin edges (numpy 2.2 fails on `bins=<int>` above 65 536 elements) are pinned
+  nowhere. Done: a test per helper, one with an array above that size.
+- [ ] **The category pins leave out the `value`, `contract`, `source` and `formats` classes** @low @tests —
+  `tests/test_categories.py` pins no `value` class (`ClassNamesOutput`, `ClassNamesScan`, `RandomNumber`), no
+  `contract` class (`GraphContract`), no `FilesSource` / `MetadataFilterSource` source tag and no `formats` group
+  (`ReadFile`). Done: dropping one of those tags fails a test.
