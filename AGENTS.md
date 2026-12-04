@@ -18,7 +18,7 @@ numpy, Pillow, h5py, zarr, datasets, albumentations, psutil; `torch`, `keras`, `
 | area | modules (`recordstream/`) |
 |---|---|
 | data model | `items.py`, `io.py` (the codec), `dispatch.py`, `transform.py` (`Transform`, `Pipeline`), `algorithm.py`, `frames.py`, `quantity.py`, `exceptions.py`, `_compat.py` |
-| engine | `core/` (`families` → `mapstyle` → `wrappers` → `stream`), `flow/` (`steps` → `parse` → `execute` → `graph`; `subgraph`, `trace`, `picture`; a graph's settings file: `settings`, `yamltext`, `classes`), `compute.py` (kernels, backends, tracks) |
+| engine | `core/` (`families` → `mapstyle` → `wrappers` → `stream`), `flow/` (`steps` → `parse` → `execute` → `graph`; `subgraph`, `trace`, `picture`; a graph's settings file: `settings`, `yamltext`, `classes`; a graph on one record: `session`), `compute.py` (kernels, backends, tracks) |
 | ops | `ops/`: `numpy`, `image`, `torch`, `target`, `structure`, `formula`, `formats` (`ReadFile`), `contract`, `predict`, `sink`, `debug`; composing: `configure`, `enable`, `random_apply`, `parallel`, `derive` |
 | sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `identified`, `picked`, `tagged`; `draws.py`; `formats.py` (the file-format registry) |
 | storage | `storage/`: `base`, `hdf5`, `zarr`, `directory`, `grouped_files`, `query`, `cache`, `derived`, `tags` |
@@ -29,7 +29,7 @@ numpy, Pillow, h5py, zarr, datasets, albumentations, psutil; `torch`, `keras`, `
 
 `examples/*.py` are executed examples; `notebooks/01 - cat_exploration.ipynb` is the notebook. Docs pages (`docs/`),
 by topic: the record — `record-model`, `algorithm`, `kinds`, `image`, `augmentation`, `configure`; graphs — `graph`,
-`graph-contract`, `trace`, `settings`, `compute`; data — `sources`, `storage`, `tags`, `projection`, `parts`; models —
+`graph-contract`, `trace`, `settings`, `session`, `compute`; data — `sources`, `storage`, `tags`, `projection`, `parts`; models —
 `predictions`; drawing — `views`; running — `runnable`, `workflow`; reasons — `architecture`.
 
 ## Architecture decisions
@@ -185,6 +185,11 @@ Each is a record of `docs/architecture.md`, by number.
   nothing; a visual editor's own node list must equal it, so a change to the naming, to `WIRED_SLOTS` or to which
   parameters are typed changes both. `requires` (`GATE_PARAM`) is never a setting. The YAML text is patched in
   place (`flow/yamltext.py`), never dumped again.
+- **A graph on one record (`flow/session.py`, `tests/test_flow_session.py`, [`docs/session.md`](docs/session.md)):**
+  `describe_graph`, `run_graph`, `rerun_node`, `set_setting` are what a script or a tool calls; they hold no rule of
+  their own. A run is a `Tracer`'s; a value for one run is a settings line laid over the file in memory
+  (`load_graph(text=)`), never written and never set on a built op; `set_setting` loads the graph with the new line
+  before it writes. Node names are `setting_nodes`'. The module changes a settings file only — never a graph's file.
 - **A short class name is looked up one entry point at a time** (`flow/classes.py::resolve_target`,
   `tests/test_short_name_lookup.py`): never `load_configurables()` on a document path, never skip an entry point
   because its module is in `sys.modules` (another thread may be half-way through importing it). The list of entry

@@ -3673,3 +3673,12 @@ load_graph(graph, settings)["numbers"].stop      # 5 — count.settings.yaml hol
 broadcast delivers to exactly that node. Not: a setting written into the graph, a second precedence rule beside
 `include:`, a line that names nothing left to a warning, or a node listing that builds the graph's objects. Pins:
 `tests/test_flow_settings.py`, `tests/test_short_name_lookup.py`.
+
+**Amendment 2026-12-04 — a graph runs on one record by four functions (`recordstream.flow.session`).**
+`describe_graph`, `run_graph`, `rerun_node` and `set_setting` are the calls a script or a tool makes; each is a few
+lines over what exists: `setting_nodes` and `read_settings` to describe, `load_graph` and `Tracer.run` to run,
+`Tracer.rerun_from` to rerun, the text patcher to set. A value for one run is a settings line laid over the file in
+memory (`load_graph(text=)`), so it is named, checked and delivered exactly as a line of the file is, and nothing is
+written. The record is a record, or a file read through the format registry (`ReadFile`). The module changes a
+settings file only; changing a graph's own file (a step added, a wire moved) is not here. Pins:
+`tests/test_flow_session.py`.

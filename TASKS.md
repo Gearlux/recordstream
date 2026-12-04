@@ -57,14 +57,9 @@ Completed items are not archived here — git history is the record.
   `value_to_image` with a stricter question of its own. Routing it through the view would give a 2-D tensor a
   picture and read a bare planes-first array by its shape — both change what a debugger shows. Decide first.
 
-- [ ] **Run a graph on a file, with its settings, without an app** @medium @feature — slice 2 of the graph-session
-  work (slice 1, `recordstream/flow/settings.py`, landed 2026-12-04). `recordstream/flow/session.py`:
-  `describe_graph(graph)`, `run_graph(graph, record, params)` (the record a file path read through
-  `formats.scan_file`, `params` named by settings keys), `rerun_node(run, node, params)` over `Tracer.rerun_from`,
-  `set_setting(graph, key, value)`. The settings file beside the graph applies by default. Done: each of the four
-  has a test on a graph with a subgraph, and a run's answer is `Tracer.to_dict`.
-- [ ] **`recordstream-mcp`: the graph session as MCP tools** @medium @feature — slice 3: a console script behind
-  an extra `recordstream[mcp]` serving the four functions above as tools. Depends on the task above and on the
+- [ ] **`recordstream-mcp`: the graph session as MCP tools** @medium @feature — a console script behind
+  an extra `recordstream[mcp]` serving `recordstream/flow/session.py`'s four functions (`describe_graph`, `run_graph`,
+  `rerun_node`, `set_setting`) as tools. Depends on the
   LLM-safe server base being importable without an app framework. Done: an MCP client lists the four tools and
   reruns one node of a graph with a new value.
 
