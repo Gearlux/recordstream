@@ -247,6 +247,61 @@ fn a_parameter_value_the_class_refuses_is_not_written() {
     assert_eq!(std::fs::read_to_string(&graph).unwrap(), text);
 }
 
+// Python: case "add_step" (test_flow_session_edits.py::TestAddingAndRemovingASteps::
+// test_a_step_is_added_after_another_and_the_next_one_reads_it,
+// test_a_step_without_parameters_takes_the_class_defaults,
+// test_a_name_that_is_taken_is_refused_and_nothing_is_written)
+#[test]
+fn a_step_is_added_after_another_and_what_read_it_reads_the_new_one() {
+    replay("add_step");
+}
+
+// Python: case "remove_step" (TestAddingAndRemovingASteps::
+// test_a_step_is_removed_and_the_next_one_reads_the_one_before,
+// test_removing_a_step_that_is_not_there_is_refused_naming_the_nodes)
+#[test]
+fn a_step_is_removed_and_what_read_it_reads_the_one_before() {
+    replay("remove_step");
+}
+
+// Python: case "rename_node" (test_flow_session_edits.py::TestRenamingANode: every test of it)
+#[test]
+fn a_step_is_renamed_and_every_reader_follows() {
+    replay("rename_node");
+}
+
+// Python: case "edits_locked" (test_flow_settings.py — a settings-only graph refuses every edit
+// of the graph itself first)
+#[test]
+fn a_settings_only_graph_refuses_every_step_edit() {
+    replay("edits_locked");
+}
+
+// Python: TestAddingAndRemovingASteps::test_a_class_that_cannot_be_found_is_refused_at_its_line
+// (the words after "refused at <loc>:" are Rust confluid's own)
+#[test]
+fn a_class_that_cannot_be_found_is_refused_and_nothing_is_written() {
+    let made = folder();
+    let graph = made.join("numbers.yaml");
+    let text = "flow:\n  first:\n    op: !class:twins.Times {}\n";
+    std::fs::write(&graph, text).unwrap();
+    let path = graph.to_string_lossy();
+    let answer = Server::new()
+        .call_tool(
+            "add_step",
+            &json!({"graph": path, "name": "x", "after": "first", "class_path": "twins.Nowhere"}),
+        )
+        .unwrap();
+    let error = answer["error"].as_str().unwrap();
+    assert!(
+        error.starts_with(&format!(
+            "add_step 'x' after 'first' refused at {path}:3:9: "
+        )),
+        "{error}"
+    );
+    assert_eq!(std::fs::read_to_string(&graph).unwrap(), text);
+}
+
 // Python: case "refusals" (test_a_run_needs_a_record_or_a_file_and_not_both)
 #[test]
 fn a_run_refuses_in_band() {
@@ -273,7 +328,7 @@ fn the_instructions_are_pythons_for_the_tools_there_are() {
     let python = references()["instructions"].as_str().unwrap().to_owned();
     let first: Vec<&str> = python.lines().take(4).collect();
     assert_eq!(INSTRUCTIONS.lines().take(4).collect::<Vec<_>>(), first);
-    for tool in ["add_step", "add_wire", "rename_node"] {
+    for tool in ["add_node", "add_wire", "remove_wire"] {
         assert!(!INSTRUCTIONS.contains(tool), "{tool} is not a tool here");
     }
 }
@@ -371,7 +426,7 @@ fn the_server_speaks_json_rpc_over_lines() {
         json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
         json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
         call,
-        json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "add_step", "arguments": {}}}),
+        json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "add_wire", "arguments": {}}}),
         json!({"jsonrpc": "2.0", "id": 5, "method": "resources/list"}),
     ]
     .iter()
@@ -401,7 +456,7 @@ fn the_server_speaks_json_rpc_over_lines() {
     assert_eq!(answers[3]["result"]["isError"], true);
     assert_eq!(
         answers[3]["result"]["content"][0]["text"],
-        "Unknown tool: add_step"
+        "Unknown tool: add_wire"
     );
     assert_eq!(answers[4]["error"]["code"], -32601);
     assert_eq!(answers[5]["error"]["code"], -32700);

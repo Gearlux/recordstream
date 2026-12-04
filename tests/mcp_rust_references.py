@@ -26,7 +26,7 @@ from recordstream import Record, mcp_server
 DATA = Path(__file__).resolve().parent.parent / "rust" / "recordstream" / "tests" / "references"
 FILE = DATA / "mcp_answers.json"
 #: The tools the Rust server has.
-RUST_TOOLS = ("describe_graph", "run_graph", "rerun_node", "set_setting", "set_param")
+RUST_TOOLS = ("describe_graph", "run_graph", "rerun_node", "set_setting", "set_param", "add_step", "remove_step", "rename_node")
 FOLDER = "{folder}"
 
 
@@ -151,6 +151,19 @@ app:
   inputs:
     - [Times, factor]
 """
+CHAIN = """\
+# a comment every edit keeps
+flow:
+  first:
+    op: !class:twins.Times {}
+  mid:
+    op: !class:twins.Plus {amount: 10.0}  # the middle
+    from: first
+  then:
+    op: !class:twins.Plus {}
+    from: mid
+outputs: then
+"""
 RECORD = {"number": 3.0, "label": "x", "values": [1, 2.5], "none": None, "flag": True, "count": 4}
 
 Call = Tuple[str, Dict[str, Any]]
@@ -248,6 +261,55 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
             [
                 ("set_param", {"graph": f"{FOLDER}/locked.yaml", "node": "then", "param": "amount", "value": 5.0}),
                 ("set_param", {"graph": f"{FOLDER}/locked.yaml", "node": "first", "param": "factor", "value": 3.0}),
+            ],
+        ),
+        (
+            "add_step",
+            {"numbers.yaml": NUMBERS},
+            [
+                (
+                    "add_step",
+                    {"graph": numbers, "name": "mid", "after": "first", "class_path": "twins.Plus", "params": {"amount": 10.0}},
+                ),
+                ("add_step", {"graph": numbers, "name": "tail", "after": "then", "class_path": "twins.Times"}),
+                ("add_step", {"graph": numbers, "name": "first", "after": "then", "class_path": "twins.Times"}),
+                ("add_step", {"graph": numbers, "name": "x", "after": "nowhere", "class_path": "twins.Times"}),
+                ("add_step", {"graph": numbers, "name": "", "after": "first", "class_path": "twins.Times"}),
+                ("add_step", {"graph": numbers, "name": "prep/x", "after": "first", "class_path": "twins.Times"}),
+                ("run_graph", {"graph": numbers, "record": {"number": 1.0}}),
+            ],
+        ),
+        (
+            "remove_step",
+            {"chain.yaml": CHAIN},
+            [
+                ("remove_step", {"graph": f"{FOLDER}/chain.yaml", "name": "mid"}),
+                ("remove_step", {"graph": f"{FOLDER}/chain.yaml", "name": "nope"}),
+                ("remove_step", {"graph": f"{FOLDER}/chain.yaml", "name": "then"}),
+                ("remove_step", {"graph": f"{FOLDER}/chain.yaml", "name": "first"}),
+                ("run_graph", {"graph": f"{FOLDER}/chain.yaml", "record": {"number": 1.0}}),
+            ],
+        ),
+        (
+            "rename_node",
+            {"branches.yaml": BRANCHES, "numbers.yaml": NUMBERS, "numbers.settings.yaml": "flow.first.op.factor: 5.0\n"},
+            [
+                ("rename_node", {"graph": branches, "old": "first", "new": "start"}),
+                ("rename_node", {"graph": branches, "old": "side", "new": "keep"}),
+                ("rename_node", {"graph": branches, "old": "side", "new": "a/b"}),
+                ("rename_node", {"graph": branches, "old": "nope", "new": "b"}),
+                ("rename_node", {"graph": numbers, "old": "then", "new": "last"}),
+                ("rename_node", {"graph": numbers, "old": "first", "new": "start"}),
+                ("run_graph", {"graph": branches, "record": {"number": 3.0}}),
+            ],
+        ),
+        (
+            "edits_locked",
+            {"locked.yaml": LOCKED},
+            [
+                ("add_step", {"graph": f"{FOLDER}/locked.yaml", "name": "x", "after": "first", "class_path": "twins.Times"}),
+                ("remove_step", {"graph": f"{FOLDER}/locked.yaml", "name": "then"}),
+                ("rename_node", {"graph": f"{FOLDER}/locked.yaml", "old": "then", "new": "last"}),
             ],
         ),
         (

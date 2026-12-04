@@ -19,6 +19,8 @@ pub(crate) struct Node {
     pub(crate) yaml: Yaml,
     /// Its tag as written (`!class:x.Y`, `!ref:card`), `None` when it has none.
     pub(crate) tag: Option<String>,
+    /// The byte its tag starts at: where PyYAML's start mark of a tagged node lies.
+    pub(crate) tag_at: Option<usize>,
     /// 1-based line of its first character.
     pub(crate) line: usize,
     /// 1-based column of its first character.
@@ -109,6 +111,10 @@ fn closed(
 
 fn node(events: &[(Event<'_>, Span)], place: &mut usize, bytes: &[usize], text: &str) -> Node {
     let (event, span) = &events[*place];
+    let before = match *place {
+        0 => 0,
+        at => byte(bytes, events[at - 1].1.end.index()),
+    };
     *place += 1;
     let start = byte(bytes, span.start.index());
     let tag = match event {
@@ -151,9 +157,14 @@ fn node(events: &[(Event<'_>, Span)], place: &mut usize, bytes: &[usize], text: 
         }
         _ => (Yaml::Scalar(String::new()), byte(bytes, span.end.index())),
     };
+    let tag_at = tag.as_deref().and_then(|tag| {
+        let from = before.min(start);
+        text[from..start.max(from)].find(tag).map(|at| from + at)
+    });
     Node {
         yaml,
         tag,
+        tag_at,
         line: span.start.line(),
         col: span.start.col() + 1,
         start,
@@ -201,6 +212,9 @@ fn next_token(text: &str, mut at: usize) -> usize {
 /// Where the marker `value` of the pair whose key is `key` starts in `text`: its tag when it has
 /// one, else its first character — the place confluid locates a marker at.
 pub(crate) fn marker_start(text: &str, key: &Node, value: &Node) -> usize {
+    if let Some(at) = value.tag_at {
+        return at;
+    }
     if value.tag.is_some() {
         let colon = text[key.end..]
             .find(':')
@@ -319,9 +333,303 @@ pub(crate) fn set_kwarg(
     Ok(format!("{}{replacement}{}", &text[..from], &text[to..]))
 }
 
+/// One text edit: `text[start..stop]` replaced by the replacement.
+pub(crate) type Edit = (usize, usize, String);
+
+/// `text` with every edit applied — bottom-up, so the spans stay valid (`apply`); an edit of a
+/// span already edited is dropped (`_dedupe`).
+pub(crate) fn apply(text: &str, edits: &[Edit]) -> String {
+    let mut unique: Vec<&Edit> = Vec::new();
+    for edit in edits {
+        if !unique
+            .iter()
+            .any(|seen| (seen.0, seen.1) == (edit.0, edit.1))
+        {
+            unique.push(edit);
+        }
+    }
+    unique.sort_by_key(|edit| std::cmp::Reverse(edit.0));
+    let mut out = text.to_owned();
+    for (start, stop, replacement) in unique {
+        out.replace_range(*start..*stop, replacement);
+    }
+    out
+}
+
+/// The 0-based line where a node starts: at its tag when it has one.
+fn first_line(text: &str, node: &Node) -> usize {
+    line_of(text, node.tag_at.unwrap_or(node.start))
+}
+
+/// The first 0-based line AFTER a mapping pair — where the next sibling begins
+/// (`pair_stop_line`): a comment below a block value travels with it, a one-line value is its
+/// key's line.
+pub(crate) fn pair_stop_line(text: &str, key: &Node, value: &Node) -> usize {
+    let after = next_token(text, value.end);
+    if after >= text.len() {
+        return text.lines().count();
+    }
+    let block = matches!(value.yaml, Yaml::Map(_) | Yaml::Seq(_)) && !flow_style(text, value);
+    let end_line = if block {
+        line_of(text, after)
+    } else {
+        line_of(text, value.end)
+    };
+    if end_line > first_line(text, key) {
+        end_line
+    } else {
+        first_line(text, key) + 1
+    }
+}
+
+/// The edit removing a mapping pair's lines: its key line through the end of its value.
+pub(crate) fn remove_pair_edit(text: &str, key: &Node, value: &Node) -> Edit {
+    (
+        line_start(text, first_line(text, key)),
+        line_start(text, pair_stop_line(text, key, value)),
+        String::new(),
+    )
+}
+
+/// The edit removing the pair `key` of `mapping` in either spelling: its lines in block form, its
+/// text and ONE separating comma in a one-line flow mapping (`drop_pair_edit`).
+pub(crate) fn drop_pair_edit(text: &str, mapping: &Node, key: &str) -> Option<Edit> {
+    let pairs = mapping.pairs()?;
+    let index = pairs
+        .iter()
+        .position(|(name, _)| name.scalar() == Some(key))?;
+    let (name, value) = &pairs[index];
+    if !flow_style(text, mapping) {
+        return Some(remove_pair_edit(text, name, value));
+    }
+    Some(if index > 0 {
+        (pairs[index - 1].1.end, value.end, String::new())
+    } else if pairs.len() > 1 {
+        (name.start, pairs[1].0.start, String::new())
+    } else {
+        (name.start, value.end, String::new())
+    })
+}
+
+/// The edit inserting `lines` BEFORE the 0-based `line`.
+pub(crate) fn insert_lines_edit(text: &str, line: usize, lines: &[String]) -> Edit {
+    let at = line_start(text, line);
+    let mut inserted = String::new();
+    if at == text.len() && !text.is_empty() && !text.ends_with('\n') {
+        inserted.push('\n');
+    }
+    for piece in lines {
+        inserted.push_str(piece);
+        inserted.push('\n');
+    }
+    (at, at, inserted)
+}
+
+/// The edit replacing a scalar's text.
+pub(crate) fn replace_scalar_edit(node: &Node, replacement: &str) -> Edit {
+    (node.start, node.end, replacement.to_owned())
+}
+
+/// Whether the steps mapping `node` is written on one line (`{…}`).
+pub(crate) fn one_line(text: &str, node: &Node) -> bool {
+    flow_style(text, node)
+}
+
+/// A `!class:…Subgraph` marker, told by the class's short name in its tag (`is_subgraph_marker`).
+fn subgraph_marker(node: &Node) -> bool {
+    node.tag
+        .as_deref()
+        .and_then(|tag| tag.strip_prefix("!class:"))
+        .is_some_and(|class| class.rsplit('.').next() == Some("Subgraph"))
+}
+
+/// Every node of the tree, parents before children, in document order; with `scoped`, never
+/// the `steps:` value of a subgraph marker, a flow of its own (`_walk`).
+fn walk<'a>(node: &'a Node, scoped: bool, out: &mut Vec<&'a Node>) {
+    out.push(node);
+    match &node.yaml {
+        Yaml::Map(pairs) => {
+            let inner = scoped && subgraph_marker(node);
+            for (key, value) in pairs {
+                walk(key, scoped, out);
+                if inner && key.scalar() == Some("steps") {
+                    continue;
+                }
+                walk(value, scoped, out);
+            }
+        }
+        Yaml::Seq(members) => {
+            for member in members {
+                walk(member, scoped, out);
+            }
+        }
+        Yaml::Scalar(_) => {}
+    }
+}
+
+/// The scalar `node`, or the scalar members of the sequence `node`.
+fn scalars_of(node: &Node) -> Vec<&Node> {
+    match &node.yaml {
+        Yaml::Scalar(_) => vec![node],
+        Yaml::Seq(members) => members
+            .iter()
+            .filter(|member| matches!(member.yaml, Yaml::Scalar(_)))
+            .collect(),
+        Yaml::Map(_) => Vec::new(),
+    }
+}
+
+/// The step half of a `bind:` reference — `step`, `step.attr` or `step[key]`.
+fn bind_step(reference: &str) -> &str {
+    if reference.ends_with(']') {
+        if let Some(open) = reference.find('[') {
+            let head = &reference[..open];
+            if !head.contains('.') {
+                return head;
+            }
+        }
+    }
+    reference.split('.').next().unwrap_or(reference)
+}
+
+/// The `from:` / `merge_from:` / `bind:` values among `nodes` that name the step `old`.
+fn step_reference_edits(nodes: &[&Node], old: &str, new: &str) -> Vec<Edit> {
+    let mut edits = Vec::new();
+    for node in nodes {
+        for (key, value) in node.pairs().unwrap_or_default() {
+            match key.scalar() {
+                Some("from" | "merge_from") => edits.extend(
+                    scalars_of(value)
+                        .into_iter()
+                        .filter(|scalar| scalar.scalar() == Some(old))
+                        .map(|scalar| replace_scalar_edit(scalar, new)),
+                ),
+                Some("bind") => {
+                    for (_, reference) in value.pairs().unwrap_or_default() {
+                        if let Some(spelled) = reference.scalar() {
+                            if bind_step(spelled) == old {
+                                let renamed = format!("{new}{}", &spelled[old.len()..]);
+                                edits.push(replace_scalar_edit(reference, &renamed));
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    edits
+}
+
+/// `text` with the node `old` renamed `new` across it (`YamlText.rename`): its key under
+/// `flow:` or at the top, the root `outputs:`, every `!ref:old` and `!ref:old.<key>` tag, every
+/// `${old.<key>}` inside a value, every `_ref_: old`, and every `from:` / `merge_from:` /
+/// `bind:` that names it — never inside a subgraph's `steps:`, which name its own steps.
+pub(crate) fn rename(text: &str, root: &Node, old: &str, new: &str) -> String {
+    let mut edits = Vec::new();
+    for container in [root.get("flow"), Some(root)].into_iter().flatten() {
+        if let Some((key, _)) = pair(container, old) {
+            edits.push(replace_scalar_edit(key, new));
+        }
+    }
+    if let Some(outputs) = root.get("outputs") {
+        if outputs.scalar() == Some(old) {
+            edits.push(replace_scalar_edit(outputs, new));
+        }
+    }
+    let tag = format!("!ref:{old}");
+    let interpolation = format!("${{{old}.");
+    let mut nodes = Vec::new();
+    walk(root, false, &mut nodes);
+    for node in &nodes {
+        if let (Some(spelled), Some(at)) = (node.tag.as_deref(), node.tag_at) {
+            let dotted = spelled.starts_with(&format!("{tag}."));
+            if (spelled == tag || dotted) && text[at..].starts_with(&tag) {
+                edits.push((at, at + tag.len(), format!("!ref:{new}")));
+            }
+        }
+        if let (Yaml::Scalar(value), None) = (&node.yaml, &node.tag) {
+            if value.contains(&interpolation) {
+                let spelled = &text[node.start..node.end];
+                for (at, _) in spelled.match_indices(&interpolation) {
+                    let from = node.start + at + 2;
+                    edits.push((from, from + old.len(), new.to_owned()));
+                }
+            }
+        }
+        for (key, value) in node.pairs().unwrap_or_default() {
+            if key.scalar() == Some("_ref_") {
+                edits.extend(
+                    scalars_of(value)
+                        .into_iter()
+                        .filter(|scalar| scalar.scalar() == Some(old))
+                        .map(|scalar| replace_scalar_edit(scalar, new)),
+                );
+            }
+        }
+    }
+    let mut scoped = Vec::new();
+    walk(root, true, &mut scoped);
+    edits.extend(step_reference_edits(&scoped, old, new));
+    apply(text, &edits)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{compose, pair, set_kwarg};
+    use super::{compose, pair, rename, set_kwarg};
+
+    // Python: tests/test_flow_document_subgraph_edits.py::
+    // test_a_top_level_rename_follows_a_ref_inside_a_subgraph_but_no_inner_from
+    #[test]
+    fn a_top_level_rename_follows_a_ref_inside_a_subgraph_but_no_inner_from() {
+        let text = "thr: !class:X {}\n\
+                    flow:\n  thr2:\n    op: !class:recordstream.flow.subgraph.Subgraph\n      steps:\n\
+                    \x20       thr:\n          op: !ref:thr\n          from: thr\n\
+                    \x20       use: {op: !class:X {}, bind: {v: thr.level}}\n\
+                    \x20       ref: {_ref_: thr}\n\
+                    outputs: thr2\n";
+        let root = compose(text).unwrap().unwrap();
+        assert_eq!(
+            rename(text, &root, "thr", "gate"),
+            "gate: !class:X {}\n\
+             flow:\n  thr2:\n    op: !class:recordstream.flow.subgraph.Subgraph\n      steps:\n\
+             \x20       thr:\n          op: !ref:gate\n          from: thr\n\
+             \x20       use: {op: !class:X {}, bind: {v: thr.level}}\n\
+             \x20       ref: {_ref_: gate}\n\
+             outputs: thr2\n"
+        );
+    }
+
+    // Python: tests/test_flow_document_document.py::test_rename_moves_every_ref_to_a_top_level_node,
+    // test_rename_moves_the_output_step — and a step's readers and a value's `${old.key}`
+    #[test]
+    fn a_rename_moves_every_reference_and_the_output() {
+        let text = "names: !class:X {}\n\
+                    flow:\n  mask:\n    op: !class:Y\n      classes: !ref:names\n      label: \"${names.title}\"\n\
+                    \x20 next:\n    op: !class:Y {}\n    from: mask\n    merge_from: [mask]\n\
+                    \x20   bind:\n      v: mask[level]\n\
+                    outputs: mask\n";
+        let root = compose(text).unwrap().unwrap();
+        let renamed = rename(text, &root, "names", "vocabulary");
+        assert!(
+            renamed.starts_with("vocabulary: !class:X {}\n"),
+            "{renamed}"
+        );
+        assert!(
+            renamed.contains("      classes: !ref:vocabulary\n"),
+            "{renamed}"
+        );
+        assert!(renamed.contains("\"${vocabulary.title}\""), "{renamed}");
+        let root = compose(text).unwrap().unwrap();
+        let renamed = rename(text, &root, "mask", "masked");
+        assert!(renamed.contains("  masked:\n"), "{renamed}");
+        assert!(
+            renamed.contains("    from: masked\n    merge_from: [masked]\n"),
+            "{renamed}"
+        );
+        assert!(renamed.contains("      v: masked[level]\n"), "{renamed}");
+        assert!(renamed.ends_with("\noutputs: masked\n"), "{renamed}");
+    }
 
     /// `text` with `key: spelled` set on the marker under the key path `keys`.
     fn set(text: &str, keys: &[&str], key: &str, spelled: &str) -> String {

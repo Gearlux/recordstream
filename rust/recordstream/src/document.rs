@@ -16,7 +16,10 @@ use crate::graph::{absolute, setting_nodes, Graph};
 use crate::session::read_text;
 use crate::settings::{declared_settings, set_line, settings_path, spell, LOCKED, SETTINGS_ONLY};
 use crate::value::Value;
-use crate::yamltext::{compose, located, marker_start, pair, set_kwarg, Node};
+use crate::yamltext::{
+    apply, compose, drop_pair_edit, insert_lines_edit, located, marker_start, one_line, pair,
+    pair_stop_line, remove_pair_edit, rename, replace_scalar_edit, set_kwarg, Edit, Node,
+};
 
 /// The graph's name: its file's stem.
 fn stem(graph: &Path) -> String {
@@ -111,21 +114,9 @@ pub(crate) fn set_param(
 ) -> Result<Vec<PathBuf>, Error> {
     let file = graph.to_string_lossy();
     let text = read_text(graph)?;
-    let root = compose(&text).map_err(|error| Error::Value(format!("{file}: {error}")))?;
-    let steps: Vec<(&Node, &Node)> = root
-        .as_ref()
-        .and_then(|root| root.get("flow"))
-        .and_then(Node::pairs)
-        .map(|pairs| pairs.iter().map(|(name, step)| (name, step)).collect())
-        .unwrap_or_default();
-    let names: Vec<&str> = steps.iter().filter_map(|(name, _)| name.scalar()).collect();
-    let Some((_, step)) = steps.iter().find(|(name, _)| name.scalar() == Some(node)) else {
-        return Err(Error::Key(format!(
-            "no node {} (the nodes are: {})",
-            repr(node),
-            repr_list(names)
-        )));
-    };
+    let root = composed(graph, &text)?;
+    let steps = steps_of(root.as_ref());
+    let (_, step) = find(&steps, node)?;
     let op = pair(step, "op");
     let params: Vec<String> = op
         .and_then(|(_, op)| class_of(op))
@@ -185,6 +176,278 @@ pub(crate) fn set_param(
         return Err(Error::Value(LOCKED.replace("{name}", &stem(graph))));
     }
     let patched = set_kwarg(&text, op_key, op, param, &spell(value)?).map_err(Error::Value)?;
+    check(graph, Some(&patched), None, &what, &loc)?;
+    Ok(written(graph, &patched)?.into_iter().collect())
+}
+
+/// The text's tree, refused at the file when it does not parse.
+fn composed(graph: &Path, text: &str) -> Result<Option<Node>, Error> {
+    compose(text).map_err(|error| Error::Value(format!("{}: {error}", graph.display())))
+}
+
+/// The steps of the `flow:` mapping: each step's key node and value node, in document order.
+fn steps_of(root: Option<&Node>) -> Vec<(&Node, &Node)> {
+    root.and_then(|root| root.get("flow"))
+        .and_then(Node::pairs)
+        .map(|pairs| pairs.iter().map(|(name, step)| (name, step)).collect())
+        .unwrap_or_default()
+}
+
+/// The names of the steps.
+fn names<'a>(steps: &[(&'a Node, &'a Node)]) -> Vec<&'a str> {
+    steps.iter().filter_map(|(name, _)| name.scalar()).collect()
+}
+
+/// The step `node`, refused naming the nodes there are (`Model.node`).
+fn find<'a>(steps: &[(&'a Node, &'a Node)], node: &str) -> Result<(&'a Node, &'a Node), Error> {
+    steps
+        .iter()
+        .find(|(name, _)| name.scalar() == Some(node))
+        .copied()
+        .ok_or_else(|| {
+            Error::Key(format!(
+                "no node {} (the nodes are: {})",
+                repr(node),
+                repr_list(names(steps))
+            ))
+        })
+}
+
+/// Where the step is located, as its node is: its op's marker, else its own mapping.
+fn step_loc(graph: &Path, text: &str, step: &Node) -> Result<String, Error> {
+    let at = match pair(step, "op") {
+        Some((key, op)) => marker_start(text, key, op),
+        None => step.tag_at.unwrap_or(step.start),
+    };
+    Ok(located(&absolute(graph)?.to_string_lossy(), text, at))
+}
+
+/// Refuse every change of a graph that offers its settings only (`_structural`) — before any
+/// check of the change's own.
+fn refuse_locked(graph: &Path, text: &str) -> Result<(), Error> {
+    let declared = declared_settings(text, &graph.to_string_lossy(), &setting_nodes(graph)?);
+    if declared.mode == SETTINGS_ONLY {
+        return Err(Error::Value(LOCKED.replace("{name}", &stem(graph))));
+    }
+    Ok(())
+}
+
+/// Refuse a change of steps written on one line (`_refuse_one_line`).
+fn refuse_one_line(graph: &Path, text: &str, root: &Node, what: &str) -> Result<(), Error> {
+    let Some(flow) = root.get("flow") else {
+        return Ok(());
+    };
+    if !one_line(text, flow) {
+        return Ok(());
+    }
+    let at = located(&absolute(graph)?.to_string_lossy(), text, flow.start);
+    Err(Error::Value(format!(
+        "{at}: the steps of the flow are written on one line ({{…}}) — spell them as a block \
+         mapping, one step per line, to {what}"
+    )))
+}
+
+/// The edit re-pointing the spelled `outputs:` from `old` to `new` (`_result_edit`).
+fn outputs_edit(root: &Node, old: &str, new: &str) -> Option<Edit> {
+    root.get("outputs")
+        .filter(|outputs| outputs.scalar() == Some(old))
+        .map(|outputs| replace_scalar_edit(outputs, new))
+}
+
+/// `values` as one flow mapping, `{a: 1, b: x}` (`spell_mapping`).
+fn spell_mapping(values: &[(&str, Value)]) -> Result<String, Error> {
+    let spelled: Result<Vec<String>, Error> = values
+        .iter()
+        .map(|(key, value)| Ok(format!("{key}: {}", spell(value)?)))
+        .collect();
+    Ok(format!("{{{}}}", spelled?.join(", ")))
+}
+
+/// Add a step of `class_path` named `name` after the step `after` and write it
+/// (`Graph.add_step`): the step that read `after` now reads the new one, and `outputs:` moves to
+/// it when `after` was the tail. Answers the new step's name and the files written.
+pub(crate) fn add_step(
+    graph: &Path,
+    name: &str,
+    after: &str,
+    class_path: &str,
+    params: &[(&str, Value)],
+) -> Result<(String, Vec<PathBuf>), Error> {
+    let text = read_text(graph)?;
+    refuse_locked(graph, &text)?;
+    let root = composed(graph, &text)?;
+    let steps = steps_of(root.as_ref());
+    let (anchor_key, anchor) = find(&steps, after)?;
+    if name.is_empty() {
+        return Err(Error::Value(format!(
+            "a new flow step needs a name — after {}, it has none",
+            repr(after)
+        )));
+    }
+    let local = match name.rsplit_once('/') {
+        None => name,
+        Some(("", tail)) => tail,
+        Some((_, tail)) => {
+            return Err(Error::Value(format!(
+                "{} is not a name on the level of {} — name it {}",
+                repr(name),
+                repr(after),
+                repr(tail)
+            )))
+        }
+    };
+    if names(&steps).contains(&local) {
+        return Err(Error::Value(format!(
+            "{} is already a node (the nodes are: {})",
+            repr(local),
+            repr_list(names(&steps))
+        )));
+    }
+    let root = root.as_ref().expect("a graph with a step has a root");
+    refuse_one_line(graph, &text, root, "add a step")?;
+    let indent = " ".repeat(anchor_key.col - 1);
+    let lines = vec![
+        format!("{indent}{local}:"),
+        format!(
+            "{indent}  op: !class:{class_path} {}",
+            spell_mapping(params)?
+        ),
+        format!("{indent}  from: {after}"),
+    ];
+    let mut edits = vec![insert_lines_edit(
+        &text,
+        pair_stop_line(&text, anchor_key, anchor),
+        &lines,
+    )];
+    let position = steps
+        .iter()
+        .position(|(key, _)| key.scalar() == Some(after))
+        .unwrap_or_default();
+    match steps.get(position + 1) {
+        Some((_, following)) => {
+            if let Some(reads) = following
+                .get("from")
+                .filter(|reads| reads.scalar() == Some(after))
+            {
+                edits.push(replace_scalar_edit(reads, local));
+            }
+        }
+        None => edits.extend(outputs_edit(root, after, local)),
+    }
+    let patched = apply(&text, &edits);
+    let what = format!("add_step {} after {}", repr(local), repr(after));
+    check(
+        graph,
+        Some(&patched),
+        None,
+        &what,
+        &step_loc(graph, &text, anchor)?,
+    )?;
+    Ok((
+        local.to_owned(),
+        written(graph, &patched)?.into_iter().collect(),
+    ))
+}
+
+/// Remove the step `name` and write it (`Graph.remove_step`): what read it now reads what it
+/// read from, and `outputs:` moves to that step when the removed one was the output.
+pub(crate) fn remove_step(graph: &Path, name: &str) -> Result<Vec<PathBuf>, Error> {
+    let text = read_text(graph)?;
+    refuse_locked(graph, &text)?;
+    let root = composed(graph, &text)?;
+    let steps = steps_of(root.as_ref());
+    let (key, step) = find(&steps, name)?;
+    let root = root.as_ref().expect("a graph with a step has a root");
+    refuse_one_line(graph, &text, root, "remove a step")?;
+    let position = steps
+        .iter()
+        .position(|(other, _)| other.scalar() == Some(name))
+        .unwrap_or_default();
+    let upstream = match step.get("from") {
+        Some(reads) => reads.scalar().map(str::to_owned),
+        None if position > 0 => steps[position - 1].0.scalar().map(str::to_owned),
+        None => None,
+    };
+    let mut edits = vec![remove_pair_edit(&text, key, step)];
+    for (other, value) in &steps {
+        if other.scalar() == Some(name) || value.pairs().is_none() {
+            continue;
+        }
+        if let Some(reads) = value
+            .get("from")
+            .filter(|reads| reads.scalar() == Some(name))
+        {
+            match &upstream {
+                Some(upstream) => edits.push(replace_scalar_edit(reads, upstream)),
+                None => edits.extend(drop_pair_edit(&text, value, "from")),
+            }
+        }
+    }
+    let output = match root.get("outputs").and_then(Node::scalar) {
+        Some(spelled) if !spelled.is_empty() => spelled,
+        _ => names(&steps).last().copied().unwrap_or_default(),
+    };
+    if output == name {
+        let Some(upstream) = &upstream else {
+            return Err(Error::Value(format!(
+                "{} is the only step of the flow — nothing would be left to output",
+                repr(name)
+            )));
+        };
+        edits.extend(outputs_edit(root, name, upstream));
+    }
+    let patched = apply(&text, &edits);
+    let what = format!("remove_step {}", repr(name));
+    check(
+        graph,
+        Some(&patched),
+        None,
+        &what,
+        &step_loc(graph, &text, step)?,
+    )?;
+    Ok(written(graph, &patched)?.into_iter().collect())
+}
+
+/// Rename the step `old` to `new` and write it (`Graph.rename_node`): its key, and every
+/// `from:` / `merge_from:` / `bind:` / `!ref:` / `outputs:` that names it. A settings line
+/// naming the old step is not rewritten: the rename is refused while one does.
+pub(crate) fn rename_node(graph: &Path, old: &str, new: &str) -> Result<Vec<PathBuf>, Error> {
+    let text = read_text(graph)?;
+    refuse_locked(graph, &text)?;
+    let root = composed(graph, &text)?;
+    let steps = steps_of(root.as_ref());
+    let (_, step) = find(&steps, old)?;
+    let loc = step_loc(graph, &text, step)?;
+    let local = match new.rsplit_once('/') {
+        None => new,
+        Some(("", tail)) => tail,
+        Some(_) => {
+            return Err(Error::Value(format!(
+                "{loc}: {old} can only be renamed on its own level — a name without '/', not {}",
+                repr(new)
+            )))
+        }
+    };
+    if names(&steps).contains(&local) {
+        return Err(Error::Value(format!(
+            "{} is already a node (the nodes are: {})",
+            repr(local),
+            repr_list(names(&steps))
+        )));
+    }
+    if old.contains('[') {
+        return Err(Error::Value(format!(
+            "{old} is a list member, named by its position — move it instead"
+        )));
+    }
+    if old.contains('.') {
+        return Err(Error::Value(format!(
+            "{old} is nested and named by the slot it fills — rename the slot's owner instead"
+        )));
+    }
+    let root = root.as_ref().expect("a graph with a step has a root");
+    let patched = rename(&text, root, old, local);
+    let what = format!("rename {} to {}", repr(old), repr(local));
     check(graph, Some(&patched), None, &what, &loc)?;
     Ok(written(graph, &patched)?.into_iter().collect())
 }

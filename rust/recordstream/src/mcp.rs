@@ -1,5 +1,6 @@
 //! The graph session as MCP tools over stdio — `mcp_server.py`'s server, for the tools the Rust
-//! crate has: `describe_graph`, `run_graph`, `rerun_node`, `set_setting` and `set_param`.
+//! crate has: `describe_graph`, `run_graph`, `rerun_node`, `set_setting`, `set_param`,
+//! `add_step`, `remove_step` and `rename_node`.
 //!
 //! A tool calls its [`session`] function and answers its JSON; a refusal is
 //! answered in-band (`{"error": ...}`, the function's own words), never raised. A run is kept by
@@ -38,9 +39,9 @@ Start with describe_graph: the graph's nodes (by name), its settings and its pro
 (or one file) through the graph and answers a trace — per node its status, time and what it changed, arrays
 summarised — with a `run` id; rerun_node runs one node of that run again with new parameters, writing nothing.
 To change a graph: set_setting / set_param for a value — a setting in the settings file beside it, any other
-parameter in the graph's own file. Each is checked first and written at once; it answers the files written. Every
-tool answers {\"error\": \"...\"} instead of raising: the message names the file, line and column, and what to
-use instead.
+parameter in the graph's own file — add_step / remove_step for a flow step, rename_node. Each edit is checked
+first and written at once; it answers the files written. Every tool answers {\"error\": \"...\"} instead of
+raising: the message names the file, line and column, and what to use instead.
 ";
 
 /// The protocol revisions the `initialize` handshake agrees on, oldest first.
@@ -177,6 +178,50 @@ impl Server {
                 }),
                 &["graph", "node", "param", "value"],
             ),
+            tool(
+                "add_step",
+                "Add an op after a node — a flow step, or a member of an op list — and write the graph. What read `after`\n\
+                 reads the new node. Answers the name the node got and the files written.",
+                json!({
+                    "graph": graph,
+                    "name": text(
+                        "Name",
+                        "The new step's name (a member of an op list is named by its place).",
+                        None,
+                    ),
+                    "after": text("After", "The node the new one follows.", None),
+                    "class_path": text(
+                        "Class Path",
+                        "The op's class, dotted (package.module.Class).",
+                        None,
+                    ),
+                    "params": optional_object(
+                        "Params",
+                        "Constructor parameters by name; the ones left out keep their defaults.",
+                    ),
+                }),
+                &["graph", "name", "after", "class_path"],
+            ),
+            tool(
+                "remove_step",
+                "Remove a step or a member of an op list and write the graph; what read it reads the node before it.",
+                json!({
+                    "graph": graph,
+                    "name": text("Name", "The step or list member to remove.", None),
+                }),
+                &["graph", "name"],
+            ),
+            tool(
+                "rename_node",
+                "Rename a node and write the graph; every step, reference and output that names it follows. Refused while a\n\
+                 line of the settings file names the old node.",
+                json!({
+                    "graph": graph,
+                    "old": text("Old", "The node's name.", None),
+                    "new": text("New", "Its new name.", None),
+                }),
+                &["graph", "old", "new"],
+            ),
         ])
     }
 
@@ -218,6 +263,29 @@ impl Server {
                     .get("value")
                     .ok_or_else(|| "set_param: the argument 'value' is required".to_owned())?;
                 session::set_param(Path::new(&graph), &node, &param, &value_of(value))
+            }
+            "add_step" => {
+                let graph = text(arguments, "graph", None)?;
+                let name = text(arguments, "name", None)?;
+                let after = text(arguments, "after", None)?;
+                let class_path = text(arguments, "class_path", None)?;
+                let params = pairs(mapping(arguments, "params")?);
+                let params: Vec<(&str, Value)> = params
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v.clone()))
+                    .collect();
+                session::add_step(Path::new(&graph), &name, &after, &class_path, &params)
+            }
+            "remove_step" => {
+                let graph = text(arguments, "graph", None)?;
+                let name = text(arguments, "name", None)?;
+                session::remove_step(Path::new(&graph), &name)
+            }
+            "rename_node" => {
+                let graph = text(arguments, "graph", None)?;
+                let old = text(arguments, "old", None)?;
+                let new = text(arguments, "new", None)?;
+                session::rename_node(Path::new(&graph), &old, &new)
             }
             other => return Err(format!("Unknown tool: {other}")),
         };

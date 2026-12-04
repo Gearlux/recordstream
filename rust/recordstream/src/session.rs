@@ -184,9 +184,44 @@ pub fn set_setting(
 /// The edited graph is loaded before anything is written: a parameter the class does not have,
 /// and a value it refuses, change nothing.
 pub fn set_param(graph: &Path, node: &str, param: &str, value: &Value) -> Result<Json, Error> {
-    let files: Vec<String> = document::set_param(graph, node, param, value)?
+    let written = document::set_param(graph, node, param, value)?;
+    Ok(json!({"node": node, "files": files(&written)}))
+}
+
+/// The files an edit wrote, as JSON.
+fn files(written: &[PathBuf]) -> Vec<String> {
+    written
         .iter()
         .map(|file| file.to_string_lossy().into_owned())
-        .collect();
-    Ok(json!({"node": node, "files": files}))
+        .collect()
+}
+
+/// Add a step of `class_path` after the step `after` and write it; what read `after` reads the
+/// new step, and the output moves to it when `after` was the last. Answers `{node, files}`: the
+/// name it got and the files written. `params` are its constructor parameters; the ones left out
+/// keep the class's defaults.
+pub fn add_step(
+    graph: &Path,
+    name: &str,
+    after: &str,
+    class_path: &str,
+    params: &[(&str, Value)],
+) -> Result<Json, Error> {
+    let (node, written) = document::add_step(graph, name, after, class_path, params)?;
+    Ok(json!({"node": node, "files": files(&written)}))
+}
+
+/// Remove the step `name` and write it; what read it reads the step before it. Answers
+/// `{node, files}`.
+pub fn remove_step(graph: &Path, name: &str) -> Result<Json, Error> {
+    let written = document::remove_step(graph, name)?;
+    Ok(json!({"node": name, "files": files(&written)}))
+}
+
+/// Rename the step `old` to `new` and write it; every step reference and output that names it
+/// follows. Refused while a line of the settings file names the old step. Answers
+/// `{node, files}`.
+pub fn rename_node(graph: &Path, old: &str, new: &str) -> Result<Json, Error> {
+    let written = document::rename_node(graph, old, new)?;
+    Ok(json!({"node": new, "files": files(&written)}))
 }

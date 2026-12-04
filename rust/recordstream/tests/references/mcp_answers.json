@@ -222,6 +222,142 @@
     "title": "set_paramOutput",
     "type": "object"
    }
+  },
+  {
+   "name": "add_step",
+   "description": "Add an op after a node — a flow step, or a member of an op list — and write the graph. What read `after`\nreads the new node. Answers the name the node got and the files written.",
+   "inputSchema": {
+    "properties": {
+     "graph": {
+      "description": "Path of the graph's YAML file.",
+      "title": "Graph",
+      "type": "string"
+     },
+     "name": {
+      "description": "The new step's name (a member of an op list is named by its place).",
+      "title": "Name",
+      "type": "string"
+     },
+     "after": {
+      "description": "The node the new one follows.",
+      "title": "After",
+      "type": "string"
+     },
+     "class_path": {
+      "description": "The op's class, dotted (package.module.Class).",
+      "title": "Class Path",
+      "type": "string"
+     },
+     "params": {
+      "default": null,
+      "description": "Constructor parameters by name; the ones left out keep their defaults.",
+      "title": "Params",
+      "type": "object",
+      "nullable": true
+     }
+    },
+    "required": [
+     "graph",
+     "name",
+     "after",
+     "class_path"
+    ],
+    "title": "add_stepArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "object"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "add_stepOutput",
+    "type": "object"
+   }
+  },
+  {
+   "name": "remove_step",
+   "description": "Remove a step or a member of an op list and write the graph; what read it reads the node before it.",
+   "inputSchema": {
+    "properties": {
+     "graph": {
+      "description": "Path of the graph's YAML file.",
+      "title": "Graph",
+      "type": "string"
+     },
+     "name": {
+      "description": "The step or list member to remove.",
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "graph",
+     "name"
+    ],
+    "title": "remove_stepArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "object"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "remove_stepOutput",
+    "type": "object"
+   }
+  },
+  {
+   "name": "rename_node",
+   "description": "Rename a node and write the graph; every step, reference and output that names it follows. Refused while a\nline of the settings file names the old node.",
+   "inputSchema": {
+    "properties": {
+     "graph": {
+      "description": "Path of the graph's YAML file.",
+      "title": "Graph",
+      "type": "string"
+     },
+     "old": {
+      "description": "The node's name.",
+      "title": "Old",
+      "type": "string"
+     },
+     "new": {
+      "description": "Its new name.",
+      "title": "New",
+      "type": "string"
+     }
+    },
+    "required": [
+     "graph",
+     "old",
+     "new"
+    ],
+    "title": "rename_nodeArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "object"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "rename_nodeOutput",
+    "type": "object"
+   }
   }
  ],
  "cases": [
@@ -2760,6 +2896,702 @@
    ],
    "after": {
     "locked.settings.yaml": "flow.first.op.factor: 3.0\n",
+    "locked.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  graph: settings-only\n  inputs:\n    - [Times, factor]\n"
+   }
+  },
+  {
+   "name": "add_step",
+   "files": {
+    "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n"
+   },
+   "calls": [
+    [
+     "add_step",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "name": "mid",
+      "after": "first",
+      "class_path": "twins.Plus",
+      "params": {
+       "amount": 10.0
+      }
+     },
+     {
+      "node": "mid",
+      "files": [
+       "{folder}/numbers.yaml"
+      ]
+     }
+    ],
+    [
+     "add_step",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "name": "tail",
+      "after": "then",
+      "class_path": "twins.Times"
+     },
+     {
+      "node": "tail",
+      "files": [
+       "{folder}/numbers.yaml"
+      ]
+     }
+    ],
+    [
+     "add_step",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "name": "first",
+      "after": "then",
+      "class_path": "twins.Times"
+     },
+     {
+      "error": "'first' is already a node (the nodes are: ['first', 'mid', 'then', 'tail'])"
+     }
+    ],
+    [
+     "add_step",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "name": "x",
+      "after": "nowhere",
+      "class_path": "twins.Times"
+     },
+     {
+      "error": "no node 'nowhere' (the nodes are: ['first', 'mid', 'then', 'tail'])"
+     }
+    ],
+    [
+     "add_step",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "name": "",
+      "after": "first",
+      "class_path": "twins.Times"
+     },
+     {
+      "error": "a new flow step needs a name — after 'first', it has none"
+     }
+    ],
+    [
+     "add_step",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "name": "prep/x",
+      "after": "first",
+      "class_path": "twins.Times"
+     },
+     {
+      "error": "'prep/x' is not a name on the level of 'first' — name it 'x'"
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/numbers.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "mid",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "tail",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "mid",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 10.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 12.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "then",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 12.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 13.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "tail",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 13.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 26.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 26.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ]
+   ],
+   "after": {
+    "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  mid:\n    op: !class:twins.Plus {amount: 10.0}\n    from: first\n  then:\n    op: !class:twins.Plus {}\n    from: mid\n  tail:\n    op: !class:twins.Times {}\n    from: then\noutputs: tail\napp:\n  inputs:\n    - [Times, factor]\n"
+   }
+  },
+  {
+   "name": "remove_step",
+   "files": {
+    "chain.yaml": "# a comment every edit keeps\nflow:\n  first:\n    op: !class:twins.Times {}\n  mid:\n    op: !class:twins.Plus {amount: 10.0}  # the middle\n    from: first\n  then:\n    op: !class:twins.Plus {}\n    from: mid\noutputs: then\n"
+   },
+   "calls": [
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/chain.yaml",
+      "name": "mid"
+     },
+     {
+      "node": "mid",
+      "files": [
+       "{folder}/chain.yaml"
+      ]
+     }
+    ],
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/chain.yaml",
+      "name": "nope"
+     },
+     {
+      "error": "no node 'nope' (the nodes are: ['first', 'then'])"
+     }
+    ],
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/chain.yaml",
+      "name": "then"
+     },
+     {
+      "node": "then",
+      "files": [
+       "{folder}/chain.yaml"
+      ]
+     }
+    ],
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/chain.yaml",
+      "name": "first"
+     },
+     {
+      "error": "'first' is the only step of the flow — nothing would be left to output"
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/chain.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/chain.yaml",
+      "check": [
+       {
+        "node": "first",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "first",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 2.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ]
+   ],
+   "after": {
+    "chain.yaml": "# a comment every edit keeps\nflow:\n  first:\n    op: !class:twins.Times {}\noutputs: first\n"
+   }
+  },
+  {
+   "name": "rename_node",
+   "files": {
+    "branches.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  side:\n    op: !class:twins.Plus {}\n    from: first\n    bind:\n      amount: first[number]\n  join:\n    from: first\n    merge_from: [side]\n  keep:\n    op: !class:twins.Keep {at_least: 100.0}\n",
+    "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n",
+    "numbers.settings.yaml": "flow.first.op.factor: 5.0\n"
+   },
+   "calls": [
+    [
+     "rename_node",
+     {
+      "graph": "{folder}/branches.yaml",
+      "old": "first",
+      "new": "start"
+     },
+     {
+      "node": "start",
+      "files": [
+       "{folder}/branches.yaml"
+      ]
+     }
+    ],
+    [
+     "rename_node",
+     {
+      "graph": "{folder}/branches.yaml",
+      "old": "side",
+      "new": "keep"
+     },
+     {
+      "error": "'keep' is already a node (the nodes are: ['start', 'side', 'join', 'keep'])"
+     }
+    ],
+    [
+     "rename_node",
+     {
+      "graph": "{folder}/branches.yaml",
+      "old": "side",
+      "new": "a/b"
+     },
+     {
+      "error": "{folder}/branches.yaml:5:9: side can only be renamed on its own level — a name without '/', not 'a/b'"
+     }
+    ],
+    [
+     "rename_node",
+     {
+      "graph": "{folder}/branches.yaml",
+      "old": "nope",
+      "new": "b"
+     },
+     {
+      "error": "no node 'nope' (the nodes are: ['start', 'side', 'join', 'keep'])"
+     }
+    ],
+    [
+     "rename_node",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "old": "then",
+      "new": "last"
+     },
+     {
+      "node": "last",
+      "files": [
+       "{folder}/numbers.yaml"
+      ]
+     }
+    ],
+    [
+     "rename_node",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "old": "first",
+      "new": "start"
+     },
+     {
+      "error": "rename 'first' to 'start' refused at {folder}/numbers.yaml:3:9: {folder}/numbers.settings.yaml:1:1: flow.first.op.factor is not a setting of numbers — its settings are: flow.start.op.factor (a parameter one node alone has may be written bare: factor)"
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/branches.yaml",
+      "record": {
+       "number": 3.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/branches.yaml",
+      "check": [
+       {
+        "node": "start",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "side",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "join",
+        "op": null,
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "keep",
+        "op": "Keep",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "start",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "side",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 6.0
+        },
+        "bound": {
+         "amount": 6.0
+        },
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 12.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "join",
+        "op": null,
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {},
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 12.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 12.0
+         }
+        },
+        "changed": [],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "keep",
+        "op": "Keep",
+        "status": "dropped",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "at_least": 100.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 12.0
+         }
+        },
+        "output": null,
+        "changed": [],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [],
+      "total_ms": null
+     }
+    ]
+   ],
+   "after": {
+    "branches.yaml": "flow:\n  start:\n    op: !class:twins.Times {}\n  side:\n    op: !class:twins.Plus {}\n    from: start\n    bind:\n      amount: start[number]\n  join:\n    from: start\n    merge_from: [side]\n  keep:\n    op: !class:twins.Keep {at_least: 100.0}\n",
+    "numbers.settings.yaml": "flow.first.op.factor: 5.0\n",
+    "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  last:\n    op: !class:twins.Plus {}\n    from: first\noutputs: last\napp:\n  inputs:\n    - [Times, factor]\n"
+   }
+  },
+  {
+   "name": "edits_locked",
+   "files": {
+    "locked.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  graph: settings-only\n  inputs:\n    - [Times, factor]\n"
+   },
+   "calls": [
+    [
+     "add_step",
+     {
+      "graph": "{folder}/locked.yaml",
+      "name": "x",
+      "after": "first",
+      "class_path": "twins.Times"
+     },
+     {
+      "error": "locked offers its settings only — its graph is fixed where it is shipped"
+     }
+    ],
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/locked.yaml",
+      "name": "then"
+     },
+     {
+      "error": "locked offers its settings only — its graph is fixed where it is shipped"
+     }
+    ],
+    [
+     "rename_node",
+     {
+      "graph": "{folder}/locked.yaml",
+      "old": "then",
+      "new": "last"
+     },
+     {
+      "error": "locked offers its settings only — its graph is fixed where it is shipped"
+     }
+    ]
+   ],
+   "after": {
     "locked.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  graph: settings-only\n  inputs:\n    - [Times, factor]\n"
    }
   },

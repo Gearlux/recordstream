@@ -13,7 +13,7 @@ is a plain `dict` of typed values: sources yield records, ONE per-record step-gr
 `recordstream` command (`run`, the default; `compute status` / `calibrate`). Depends on confluid, loggair, liquifai,
 numpy, Pillow, h5py, zarr, datasets, albumentations, psutil; `torch`, `keras`, `vision`, `notebook` are extras.
 A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record model, the step kernel, a `flow:`
-graph file loaded with its settings, its trace, and five of the MCP server's tools as a library.
+graph file loaded with its settings, its trace, and eight of the MCP server's tools as a library.
 
 ## Structure
 

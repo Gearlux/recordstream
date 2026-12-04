@@ -20,8 +20,8 @@ It is the first part of a Rust implementation. What it holds today:
 | `StepReferenceError` | `Error::StepReference` |
 | `run_graph` on a `flow:` document, `load_graph` with its settings | `Graph::load_with`, `Graph::run` |
 | `Tracer`: `run`, `rerun_from`, `to_dict` | `Tracer`: `run`, `rerun_from`, `to_json` |
-| `flow/session.py`: `describe_graph`, `run_graph`, `rerun_node`, `set_setting`, `set_param` | `session::describe_graph`, `run_graph`, `rerun_node`, `set_setting`, `set_param` |
-| `recordstream-mcp`, those five of its tools | `mcp::serve`, started by a domain crate's program |
+| `flow/session.py`: `describe_graph`, `run_graph`, `rerun_node`, `set_setting`, `set_param`, `add_step`, `remove_step`, `rename_node` | `session::` the same names |
+| `recordstream-mcp`, those eight of its tools | `mcp::serve`, started by a domain crate's program |
 
 ## A graph of steps
 
@@ -116,9 +116,10 @@ fn main() -> Result<(), Error> {
 
 ## The graph tools over MCP
 
-`mcp::serve()` serves five of `recordstream-mcp`'s tools over stdio: `describe_graph`, `run_graph`,
-`rerun_node`, `set_setting` and `set_param`. They take the same arguments and give the same answers, refusals
-included, in-band as `{"error": "..."}`. A run is kept by its id; the last 8 are kept.
+`mcp::serve()` serves eight of `recordstream-mcp`'s tools over stdio: `describe_graph`, `run_graph`,
+`rerun_node`, `set_setting`, `set_param`, `add_step`, `remove_step` and `rename_node`. They take the
+same arguments and give the same answers, refusals included, in-band as `{"error": "..."}`. A run is
+kept by its id; the last 8 are kept.
 
 The crate ships no program that serves. confluid's registry is filled when a program is linked,
 so the program is a domain crate's: it names its op crates, then serves.
@@ -147,6 +148,10 @@ A client starts that program as it starts `recordstream-mcp`:
   inserted under the node when the file left it at its default. Every other byte of the file
   stays. The edited graph is loaded before anything is written: a value the class refuses writes
   nothing.
+- `add_step`, `remove_step` and `rename_node` change the flow's steps. A new step goes after
+  `after`, and the step that read `after` reads it; a removed step's readers read what it read;
+  a renamed step's `from:`, `merge_from:`, `bind:`, `!ref:` and `outputs:` follow. `outputs:`
+  moves with the last step. Each is loaded before it is written, like `set_param`.
 - `Server::call_tool(name, arguments)` answers one tool without the protocol, for a host or a test.
 
 `rust/recordstream/tests/test_mcp.rs` replays what the Python server answered to the same calls,
@@ -235,16 +240,18 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | a typed item in a trace | its declared attributes and its array summarised | its type and its `Debug` text, clipped |
 | a rerun with a parameter the class lacks | the constructor's refusal | `<graph>:<node>: <Op> takes no parameter '<name>' (its parameters are: …)` |
 | a value the class refuses (`set_setting`, `set_param`, `rerun_node`) | pydantic's words | Rust confluid's words |
-| an edit's check (`set_param`) | the edited graph's model derived and checked; refused when it gains a problem | the edited graph loaded; refused when it does not load, unless the graph before it failed with the same refusal |
+| a class that cannot be found (`add_step`) | the derived model's problem | Rust confluid's words |
+| a step edit (`add_step`, `remove_step`, `rename_node`) | a step of any level, a member of an op list, a card | a step of the flow |
+| an edit's check (`set_param`, the step edits) | the edited graph's model derived and checked; refused when it gains a problem | the edited graph loaded; refused when it does not load, unless the graph before it failed with the same refusal |
 | a parameter confluid hands a top-level key by its name (`set_param`) | refused, naming the key | not checked |
 | `run_graph` with `file` | the file read by a registered format | refused: the crate reads no format |
-| the edit tools `add_step`, `remove_step`, `add_node`, `add_wire`, `remove_wire`, `rename_node` | served | not served |
+| the edit tools `add_node`, `add_wire`, `remove_wire` | served | not served |
 | the MCP protocol | the SDK's: the `initialize` handshake and the stateless one | the `initialize` handshake (2024-11-05 to 2025-11-25) |
 | the server's instructions | name the edit tools | name the tools it serves |
 
 ## What is not there yet
 
-The graph edit tools but `set_param`, a trace of a subgraph, subgraphs, a `Stream` document, steps that make several records of one, workers,
+The edit tools of cards and wires (`add_node`, `add_wire`, `remove_wire`), a trace of a subgraph, subgraphs, a `Stream` document, steps that make several records of one, workers,
 compute tracks, sources and storage.
 
 ## Checks
