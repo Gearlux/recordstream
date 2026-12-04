@@ -31,6 +31,15 @@ All notable changes to this project are documented here. The format follows
   `set_setting(graph, key, value)` writes one line of the settings file. `load_graph` takes `text=`, the settings as
   a text held in memory.
 
+- `ConfigOps` (`ops/configure.py`, compose group): the ops another config holds under a dotted key, applied in order
+  — a run's own validation chain read from its `config/final.yaml`, the rest of that config never built; `settings`
+  lay values over the chain first (`0.steps.boxes.op.label_to_index`).
+- `RelabelBoxes` (`ops/target.py`): a box set's classes renamed by name or shell pattern, a class mapped to nothing
+  dropped with its rows; the result's `classes` are the mapping's names, then those kept.
+- A detection's `Boxes` carry the model's `class_names` as their `classes` when the model gives them.
+- `ModelPredict.resolved_device`: the device the step moved its model to, once it ran (`""` before, and for a model
+  with no `.to`) — what an evaluation records as the device its times were measured on.
+
 ### Changed
 - **A worker keeps its ops from record to record**: `Stream.parallel`, `FlowGraph.parallel`, the `Parallel` op and
   `DatasetProcessor(workers=…)` hand each worker the ops once, when it starts, and send the record alone with each
@@ -81,6 +90,10 @@ All notable changes to this project are documented here. The format follows
   Rows kept under `#0`, `#1` are not found under the new ids.
 
 ### Added
+- **A plan can be told what a source would fetch** (`recordstream.workflow`: `planning`, `is_planning`,
+  `FetchNeeded`): a source that would download before it can be read raises `FetchNeeded` while a plan is made;
+  `DatasetProcessor.plan` and `plan_of` list what it says as actions, `FileSelection` says it for every set.
+  Before, `recordstream run --dry-run` counted the records and so downloaded the dataset.
 - **A record entry a host can do without** (`GraphContract(optional_records=…)`): a graph may declare an entry
   only some of its records carry — a map's coordinates, for the records that had a vector — wired and checked for
   its type like a `records` entry where a record carries it, while a record without it passes. Before, every

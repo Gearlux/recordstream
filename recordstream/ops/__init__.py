@@ -13,7 +13,7 @@ Submodules:
     - recordstream.ops.parallel: Parallel (worker-pool sub-pipeline)
     - recordstream.ops.enable: Enable (toggle an op-list via one named CLI flag)
     - recordstream.ops.random_apply: RandomApply (gate any op behind a Bernoulli flip)
-    - recordstream.ops.configure: ConfigureOp (per-record parameter injection)
+    - recordstream.ops.configure: ConfigureOp (per-record parameter injection), ConfigOps (the ops another config holds)
     - recordstream.ops.formula: FormulaOp (math formula over one record entry)
     - recordstream.ops.formats: ReadFile (decode a {file} record through the file-format registry)
     - recordstream.ops.sink: RecordSinkOp (adapt a DataSink as a pass-through op)
@@ -28,7 +28,7 @@ export) — one list mixing native ops with bare albumentations / torchvision-v2
 import importlib
 from typing import Any, Dict, List, Tuple
 
-from recordstream.ops.configure import ConfigureOp
+from recordstream.ops.configure import ConfigOps, ConfigureOp
 from recordstream.ops.contract import ClassNamesOutput, ClassNamesScan, ContractError, RecordContract
 from recordstream.ops.debug import PrintRecordOp
 from recordstream.ops.enable import Enable
@@ -44,6 +44,7 @@ from recordstream.ops.target import CocoToTorchVisionDetection, DecodeTarget, En
 
 __all__ = [
     "CocoToTorchVisionDetection",
+    "ConfigOps",
     "ConfigureOp",
     "ConnectedComponents",
     "OpenMask",

@@ -52,6 +52,18 @@ class TestModelPredict:
         assert stamped.boxes == [[1.0, 2.0, 5.0, 6.0]] and stamped.scores == [0.9] and stamped.labels == [1]
         assert stamped.canvas is not None and tuple(stamped.canvas) == (8, 12)
 
+    def test_detection_boxes_carry_the_names_the_model_gives_its_classes(self) -> None:
+        class Named:
+            class_names = ["cat", "dog"]
+
+            def __call__(self, batch: Any) -> Any:
+                return {"boxes": [[[1.0, 2.0, 5.0, 6.0]]], "scores": [[0.9]], "labels": [[1]]}
+
+        named = ModelPredict(model=Named(), kind="detection")({"image": np.zeros((8, 12))})["predict"]
+        assert named.classes == ["cat", "dog"] and named.labels == [1]
+        unnamed = ModelPredict(model=lambda b: Named()(b), kind="detection")({"image": np.zeros((8, 12))})["predict"]
+        assert unnamed.classes is None
+
     def test_segmentation_argmaxes_logits_into_an_int_mask(self) -> None:
         logits = np.zeros((1, 2, 4, 6))
         logits[0, 1, :2] = 5.0  # top rows are class 1
@@ -161,6 +173,21 @@ class TestTheDeviceIsSelectableAndLimitedToTheMachine:
         assert [line for line in seen if "ModelPredict" in line] == [
             "ModelPredict: device 'cuda' is not available on this machine — running on mps"
         ]
+
+    def test_the_device_a_model_was_moved_to_is_said_once_it_ran(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("recordstream.ops.predict.available_devices", lambda: ["cpu", "mps"])
+
+        class _Movable(_Classifier):
+            def to(self, device: str) -> "_Movable":
+                return self
+
+        op = ModelPredict(model=_Movable(), kind="classification", device="cuda")
+        assert op.resolved_device == ""
+        op({"image": np.zeros((4, 4))})
+        assert op.resolved_device == "mps"
+        unmoved = ModelPredict(model=_Classifier(), kind="classification")
+        unmoved({"image": np.zeros((4, 4))})
+        assert unmoved.resolved_device == ""  # a model with no .to runs wherever it puts itself
 
     def test_a_model_moves_to_the_fallback_device(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("recordstream.ops.predict.available_devices", lambda: ["cpu"])
