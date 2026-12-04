@@ -18,7 +18,7 @@ says and what a generated config emits:
 
 The shorter `!class:recordstream.core.Stream` still resolves (Confluid falls back to a
 module-path import, and each package re-exports every name), so an older config keeps loading.
-Rationale: [docs/architecture.md §12](architecture.md#12-core-and-flow-are-packages-too--layered-by-import-direction-2026-08-01).
+Rationale: [docs/architecture.md §12](architecture.md#12-core-and-flow-are-packages-too--layered-by-import-direction).
 
 ## `ops:` — the linear spelling
 
@@ -190,7 +190,7 @@ outputs: mask
 YAML anchors (`&` / `*` / `<<`) and `!ref:` are not reuse spellings. An anchor merged into `flow:`
 runs its steps first, whatever line the merge is written on, and a second merge in the same mapping
 vanishes; a `!ref:` makes every use ONE object, so a value one use writes is read by the other, and a
-setting written on one use changes both. Rationale: [architecture.md §23](architecture.md#23-a-subgraph-is-an-op-2026-09-29).
+setting written on one use changes both. Rationale: [architecture.md §23](architecture.md#23-a-subgraph-is-an-op).
 
 ## Running one
 

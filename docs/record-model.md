@@ -4,7 +4,7 @@ A record is a **plain `dict`** of **typed values**. Import the whole surface fro
 LEVEL (`from recordstream import Record, Image, Mask, Boxes, Label, Transform, Pipeline,
 as_transform, item_data, item_value, with_data, register_item, register_kernel, register_io, collate_records, ...`).
 The design rationale is recorded in
-[architecture.md](architecture.md#1-the-record-data-model-and-the-type-dispatched-op-engine-2026-07-25).
+[architecture.md](architecture.md#1-the-record-data-model-and-the-type-dispatched-op-engine).
 
 ## Why
 
@@ -578,7 +578,7 @@ and emits its model family's native batch shape — while the engine keeps ownin
 that takes one (`DataLoader(collate_fn=...)`, `RecordSequence(transform=...)`), and a config wires it
 by reference (`collate_fn: !ref:mypkg.detection_collate`) like any other slot. It is not registered:
 a registry key cannot carry task state (which keys are input and target, an int-id vs multi-hot
-target) — see [architecture.md §2](architecture.md#2-batching-is-two-stage-collation-is-a-pluggable-registry-recordstreamcollate-2026-07-17)
+target) — see [architecture.md §2](architecture.md#2-batching-is-two-stage-collation-is-a-pluggable-registry-recordstreamcollate)
 and [kinds.md](kinds.md).
 
 ## What is NOT here yet (follow-ups)

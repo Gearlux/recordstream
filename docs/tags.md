@@ -5,7 +5,7 @@ of the thing, so it is never written into the data — a Hugging Face dataset ca
 original. Tags are kept in a folder of their own, under the id the thing already has. That makes them the same for
 every kind of source: a folder of files, a Hub dataset, a store.
 
-The reasons behind each choice are in [architecture.md §49](architecture.md#49-tags-are-kept-beside-the-data-by-id-one-file-per-machine-lines-only-added-2026-12-01).
+The reasons behind each choice are in [architecture.md §49](architecture.md#49-tags-are-kept-beside-the-data-by-id-one-file-per-machine-lines-only-added).
 
 ## What a tag is said about
 

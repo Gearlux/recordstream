@@ -11,7 +11,7 @@ the same names and writes its outputs back the same way. The base class `Algorit
 for every algorithm. The same three declarations also give you the constructor, the settings schema
 a visual editor or tool generator reads, the output sockets, and what the chain checker needs.
 
-Why the mechanism exists and which alternatives were rejected: [architecture.md §21](architecture.md#21-an-algorithm-declares-its-params-inputs-and-outputs-the-op-is-derived-algorithm-2026-09-27).
+Why the mechanism exists and which alternatives were rejected: [architecture.md §21](architecture.md#21-an-algorithm-declares-its-params-inputs-and-outputs-the-op-is-derived-algorithm).
 
 ## Writing one
 
@@ -186,7 +186,7 @@ With the image above, `bright` is a `Mask` that is on for the bright row only:
 
 Nothing below is written by the author; it is derived from the three declarations.
 
-**The chain checker** (`check_chain`, [architecture.md §16](architecture.md#16-an-op-declares-its-interface-and-a-chain-is-checked-before-it-runs-check_chain-2026-09-05))
+**The chain checker** (`check_chain`, [architecture.md §16](architecture.md#16-an-op-declares-its-interface-and-a-chain-is-checked-before-it-runs-check_chain))
 reads `consumes` and `produces`, which follow `keys` and `replaces`:
 
 ```python

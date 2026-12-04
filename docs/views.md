@@ -514,4 +514,4 @@ view: !class:recordstream.views.ImageView
   entry: heat
 ```
 
-Why a payload and not a picture: [architecture.md](architecture.md#38-a-record-is-drawn-in-two-steps-a-payload-then-its-colours-recordstreampayloads-imageview-2026-11-28).
+Why a payload and not a picture: [architecture.md](architecture.md#38-a-record-is-drawn-in-two-steps-a-payload-then-its-colours-recordstreampayloads-imageview).

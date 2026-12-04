@@ -93,7 +93,7 @@ recordstream run pipeline.yaml --enabled false            # broadcast: every Ena
 Inner ops are not materialized until the wrapper first fires, so gating an expensive chain with
 `enabled: false` costs nothing at startup. In Python the same wrapper is one call —
 `Enable(ops=[...], name="visualize", enabled=False)` — which is what lets a visual editor or a
-generated tool schema set the toggle too (see [docs/architecture.md](https://github.com/Gearlux/recordstream/blob/main/docs/architecture.md#6-every-knob-is-a-declared-parameter--the-enable-toggle-2026-07-27)).
+generated tool schema set the toggle too (see [docs/architecture.md](https://github.com/Gearlux/recordstream/blob/main/docs/architecture.md#6-every-knob-is-a-declared-parameter--the-enable-toggle)).
 
 ### Inference as an op (`ModelPredict`)
 

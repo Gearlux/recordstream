@@ -9,7 +9,7 @@ It is the engine behind a graph debugger (a page that shows each node's input an
 per-node tool a language model calls with new settings, and a test that pins a pipeline node by node.
 It is not a second executor: every node's op sits behind a probe, and the probed step list is handed to
 the same kernel a plain run uses, so what the trace shows is what a run does. Rationale:
-[architecture.md §22](architecture.md#22-one-record-through-the-kernel-probed-tracer-2026-09-28).
+[architecture.md §22](architecture.md#22-one-record-through-the-kernel-probed-tracer).
 
 **Node names.** A `Stream`'s ops are `ops[0]`, `ops[1]`, … — their position in the ops list, so the
 same op twice is two nodes. A `FlowGraph`'s steps are their document keys (`scaled`, `mask`, …). A

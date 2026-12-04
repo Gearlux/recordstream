@@ -240,7 +240,7 @@ Each is a record of `docs/architecture.md`, by number.
   re-runs the real chain for any record `formats.answers` says fell short. A placeholder is MARKED (`STAND_IN`) on
   the value, never removed; a cheap chain that raises counts as falling short; a dropped record is not re-run; no
   cheap path with workers, a `chunk_size` or a stream-level op.
-- **An indexable source may offer a twin (§19 amendment, `::TestASourceCanOfferACheapTwin`):** the same records,
+- **An indexable source may offer a twin (§19, `::TestASourceCanOfferACheapTwin`):** the same records,
   order and count; a record falling short is read as `source[i]`. A `StandIn` is never an answer; an entry the full
   record lacks is `ABSENT`, never a missing key. A caller that must answer at once walks under
   `projection.full_read_budget(n)` (`::TestAFullReadBudget`).
@@ -410,28 +410,25 @@ Usage: [`docs/views.md`](docs/views.md). Say which "view" is meant: a view SOURC
 
 ## Standing user rulings
 
-- The layout is `typedrecord-v1` with no legacy read path (2026-07-25). Only shape-generic, parameter-free collates
-  register (2026-08-06). A `source:` slot holding a deferred marker raises and is never flowed (2026-08-10).
-- An `Algorithm`'s inputs are found by name only, `replaces` is declared in the class, `ToTensor` converts only
-  (2026-09-27).
-- `HuggingFaceSource.produces` keeps `image` / `class` whatever the dataset calls its columns (2026-10-04).
-- A graph root's slot the host answers itself is `optional` (2026-10-05), a record entry `optional_records`
-  (2026-12-01).
-- A `Grid`'s unit is in the value, never a `unit` knob (2026-10-07); a graph takes one as a `Quantity` (2026-10-09).
-- No file here names a signal-domain project or a private bridge (`tests/test_no_private_names.py`, 2026-10-19).
-- `DatasetProcessor`'s default stays `workers: 1` (2026-10-22). `FileSelection` is the one place a run's files are
-  limited (2026-10-30). A group folder is one record, another file of it per epoch (2026-11-25).
+- The layout is `typedrecord-v1` with no legacy read path. Only shape-generic, parameter-free collates register. A
+  `source:` slot holding a deferred marker raises and is never flowed.
+- An `Algorithm`'s inputs are found by name only, `replaces` is declared in the class, `ToTensor` converts only.
+- `HuggingFaceSource.produces` keeps `image` / `class` whatever the dataset calls its columns.
+- A graph root's slot the host answers itself is `optional`, a record entry `optional_records`.
+- A `Grid`'s unit is in the value, never a `unit` knob; a graph takes one as a `Quantity`.
+- No file here names a signal-domain project or a private bridge (`tests/test_no_private_names.py`).
+- `DatasetProcessor`'s default stays `workers: 1`. `FileSelection` is the one place a run's files are limited. A group
+  folder is one record, another file of it per epoch.
 - A sink says what a run changes on disk; a run is stopped by a question; floors state what is tested — each release
-  raises its workspace floors to the newest releases and runs the suite there, and a dependent's next release raises
-  its `recordstream>=` the same way (2026-11-26).
-- A kept row carries the name of what it was made from; `read_record` is the one reader of a derived record
-  (2026-11-29).
+  raises its workspace floors to the newest releases and runs the suite there, and a dependent's next release raises its
+  `recordstream>=` the same way.
+- A kept row carries the name of what it was made from; `read_record` is the one reader of a derived record.
 - A record's parts are made by a graph of the project that owns the data, for any hierarchy; readers only include it.
-  `listed_root` is the one spelling of an id's root. `ConfigureOp` sets several parameters in one step. Masks are
-  tinted and boxes outlined on the payload (2026-11-30).
+  `listed_root` is the one spelling of an id's root. `ConfigureOp` sets several parameters in one step. Masks are tinted
+  and boxes outlined on the payload.
 - Tags are ONE store shared by every program; a dataset is kept under `dataset_id`; a `DrawSource` is named by what
-  draws it; a worker gets its ops once (2026-12-01).
-- `measured` reads only the table `recordstream compute calibrate` wrote, never timings of a run (2026-12-04).
+  draws it; a worker gets its ops once.
+- `measured` reads only the table `recordstream compute calibrate` wrote, never timings of a run.
 
 ## Working on it
 

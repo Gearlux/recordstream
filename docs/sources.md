@@ -17,7 +17,7 @@ what a generated config emits:
 The shorter `!class:recordstream.sources.HuggingFaceSource` still resolves (Confluid falls back to
 a module-path import, and the package re-exports every name), so an older config keeps loading —
 but a generated one will use the submodule spelling. Rationale:
-[docs/architecture.md §11](architecture.md#11-sources-are-a-package-one-class-per-module--and-the-module-path-is-the-contract-2026-08-01).
+[docs/architecture.md §11](architecture.md#11-sources-are-a-package-one-class-per-module--and-the-module-path-is-the-contract).
 
 ## Hugging Face datasets
 
@@ -586,7 +586,7 @@ captures: !class:recordstream.sources.difference.DifferenceSource
   that name into an entry and compare it: `key: capture`.
 - Refused, naming the record: a record without the key (`DifferenceSource: source record 1 has no 'file' entry to
   compare`), a key `name`/`stem` cannot read as a path, an unhashable value. Rationale:
-  [architecture §31](architecture.md#31-a-set-difference-compares-one-key-decided-once-differencesource-2026-10-15).
+  [architecture §31](architecture.md#31-a-set-difference-compares-one-key-decided-once-differencesource).
 
 ## Drawing a generator's settings (`DrawSource`)
 
@@ -845,7 +845,7 @@ a `Uniform` on a setting with no range, a range written backwards.
 checked inside `compute()` is invisible to them — give the generator a `check()` holding it. A
 valid example is not necessarily a realistic one; realism comes from the ranges you write.
 Why the generator is the judge, and the approaches rejected:
-[architecture.md §24](architecture.md#24-a-generators-settings-are-drawn-one-setting-at-a-time-with-the-generator-as-the-judge-2026-10-02).
+[architecture.md §24](architecture.md#24-a-generators-settings-are-drawn-one-setting-at-a-time-with-the-generator-as-the-judge).
 
 ## A view forwards a key-restricted walk
 
@@ -955,7 +955,7 @@ class MyStoreSource:
         return None   # no web page: honest, and never an error
 ```
 
-Rationale: [docs/architecture.md §13](architecture.md#13-dataset-identity-is-a-protocol-and-a-view-propagates-it-verbatim-recordstreamuri-2026-08-02).
+Rationale: [docs/architecture.md §13](architecture.md#13-dataset-identity-is-a-protocol-and-a-view-propagates-it-verbatim-recordstreamuri).
 
 > **Note on `!ref:`** — Confluid `!ref:` resolves to the same live object as the referenced key, so a single `HuggingFaceSource` is loaded once and shared. Write the marker again when you want an independent instance instead.
 
