@@ -448,9 +448,10 @@ class YamlText:
 
         The key itself (a step under ``flow:``, or a top-level key), every ``from:`` /
         ``merge_from:`` that names it, the step half of every ``bind:`` reference
-        (``old.attr`` / ``old[key]`` / ``old``), the root ``outputs:``, every ``!ref:old`` tag
-        and every ``_ref_: old`` value. A slot KEY that happens to equal the name (a
-        ``delivered: {stream: !ref:stream}`` entry) is a parameter name, not a node, and stays.
+        (``old.attr`` / ``old[key]`` / ``old``), the root ``outputs:``, every ``!ref:old`` and
+        ``!ref:old.<key>`` tag, every ``${old.<key>}`` inside a value, and every ``_ref_: old`` value. A slot KEY
+        that happens to equal the name (a ``delivered: {stream: !ref:stream}`` entry) is a parameter name, not a
+        node, and stays.
         ``flow_key=None`` is a text whose ROOT is the steps mapping (a steps file, a clipboard).
         The step references inside a subgraph's ``steps:`` name ITS steps and are never followed (the
         module docstring); a ``!ref:`` there names a top-level key like any other and is.
@@ -468,10 +469,18 @@ class YamlText:
         if outputs is not None and isinstance(outputs[1], yaml.ScalarNode) and outputs[1].value == old:
             edits.append(self.replace_scalar_edit(outputs[1], new))
         ref_tag = f"!ref:{old}"
+        interpolation = f"${{{old}."
         for node in _walk(root):
             start = node.start_mark.index
-            if node.tag == ref_tag and self.text[start : start + len(ref_tag)] == ref_tag:
+            dotted = str(node.tag).startswith(f"{ref_tag}.")  # a key of a values card: !ref:old.key
+            if (node.tag == ref_tag or dotted) and self.text[start : start + len(ref_tag)] == ref_tag:
                 edits.append((start, start + len(ref_tag), f"!ref:{new}"))
+            if isinstance(node, yaml.ScalarNode) and not str(node.tag).startswith("!") and interpolation in node.value:
+                spelled = self.text[start : node.end_mark.index]  # ${old.key} inside a value, as the text spells it
+                at = spelled.find(interpolation)
+                while at >= 0:
+                    edits.append((start + at + 2, start + at + 2 + len(old), new))
+                    at = spelled.find(interpolation, at + 1)
             if not isinstance(node, yaml.MappingNode):
                 continue
             for key_node, value in node.value:
