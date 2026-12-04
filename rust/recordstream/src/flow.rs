@@ -14,7 +14,7 @@ use crate::value::{Record, Value};
 ///
 /// A function `Record -> Result<Option<Record>, Error>` is an op. A type that takes bound
 /// parameters or answers outputs implements the trait.
-pub trait Op: Send {
+pub trait Op: Send + Sync {
     /// The record this op makes of `record`; `None` drops the record.
     fn call(&mut self, record: Record) -> Result<Option<Record>, Error>;
 
@@ -37,7 +37,7 @@ pub trait Op: Send {
 
 impl<F> Op for F
 where
-    F: FnMut(Record) -> Result<Option<Record>, Error> + Send,
+    F: FnMut(Record) -> Result<Option<Record>, Error> + Send + Sync,
 {
     fn call(&mut self, record: Record) -> Result<Option<Record>, Error> {
         self(record)

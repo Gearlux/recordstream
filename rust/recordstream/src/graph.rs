@@ -1,0 +1,475 @@
+//! A graph file on one record: the file and its settings loaded as one document, each step's op
+//! built by confluid under the class name the file gives, and records run through the flow —
+//! `flow/session.py`'s `run_graph`, word for word where it refuses.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
+
+use confluid::{
+    flow_value, global_registry, load_with, LoadInput, LoadOptions, MapKey, SharedObject,
+    SharedTrait, Stage, TargetMarker, ValidationMode, ValueMapExt,
+};
+
+use crate::error::{repr, Error};
+use crate::flow::{Flow, FlowStep, Op};
+use crate::settings::{
+    composed, declared_settings, field_of, graph_name, read_settings, set_line, settings_path,
+    spell, SettingNode, GATE_PARAM, WIRED_SLOTS,
+};
+use crate::value::{Record, Value};
+
+/// The step-grammar keys a step may carry beside its op.
+const RESERVED_STEP_KEYS: [&str; 4] = ["from", "merge_from", "bind", "compute"];
+
+/// A step's step-grammar keys, each with what it reads.
+type StepGrammar = Vec<(String, confluid::Value)>;
+
+/// A graph loaded from its file, ready to run record after record.
+///
+/// The graph is a `flow:` document. Each step's `op: !class:<name>` is built through confluid's
+/// registry, so a crate makes an op available to a graph by registering it under the name the
+/// Python package gives the class. confluid's registry is filled when the program is linked, and
+/// the linker keeps a crate's registrations only with code of that crate the program uses: a
+/// host names the op crates it builds graphs with.
+///
+/// ```
+/// use confluid::configurable;
+/// use recordstream::{Error, Graph, Op, Record, Value};
+///
+/// /// Multiply the record's `value`.
+/// #[configurable(name = "example.ops.Times", implements(recordstream::Op))]
+/// #[derive(Debug)]
+/// pub struct Times {
+///     #[confluid(default = 2.0)]
+///     pub factor: f64,
+/// }
+///
+/// impl Op for Times {
+///     fn call(&mut self, mut record: Record) -> Result<Option<Record>, Error> {
+///         let value = record["value"].as_f64().unwrap_or(0.0);
+///         record.insert("value".into(), Value::from(value * self.factor));
+///         Ok(Some(record))
+///     }
+/// }
+///
+/// let folder = std::env::temp_dir().join(format!("graph-doc-{}", std::process::id()));
+/// std::fs::create_dir_all(&folder).unwrap();
+/// let file = folder.join("twice.yaml");
+/// std::fs::write(&file, "flow:\n  times:\n    op: !class:example.ops.Times {}\n").unwrap();
+///
+/// let mut graph = Graph::load(&file)?;
+/// assert_eq!(graph.class_of("times"), Some("example.ops.Times"));
+/// graph.fill(&[("factor", Value::from(3.0))])?; // every op declaring `factor`
+/// let mut record = Record::new();
+/// record.insert("value".into(), Value::from(1.5));
+/// assert_eq!(graph.run(record)?.unwrap()["value"].as_f64(), Some(4.5));
+/// # Ok::<(), Error>(())
+/// ```
+pub struct Graph {
+    flow: Flow,
+    /// Each step's name, its class as the file names it, and its built op.
+    steps: Vec<(String, Option<String>, Option<SharedObject>)>,
+}
+
+impl std::fmt::Debug for Graph {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Graph")
+            .field("steps", &self.step_names())
+            .finish()
+    }
+}
+
+impl Graph {
+    /// The graph at `graph`, with its settings file `<graph>.settings.yaml` over it when there.
+    pub fn load(graph: &Path) -> Result<Self, Error> {
+        Self::load_with(graph, None, &[])
+    }
+
+    /// The graph at `graph` with the settings file `settings` over it (`None`: the one beside
+    /// the graph), and `params` over both: values for this load alone, each named as a line of
+    /// the settings file is (`flow.<step>.op.<param>`, a bare `<param>` one node alone has). They
+    /// win over the settings file and are never written.
+    pub fn load_with(
+        graph: &Path,
+        settings: Option<&Path>,
+        params: &[(&str, Value)],
+    ) -> Result<Self, Error> {
+        let file = settings.map_or_else(|| settings_path(graph), Path::to_path_buf);
+        let held = if params.is_empty() {
+            file.is_file().then(|| read(&file)).transpose()?
+        } else {
+            let mut text = if file.is_file() {
+                read(&file)?
+            } else {
+                String::new()
+            };
+            let declared = declared_settings(&read(graph)?, &setting_nodes(graph)?);
+            let name = graph
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            for (key, value) in params {
+                let field = field_of(&declared, key, &file.to_string_lossy(), &name)?;
+                text = set_line(&text, &field, &spell(value)?);
+            }
+            Some(text)
+        };
+
+        let whole = absolute(graph)?;
+        let document = match held {
+            None => load(LoadInput::Path(whole), None)?,
+            Some(text) => {
+                let file = absolute(&file)?;
+                let declared = declared_settings(&read(graph)?, &setting_nodes(graph)?);
+                let refused = read_settings(
+                    &text,
+                    &file.to_string_lossy(),
+                    &declared,
+                    &graph_name(&file),
+                );
+                if !refused.is_empty() {
+                    return Err(Error::Value(refused.join("\n")));
+                }
+                let (wrapper, wrapper_text) = composed(&whole, &file);
+                let texts = HashMap::from([(wrapper.clone(), wrapper_text), (file, text)]);
+                load(LoadInput::Path(wrapper), Some(texts))?
+            }
+        };
+        Self::build(&document, graph)
+    }
+
+    /// The flow of the settled `document`, each step's op built.
+    fn build(document: &confluid::Value, graph: &Path) -> Result<Self, Error> {
+        let nothing = || {
+            Error::Value(format!(
+                "{}: neither a flow: nor a Stream — there is nothing to run a record through",
+                graph.display()
+            ))
+        };
+        let confluid::Value::Map(top) = document else {
+            return Err(nothing());
+        };
+        let Some(confluid::Value::Map(flow)) = top.get_str("flow") else {
+            return Err(nothing());
+        };
+        let outputs = match top.get_str("outputs") {
+            Some(confluid::Value::Str(name)) if !name.is_empty() => Some(name.as_str()),
+            _ => None,
+        };
+
+        let mut steps = Vec::with_capacity(flow.len());
+        let mut built = Vec::with_capacity(flow.len());
+        for (key, value) in flow {
+            let name = key.to_key_string();
+            let (marker, reserved) = step_parts(&name, value)?;
+            let mut step = FlowStep::new(&name);
+            let mut class = None;
+            let mut object = None;
+            if let Some(marker) = marker {
+                let (op, built_object) = build_op(marker)?;
+                class = Some(built_object.short_name.clone());
+                object = Some(built_object);
+                step = FlowStep::op(&name, op);
+            }
+            for (grammar, reference) in &reserved {
+                step = match (grammar.as_str(), reference) {
+                    ("from", confluid::Value::Str(from)) => step.from(from),
+                    ("merge_from", confluid::Value::Seq(names)) => step.merge_from(
+                        names
+                            .iter()
+                            .map(|n| n.as_str().unwrap_or_default().to_owned()),
+                    ),
+                    ("merge_from", confluid::Value::Str(one)) => step.merge_from([one]),
+                    ("bind", confluid::Value::Map(binds)) => {
+                        for (param, reference) in binds {
+                            step = step.bind(
+                                &param.to_key_string(),
+                                reference.as_str().unwrap_or_default(),
+                            );
+                        }
+                        step
+                    }
+                    ("compute", _) => {
+                        return Err(Error::Value(format!(
+                            "flow step {}: compute: a compute track is not run by the Rust crate",
+                            repr(&name)
+                        )))
+                    }
+                    (grammar, other) => {
+                        return Err(Error::Type(format!(
+                            "flow step {}: {grammar}: {} is not a step reference",
+                            repr(&name),
+                            other.short_display()
+                        )))
+                    }
+                };
+            }
+            steps.push(step);
+            built.push((name, class, object));
+        }
+        Ok(Self {
+            flow: Flow::new(steps, outputs)?,
+            steps: built,
+        })
+    }
+
+    /// The names of the steps, in document order.
+    pub fn step_names(&self) -> Vec<&str> {
+        self.steps.iter().map(|(name, ..)| name.as_str()).collect()
+    }
+
+    /// The class the file names for the step `step` (its registered name); `None` for a step
+    /// without an op, or no such step.
+    pub fn class_of(&self, step: &str) -> Option<&str> {
+        self.steps
+            .iter()
+            .find(|(name, ..)| name == step)
+            .and_then(|(_, class, _)| class.as_deref())
+    }
+
+    /// Hand `values` to every op that declares every one of their names, as a host fills a
+    /// graph by shape (a window to each op with `start_s` and `stop_s`). How many ops took them.
+    /// A value the op refuses is refused naming the step and the parameter.
+    pub fn fill(&mut self, values: &[(&str, Value)]) -> Result<usize, Error> {
+        let mut count = 0;
+        for (step, _, object) in &self.steps {
+            let Some(object) = object else { continue };
+            let mut instance = object
+                .instance
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let slots = instance.slot_names();
+            if !values.iter().all(|(name, _)| slots.contains(name)) {
+                continue;
+            }
+            for (name, value) in values {
+                instance
+                    .set_slot_value(name, to_confluid(value)?, ValidationMode::Strict, None)
+                    .map_err(|error| {
+                        Error::Type(format!("flow step {}: {}: {error}", repr(step), repr(name)))
+                    })?;
+            }
+            count += 1;
+        }
+        Ok(count)
+    }
+
+    /// Run one record through the flow. `None` when a step dropped it.
+    pub fn run(&mut self, record: Record) -> Result<Option<Record>, Error> {
+        self.flow.run(record)
+    }
+}
+
+/// A step's op marker and its step-grammar keys: a plain mapping (`op:` beside `from:`…), a
+/// bare marker carrying the keys, or nothing.
+fn step_parts(
+    name: &str,
+    value: &confluid::Value,
+) -> Result<(Option<TargetMarker>, StepGrammar), Error> {
+    let split = |pairs: Vec<(String, confluid::Value)>| {
+        pairs
+            .into_iter()
+            .partition::<Vec<_>, _>(|(key, _)| RESERVED_STEP_KEYS.contains(&key.as_str()))
+    };
+    match value {
+        confluid::Value::Null => Ok((None, Vec::new())),
+        confluid::Value::Target(marker) => {
+            let marker = marker.read().unwrap_or_else(|e| e.into_inner()).clone();
+            let pairs = marker.kwargs.iter().map(|(k, v)| (k.clone(), v.clone()));
+            let (reserved, own) = split(pairs.collect());
+            let mut stripped = marker;
+            stripped.kwargs = own.into_iter().collect();
+            Ok((Some(stripped), reserved))
+        }
+        confluid::Value::Map(mapping) => {
+            let pairs: Vec<(String, confluid::Value)> = mapping
+                .iter()
+                .map(|(k, v)| (k.to_key_string(), v.clone()))
+                .collect();
+            let unknown: Vec<&str> = pairs
+                .iter()
+                .map(|(key, _)| key.as_str())
+                .filter(|key| *key != "op" && !RESERVED_STEP_KEYS.contains(key))
+                .collect();
+            if !unknown.is_empty() {
+                let quoted: Vec<String> = unknown.iter().map(|key| repr(key)).collect();
+                return Err(Error::Value(format!(
+                    "flow step {}: unknown step key(s) [{}] — a plain-mapping step accepts only \
+                     ('from', 'merge_from', 'bind', 'compute') and 'op'",
+                    repr(name),
+                    quoted.join(", ")
+                )));
+            }
+            let op = match mapping.get_str("op") {
+                Some(confluid::Value::Target(marker)) => {
+                    Some(marker.read().unwrap_or_else(|e| e.into_inner()).clone())
+                }
+                Some(confluid::Value::Null) | None => None,
+                Some(other) => {
+                    return Err(Error::Type(format!(
+                        "flow step {}: op is not callable ({})",
+                        repr(name),
+                        other.short_display()
+                    )))
+                }
+            };
+            let (reserved, _) = split(pairs);
+            Ok((op, reserved))
+        }
+        other => Err(Error::Type(format!(
+            "flow step {}: expected an op, a marker, or a mapping — got {}",
+            repr(name),
+            other.short_display()
+        ))),
+    }
+}
+
+/// An op built by confluid, run through its shared lock.
+struct SharedOp(SharedTrait<dyn Op>);
+
+impl Op for SharedOp {
+    fn call(&mut self, record: Record) -> Result<Option<Record>, Error> {
+        self.0
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .call(record)
+    }
+
+    fn set_param(&mut self, name: &str, value: Value) -> Result<(), Error> {
+        self.0
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .set_param(name, value)
+    }
+
+    fn output(&self, name: &str) -> Option<Value> {
+        self.0
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .output(name)
+    }
+}
+
+/// The op `marker` names, built through confluid's registry.
+fn build_op(marker: TargetMarker) -> Result<(SharedOp, SharedObject), Error> {
+    let loc = marker.yaml_loc.clone();
+    let built = flow_value(
+        &confluid::Value::Target(Arc::new(RwLock::new(marker))),
+        true,
+    )
+    .map_err(confluid_error)?;
+    let confluid::Value::Object(object) = built else {
+        return Err(Error::Type(format!(
+            "an op's marker built {}, not an op",
+            built.short_display()
+        )));
+    };
+    let op =
+        SharedTrait::<dyn Op>::from_object(object.clone(), loc.as_ref()).map_err(confluid_error)?;
+    Ok((SharedOp(op), object))
+}
+
+/// The flow steps of the graph at `graph`, each with its class and the parameters a value is
+/// typed into (`setting_nodes`, for a flow's steps). Nothing is built.
+fn setting_nodes(graph: &Path) -> Result<Vec<SettingNode>, Error> {
+    let options = LoadOptions::default().until(Stage::Document);
+    let document =
+        load_with(LoadInput::Path(absolute(graph)?), &options).map_err(confluid_error)?;
+    let Some(confluid::Value::Map(flow)) = document.as_map().and_then(|top| top.get_str("flow"))
+    else {
+        return Ok(Vec::new());
+    };
+    let mut nodes = Vec::new();
+    for (key, value) in flow {
+        let name = key.to_key_string();
+        let Ok((Some(marker), _)) = step_parts(&name, value) else {
+            continue;
+        };
+        let params = global_registry()
+            .input_specs(&marker.target)
+            .map(|specs| {
+                specs
+                    .into_iter()
+                    .map(|spec| spec.name)
+                    .filter(|param| param != GATE_PARAM && !WIRED_SLOTS.contains(&param.as_str()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        nodes.push(SettingNode {
+            name,
+            class_path: marker.target,
+            params,
+        });
+    }
+    Ok(nodes)
+}
+
+/// confluid's load of `input` up to its settled document, with `texts` read in place of files.
+///
+/// An object the document holds beside its flow (a host's `contract:`) is read, never settled:
+/// no Rust class need stand behind it.
+fn load(
+    input: LoadInput,
+    texts: Option<HashMap<PathBuf, String>>,
+) -> Result<confluid::Value, Error> {
+    let mut options = LoadOptions::default().until(Stage::Document);
+    options.texts = texts;
+    let mut document = load_with(input, &options).map_err(confluid_error)?;
+    if let Some(top) = document.as_map_mut() {
+        top.retain(|key, value| {
+            key.as_str() == Some("flow") || !matches!(value, confluid::Value::Target(_))
+        });
+    }
+    let settle = LoadOptions::default().until(Stage::Settled);
+    load_with(LoadInput::Data(document), &settle).map_err(confluid_error)
+}
+
+fn confluid_error(error: confluid::ConfluidError) -> Error {
+    Error::Value(error.to_string())
+}
+
+fn read(path: &Path) -> Result<String, Error> {
+    std::fs::read_to_string(path)
+        .map_err(|error| Error::Value(format!("{}: {error}", path.display())))
+}
+
+/// `path` made absolute, its folder's links resolved (Python's `Path.resolve()`); the file
+/// itself need not be there.
+fn absolute(path: &Path) -> Result<PathBuf, Error> {
+    let name = path.file_name().unwrap_or_default();
+    let folder = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    let folder = folder
+        .canonicalize()
+        .map_err(|error| Error::Value(format!("{}: {error}", folder.display())))?;
+    Ok(folder.join(name))
+}
+
+/// A record's value as confluid holds it.
+fn to_confluid(value: &Value) -> Result<confluid::Value, Error> {
+    Ok(match value {
+        Value::Null => confluid::Value::Null,
+        Value::Bool(flag) => confluid::Value::Bool(*flag),
+        Value::Int(number) => confluid::Value::Int(*number),
+        Value::Float(number) => confluid::Value::Float(*number),
+        Value::Text(text) => confluid::Value::Str(text.clone()),
+        Value::List(members) => {
+            confluid::Value::Seq(members.iter().map(to_confluid).collect::<Result<_, _>>()?)
+        }
+        Value::Map(record) => confluid::Value::Map(
+            record
+                .iter()
+                .map(|(key, member)| Ok((MapKey::Str(key.clone()), to_confluid(member)?)))
+                .collect::<Result<_, Error>>()?,
+        ),
+        other => {
+            return Err(Error::Type(format!(
+                "a {} is not a value a parameter is filled with",
+                other.type_name()
+            )))
+        }
+    })
+}

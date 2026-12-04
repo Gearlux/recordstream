@@ -12,7 +12,9 @@ keywords = ["dataset", "pipeline", "machine-learning", "records", "graph"]
 categories = ["science", "data-structures"]
 
 [dependencies]
+confluid = { version = "0.5.1", path = "../../../confluid/rust/confluid" }
 indexmap = "2.2"
 ndarray = "0.16"
 num-complex = "0.4"
+saphyr-parser = "0.0.5"
 thiserror = "2.0"

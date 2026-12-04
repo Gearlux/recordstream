@@ -37,6 +37,7 @@ fn main() -> Result<(), Error> {
 | `find_item`, `find_entry` | the same, answering nothing where the others refuse |
 | `Op` | one operation on a record; a function `Record -> Result<Option<Record>, Error>` is one |
 | `FlowStep`, `Flow` | named steps with `from`, `merge_from` and `bind`, checked once and run record after record |
+| `Graph` | a `flow:` file with its settings file over it, each op built by confluid's registry under its Python class name |
 | `Error` | a refusal, sorted as Python sorts it: value, type, attribute, key, step reference |
 
 A step reads the step before it, or the one `from` names. `merge_from` adds the entries of other
@@ -47,17 +48,25 @@ before the first record.
 
 `cargo run --example flow` runs a graph with a branch and a bind.
 
+`Graph::load(path)` reads the graph file Python reads, with `<graph>.settings.yaml` over it. A
+crate offers an op to a graph by registering it under the Python class's dotted name,
+`#[configurable(name = "<module>.<Class>", implements(recordstream::Op))]`, and a host names the op
+crates it builds graphs with: the linker keeps a crate's registrations only with code of it the
+program uses. `fill(values)` hands values to every op declaring all their names.
+
 ## Where it differs from Python
 
 - An op names the parameters it takes (`Op::set_param`). A `bind` to any other parameter is
   refused, naming the step and the bind.
 - A `bind` to an entry a step's record lacks is refused naming the step and the record's keys.
 - A copy of a record shares its arrays and items, so a branch copies no payload.
+- `Graph` reads a `flow:` document only, and builds only its steps: a `contract:` beside them is
+  read, never built.
 
 ## What is not here yet
 
-Reading a graph from a YAML file, the settings file, the tracer, subgraphs, steps that make
-several records of one, workers, compute tracks, sources and storage.
+The tracer, subgraphs, a `Stream` document, steps that make several records of one, workers,
+compute tracks, sources and storage.
 
 ## Checks
 
@@ -67,6 +76,7 @@ From `rust/`:
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test --all-features
+cargo test
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 cargo run --example flow
 ```

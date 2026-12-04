@@ -2,7 +2,8 @@
 //!
 //! A record is an ordered map from a key to a typed value ([`Record`], [`Value`]). An [`Op`]
 //! makes a record of a record. A [`Flow`] runs one record through named steps that read each
-//! other by name.
+//! other by name. A [`Graph`] is a graph file, with its settings, whose ops confluid's registry
+//! builds under the class names the file gives.
 //!
 //! ```
 //! use recordstream::{Error, Flow, FlowStep, Record, Value};
@@ -23,10 +24,14 @@
 
 mod error;
 mod flow;
+mod graph;
 mod resolve;
+mod settings;
 mod value;
+mod yamltext;
 
 pub use error::{Error, StepReferenceError};
 pub use flow::{Flow, FlowStep, Op};
+pub use graph::Graph;
 pub use resolve::{find_entry, find_item, resolve_entry, resolve_item, Resolve};
 pub use value::{Array, DynItem, Item, Record, Value};

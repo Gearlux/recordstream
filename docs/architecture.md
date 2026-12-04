@@ -34,7 +34,7 @@ Maintenance rules:
 | Runnables & workflows | `runnable.py`, `workflow.py`, `processing.py`, `resources.py`, `cli.py` | `run()` objects, entry-point markers, combinators, the one `recordstream run` runner | [§7](#7-the-entrypoint-markers-are-the-dispatch-table-run_entrypoint), [§8a](#8a-the-autograd-marker-is-named-for-the-framework-its-flag-for-what-it-decides), §28, §32 + [runnable.md](runnable.md), [workflow.md](workflow.md) |
 | Model boundary | `outputs.py`, `predictions.py`, `ops/predict.py`, `core.ensure_record_dataset`, `labels.py` | Dataset normalization in, prediction contracts and sinks out, class-balance statistics, the model's step | [§8b](#8b-the-model-boundary-belongs-to-the-package-that-reads-it), [§9](#9-torch-is-an-extra-the-engine-is-numpy), §30, §39, §51 + [predictions.md](predictions.md) |
 | Describing and drawing | `describe.py`, `payloads.py`, `views.py`, `summaries.py`, `frames.py` | A record is drawn as a payload, coloured afterwards; a dataset is described from one record | §38, §42, §44, §46 + [views.md](views.md) |
-| Rust crate | `rust/recordstream` | The record model and the step kernel, following the Python kernel name by name | §54 + [rust.md](rust.md) |
+| Rust crate | `rust/recordstream` | The record model and the step kernel, following the Python kernel name by name; a graph file loaded with its settings, its ops built through confluid's registry | §54, §55 + [rust.md](rust.md) |
 
 ## 1. The record data model and the type-dispatched op engine
 
@@ -3216,7 +3216,7 @@ copy: an op takes its record by value and cannot change what another branch hold
 refused, where Python runs an empty `ops:` list as the identity graph.
 
 **Consequences.** A graph means the same on both sides, and a message reads the same whichever side ran it. The
-crate grows by what a graph needs next: reading a `flow:` document needs the configuration loader in Rust; the
+crate grows by what a graph needs next: reading a `flow:` document is §55; the
 tracer, subgraphs, expanding steps, workers, compute tracks, sources and storage are not there. Two kernels hold one
 grammar, so a change to the grammar is a change to both, and only the tests of each side hold them together.
 
@@ -3226,3 +3226,40 @@ graph with a branch, an op's output bound to another op's parameter. Usage: [`ru
 **What you may change.** The value kinds an `Array` or a `Value` holds, and what the crate implements next. Not:
 a grammar or a refusal that differs from Python's without a row in `docs/rust.md`, a Python import in the crate, or
 a domain's item in it. Pins: `rust/recordstream/tests/`.
+
+## 55. A graph file runs in Rust: its ops are built by confluid's registry under the Python class names (`rust/recordstream/src/graph.rs`)
+
+**Context.** §54's `Flow` takes steps built in code. A host that runs a shipped graph without Python must read the
+same file Python reads (`flow:` with `op: !class:<dotted name> {}`), with its settings file over it, and must build
+each op from the name the file gives. Two ways to go from a name to a Rust op were weighed: a table of names to
+constructors kept in this crate, or confluid's Rust registry, where each op crate registers its type under the
+Python class's dotted name (`#[configurable(name = "<module>.<Class>", implements(recordstream::Op))]`). The user
+chose the registry: one registry and one way to build on both sides, since a graph is a confluid document.
+
+**Decision.** `Graph` is `flow/session.py`'s `run_graph` for a `flow:` document.
+
+- `Graph::load_with(graph, settings, params)` reads the settings file (`settings`, else `<graph>.settings.yaml`
+  beside the graph) as `load_graph` does: the graph's declared settings (`declared_settings`, over its flow steps),
+  every line checked (`read_settings`, the same refusals at the same `file:line:col`), the two loaded as one
+  document through confluid's `include:` of a held wrapper (`composed`). A value for one load is laid over the text
+  as a line (`set_setting`), checked as a line is, and never written.
+- confluid loads the document up to its settled stage; each step's op marker is then built alone
+  (`confluid::flow_value`) and taken as a `SharedTrait<dyn Op>`. An object the document holds beside its flow, a
+  host's `contract:`, is read and never built: no Rust class need stand behind it. `Op` is therefore `Send + Sync`.
+- `fill(values)` hands the values to every op declaring all their names (the window to each op with `start_s` and
+  `stop_s`), through confluid's slots, and says how many took them — what a Python host does by setting attributes.
+
+**Consequences.** A crate offers an op to graphs by one attribute line; the Rust op keeps its Python name, so the
+shipped file needs no Rust spelling. confluid's registry is filled when a program is linked, and the linker keeps a
+crate's registrations only with code of that crate the program uses: a host names the op crates it builds graphs
+with. Measured on a domain package's shipped two-step pane: its file, filled with seven windows and bands, answers in
+Rust what the Python graph answers, every note letter for letter and every number to 1e-9. The differences are rows
+of `docs/rust.md`: only a `flow:` document is read (no `Stream`, no subgraph, no `compute:` track), only flow steps
+are nodes, and confluid's Rust refusals quote a class name and place a `{}` marker at the column after its mapping.
+
+**Example.** `Graph`'s documentation (`cargo test --doc`, from `rust/`): an op registered, a graph file loaded,
+filled and run. Usage: [`rust.md`](rust.md).
+
+**What you may change.** What kinds of document `Graph` reads next. Not: a second registry or a name table in this
+crate, a settings rule of Rust's own, or a refusal that differs from Python's without a row in `docs/rust.md`. Pins:
+`rust/recordstream/tests/test_graph.rs`.
