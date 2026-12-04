@@ -245,6 +245,80 @@ class MyOp:
         """A variant producing the same record minus what it cannot make cheaply."""
 ```
 
+### A source that knows its records without reading them
+
+A source over an archive often holds an index: each record's name, its place, which records carry annotations.
+Opening the archive for a walk that asks only for those is the expensive way round. An indexable source (one with
+`source[i]` and `len(source)`) may therefore offer a cheap twin of itself through `for_projection()`: the same
+records, in the same order and of the same count, built from the index alone. `Stream.project` runs the chain over
+the twin and reads `source[i]` only for a record whose cheap answer falls short.
+
+A twin says three different things about an entry, with values from `recordstream.formats`:
+
+| the twin writes | meaning | the walk |
+| --- | --- | --- |
+| the real value | the index knows it | answers from it |
+| `STAND_IN`, or `StandIn(samplerate=...)` | the full record has this entry; reading it is the expensive part | reads the record in full only when this entry is asked for |
+| `ABSENT` | the full record has no such entry | answers at once, and leaves the entry out of the record it yields |
+
+A missing key is none of these: it means "not answered", and sends the record to a full read.
+
+```python
+from recordstream import Stream
+from recordstream.formats import ABSENT, STAND_IN
+from recordstream.ops.structure import RenameField
+
+class Archive:
+    def __init__(self, names):
+        self.names, self.reads = names, []
+
+    def __len__(self):
+        return len(self.names)
+
+    def __getitem__(self, index):                    # the expensive read
+        self.reads.append(index)
+        return {"payload": b"...", "name": self.names[index]}
+
+    def __iter__(self):
+        return (self[index] for index in range(len(self)))
+
+    def for_projection(self):                        # the index alone
+        return [{"payload": STAND_IN, "name": name, "boxes": ABSENT} for name in self.names]
+
+archive = Archive(["a", "b", "c"])
+stream = Stream(source=archive, ops=[RenameField(src="name", dst="label")])
+list(stream.project(("label", "boxes")))   # [{'label': 'a'}, {'label': 'b'}, {'label': 'c'}]
+archive.reads                              # [] — no record was read
+```
+
+`StandIn(...)` takes what the index does know of the value as keywords (`StandIn(samplerate=1e6).samplerate`), so
+an op that reads only those attributes works from the stand-in. It is still not an answer:
+`answers(record, keys)` is `False` for a stand-in and `True` for `ABSENT`. Both ride the value, so a chain that
+renames the entry keeps them.
+
+A [`RecordContract`](graph-contract.md) in the chain lets a stand-in and `ABSENT` through on such a walk, where a
+full read's record is checked as always: a missing entry and a value of the wrong type are refused on both.
+
+### A walk that must answer at once (`full_read_budget`)
+
+A walk reads a record in full wherever the cheap answer falls short, and over a large archive that can be every
+record. A caller that cannot wait — a list page applying a filter — puts a limit on it:
+
+```python
+from recordstream.projection import FullReadsExceeded, full_read_budget
+
+try:
+    with full_read_budget(2):                        # at most 2 records read in full
+        rows = list(stream.project(("payload",)))
+except FullReadsExceeded:
+    ...                                              # hand the question to a background run instead
+archive.reads                                        # [0, 1] — the third record was not read
+```
+
+Only full reads count: a record the twin or a scan answers costs nothing, so `full_read_budget(0)` allows exactly
+the walks that read no record in full. Outside the block nothing is limited, and a nested block keeps its own
+budget.
+
 ## Choosing the files of several folders (`FileSelection`)
 
 A run over a dataset's files — processing them, drawing them — says WHICH files once, the same way in every config:

@@ -69,6 +69,77 @@ def predict_step(self, batch, batch_idx):
 Detection deliberately has no builder: its boxes come from the detector's own interface, so the
 dict is built inline at the call site rather than invented from logits.
 
+## What the model itself answered (`ModelPredict`'s `raw` and `taps`)
+
+`recordstream.ops.predict.ModelPredict` runs a model on each record and writes the prediction as a record entry
+(a `Label`, `Boxes`, a class mask, an image or an `Embedding`, by `kind`). Two settings write more of the same
+forward beside it, for a step that needs the numbers behind the prediction: the scores of every class, or the
+output of a layer inside the model.
+
+| setting | default | what it writes |
+| --- | --- | --- |
+| `raw` | `""` (nothing) | under the entry it names, the model's own output for the record, before it is turned into the prediction |
+| `taps` | `{}` (nothing) | `{entry: module path}` — under each entry, the output of that module inside the model, as an array |
+
+`raw` is an array when the model answers one (a classifier's row of scores, one value per class). It is a mapping
+of arrays when the model answers a mapping or an object: a detector's `boxes`, `scores` and `labels`.
+
+```python
+import numpy as np
+from recordstream.ops.predict import ModelPredict
+
+def model(batch):                                    # one row of scores per record
+    return np.array([[0.1, 2.0]] * len(batch))
+
+out = ModelPredict(model=model, kind="classification", raw="logits")({"image": np.zeros((8, 12))})
+out["predict"].value      # 1 — the class, as without `raw`
+out["logits"]             # array([0.1, 2. ]) — what the model answered for this record
+```
+
+`taps` names modules by their dotted path in the model (`backbone.layer4`, or `body.0` for the first module of a
+`Sequential` called `body`). The model must be a torch module: the path is the one its `get_submodule` takes.
+
+```python
+import torch
+from recordstream.ops.predict import ModelPredict
+
+class Net(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.body = torch.nn.Sequential(torch.nn.Flatten(), torch.nn.Linear(6, 4))
+        self.head = torch.nn.Linear(4, 2)
+
+    def forward(self, batch):
+        return self.head(self.body(batch))
+
+op = ModelPredict(model=Net(), kind="classification", device="cpu", taps={"latent": "body"})
+first, second = op.predict_batch([{"image": torch.zeros((2, 3))}, {"image": torch.ones((2, 3))}])
+first["latent"].shape     # (4,) — the record's own row of what `body` gave
+```
+
+In a config the same two settings are lines of the step:
+
+```yaml
+- !class:recordstream.ops.predict.ModelPredict
+    model: !class:<your model wrapper> {checkpoint_path: runs/checkpoints/last.ckpt}
+    kind: classification
+    raw: logits
+    taps: {latent: backbone.layer4}
+```
+
+A tap is refused, naming it, when:
+
+- the model has no `get_submodule` (it is not a torch module) — leave `taps` empty for it;
+- the path names no module of the model;
+- the model's forward did not run the module;
+- the model ran the module several times for one batch, each time on part of it, so its rows cannot be matched to
+  the records — run that step one record at a time (`batch_size: 1`).
+
+`ModelPredict.forward(batch, gradients=False)` is one forward without records: it takes the batch in the model's
+own form and returns `(output, tapped)` as the model's tensors. With `gradients=True` the forward keeps its graph,
+so the output or a tap can be differentiated with respect to the batch. `loaded_model()` returns the model as
+every forward runs it: built, in eval mode, on the op's device.
+
 ## Predictions sinks (`recordstream.predictions`)
 
 A predict/test loop calls `predictions_sink.write(prediction, metadata)` once per record and

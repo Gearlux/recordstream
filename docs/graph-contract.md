@@ -22,11 +22,13 @@ contract appends a `RecordContract` as the delivered stream's last op.
 | `outputs` | `{slot: kind}` the graph must deliver — EVERY entry is required | `{stream: Stream, classes: "List[str]"}` |
 | `records` | `{entry: item type}` every record of a delivered stream carries | `{input: Image, target: Label}` |
 | `optional` | `{slot: kind}` the graph MAY deliver — only where the host has its own answer when it is left unwired | `{classes: "List[str]"}` |
+| `optional_records` | `{entry: item type}` a record of a delivered stream MAY carry — only where the host has its own answer for a record without it | `{projection: "*"}` |
 | `delivered` | `{slot: value}` — what the drawn graph wired into each output, and into each `records` entry the key it is read from; written by the editor, read by the host | `{stream: !ref:stream, classes: [cat, dog], input: image}` |
 
 A kind is one of the graph slot kinds — `Stream`, `Source`, `Sink`, `Op`, `Record`, `List[str]`,
 `str`, `int`, `float`, `bool` — or any registered item type name (`Image`, `Label`, `Boxes`, …).
-There is no optional output: what a graph may or may not deliver is simply not declared.
+Every entry of `outputs` and of `records` is required. What the host can do without is declared apart: a slot
+under `optional`, a record entry under `optional_records`. A record entry's type may be `"*"`: any value.
 
 ## A source graph: records plus their class vocabulary
 
@@ -113,6 +115,36 @@ contract: !class:recordstream.ops.contract.GraphContract
 
 A slot declared both under `outputs` and under `optional` is refused, and so is an optional slot
 named like a constructor parameter of a delivered object (the broadcast rule below).
+
+## A record entry a record may lack (`optional_records`)
+
+Every entry of `records` is required of every record. An entry a step writes for only some records — a map's
+coordinates, for the records that have a vector — is declared under `optional_records`, when the host has its own
+answer for a record without it. It is wired like a `records` entry, by the key it is read from:
+
+```yaml
+stream: !class:recordstream.core.stream.Stream
+  source: [{umap_map: [1.0, 2.0]}, {file: x.png}]
+contract: !class:recordstream.ops.contract.GraphContract
+  name: analysis
+  outputs: {stream: Stream}
+  optional_records: {projection: "*"}
+  delivered:
+    stream: !ref:stream
+    projection: umap_map        # the root's `projection` is the chain's `umap_map`
+```
+
+```python
+contract = confluid.load(text)["contract"]
+contract.check()
+list(contract.stream())          # [{'projection': [1.0, 2.0]}, {'file': 'x.png'}]
+contract.wired_entries()         # {'projection': 'umap_map'}
+```
+
+A record that carries the entry hands it on under the root's name, and its type is checked like a `records`
+entry's. A record without it passes as it is. With no wire the entry is read under its own name. An entry declared
+both under `records` and under `optional_records` is refused, and so is one named like an output or like a
+constructor parameter of a delivered object.
 
 ## A graph with host inputs
 
@@ -204,6 +236,7 @@ so the first one a reader sees is the one to act on:
 | asked a sink graph for its stream | `sink: this graph delivers no stream (it delivers: sink)` |
 | declared a slot both as an output and as optional | `g: 'classes' is declared both as an output and as an optional slot — give it one place` |
 | declared a record entry with an output's name | `g: 'stream' is declared both as an output and as a record entry — they are wired into the same place, so give them different names` |
+| declared a record entry both as required and as optional | `g: 'projection' is declared both as a record entry and as an optional one — a record must carry it or may lack it, so give it one place` |
 | wired a record entry to something that is not a key | `classification source: the record entry 'input' is wired to 3 — it names the entry it is read from, a word like 'image'` |
 
 One more is raised where the stream is READ, not where the graph is applied — the `records`
@@ -212,6 +245,12 @@ the moment it is produced:
 
 ```
 classification source: record #0 has no entry 'input' (expected Image); present: note[str]
+```
+
+An optional entry of the wrong type is refused the same way, for the records that carry it:
+
+```
+analysis: record #0 entry 'picture' is a int, expected Image; present: picture[int]
 ```
 
 and, for an entry wired to a key the records lack:

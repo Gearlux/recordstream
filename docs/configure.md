@@ -90,4 +90,24 @@ ops:
     param: low_level
 ```
 
+One `ConfigureOp` sets several parameters of its target when `param` and `source` are lists of one length: the
+value under the i-th `source` is set as the i-th `param`, then `target` is applied once. A step applies its target,
+so two steps cannot set two parameters of one op. Here each record carries its own `low` and `high`; the chain
+lowers `low` by 5 and the threshold keeps what lies between the two:
+
+```yaml
+ops:
+  - !class:recordstream.ops.configure.ConfigureOp
+    ops:
+      - !class:recordstream.ops.formula.FormulaOp {field: low, formula: "a - 5"}
+    source: [low, high]
+    target: !class:recordstream.ops.numpy.Threshold {field: spec}
+    param: [low_level, high_level]
+```
+
+A `source` the chain does not change is read from the record as it came in (`high` above); with no `ops` at all
+every value is. A name on one side and a list on the other, or two lists of different lengths, are refused when the
+first record arrives: `ConfigureOp: param ['low_level', 'high_level'] and source 'low' do not pair — one name each,
+or two lists of one length`.
+
 Both mechanisms leave the record's own entries untouched: `ConfigureOp`'s compute chain runs on a side-branch copy, and `bind:` only reads values from earlier steps. All inner ops (the compute chain, `target`, the step ops) are applied through the engine's op-family dispatch, so a bare library transform works in any of these slots too.
