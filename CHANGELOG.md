@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `ConfigOps` (`ops/configure.py`, compose group): the ops another config holds under a dotted key, applied in order
+  — a run's own validation chain read from its `config/final.yaml`, the rest of that config never built; `settings`
+  lay values over the chain first (`0.steps.boxes.op.label_to_index`).
+- `RelabelBoxes` (`ops/target.py`): a box set's classes renamed by name or shell pattern, a class mapped to nothing
+  dropped with its rows; the result's `classes` are the mapping's names, then those kept.
+- A detection's `Boxes` carry the model's `class_names` as their `classes` when the model gives them.
+- `ModelPredict.resolved_device`: the device the step moved its model to, once it ran (`""` before, and for a model
+  with no `.to`) — what an evaluation records as the device its times were measured on.
+
 ### Changed
 - **A worker keeps its ops from record to record**: `Stream.parallel`, `FlowGraph.parallel`, the `Parallel` op and
   `DatasetProcessor(workers=…)` hand each worker the ops once, when it starts, and send the record alone with each

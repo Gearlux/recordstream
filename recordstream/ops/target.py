@@ -8,13 +8,17 @@
   (``{bbox, category}``) into a torchvision detection target rendered as a
   :class:`~recordstream.Boxes` item.
 * :class:`MasksToDetectionBoxes` derives detection boxes from a segmentation ``Mask``.
+* :class:`RelabelBoxes` renames a box set's classes by name (patterns allowed), dropping the boxes of a class
+  mapped to nothing.
 
 The detection conversions are the modality-neutral, image-detection counterparts of
 a signal package's domain-specific region ops. The encoded target value is written verbatim; wrap
 it into a framework tensor downstream (e.g. a collate function) when a loss needs one.
 """
 
-from typing import Any, Dict, Literal, Optional, Tuple
+import fnmatch
+from dataclasses import replace
+from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
 import numpy as np
 from confluid import configurable
@@ -551,11 +555,150 @@ class ResizeDetection(Transform):
         return merged
 
 
+#: What ``RelabelBoxes`` does with a box whose class no name of its ``mapping`` matches.
+Unmapped = Literal["keep", "drop", "refuse"]
+
+
+@configurable(category="op", group="structure")
+class RelabelBoxes:
+    """A box set's classes renamed BY NAME — the class remapping a dataset tool offers, as a step.
+
+    Each box's class name (its label, or the name its id has in the set's ``classes``) is looked up in ``mapping``:
+    a name there exactly, else the first key that matches it as a shell pattern (``802.11*``, ``UNK_*``). It is renamed
+    to the value, or DROPPED when the value is empty (``null`` or ``""``): its box, label, score and every ``extras``
+    value holding one row per box lose that row. A name no key matches is kept as it is, dropped or refused
+    (``unmapped``).
+
+    The result is a ``Boxes`` whose ``classes`` are the names the mapping gives, in the mapping's order, then the
+    names kept as they were, in the vocabulary's order — the same for every record of one vocabulary — and whose
+    labels number into them (labels that were names stay names). Its ``canvas`` and what ``extras`` says of the whole
+    set stay. Two vocabularies made one (a detector's against an evaluation set's) is a step on each side.
+
+    YAML — a detector's fine names folded into an evaluation set's coarse ones, its background class dropped:
+
+    .. code-block:: yaml
+
+        - !class:recordstream.ops.target.RelabelBoxes
+          field: predictions
+          mapping: {"802.11*": WLAN, "BLE*": BTE, background: null}
+
+    Args:
+        field: The record entry holding the boxes.
+        mapping: Each class name, or shell pattern, → its new name; an empty name drops the boxes of the class.
+        classes: The names the boxes' ids stand for, for boxes that carry none (``Boxes.classes`` wins): a list in id
+            order, or the mapping a box step numbered them by (``{name: id}``; several names of one id: the first).
+        unmapped: A name no key matches: ``keep`` it, ``drop`` its boxes, or ``refuse`` the record (``KeyError``).
+        missing_ok: A record without ``field`` passes through unchanged; else it is refused.
+    """
+
+    def __init__(
+        self,
+        field: str = "target",
+        mapping: Optional[Dict[str, Optional[str]]] = None,
+        classes: Optional[Union[List[str], Dict[str, int]]] = None,
+        unmapped: Unmapped = "keep",
+        missing_ok: bool = False,
+    ) -> None:
+        self.field = field
+        self.mapping = {str(k): (str(v) if v not in (None, "") else None) for k, v in (mapping or {}).items()}
+        self.classes = _names_by_id(classes) if classes else None
+        self.unmapped = unmapped
+        self.missing_ok = bool(missing_ok)
+
+    def renamed(self, name: str) -> Tuple[bool, Optional[str]]:
+        """Whether a key matches ``name``, and its new name (``None``: dropped)."""
+        if name in self.mapping:
+            return True, self.mapping[name]
+        for key, value in self.mapping.items():
+            if fnmatch.fnmatchcase(name, key):
+                return True, value
+        return False, name
+
+    def vocabulary(self, names: List[str]) -> List[str]:
+        """The classes of a set of the vocabulary ``names``: the mapping's names, then those kept as they were."""
+        out = [name for name in self.mapping.values() if name is not None]
+        if self.unmapped == "keep":
+            out += [name for name in names if not self.renamed(name)[0]]
+        return list(dict.fromkeys(out))
+
+    def __call__(self, record: Record) -> Record:
+        from recordstream.ops.predict import _kept, _rows
+
+        if self.field not in record:
+            if self.missing_ok:
+                return record
+            raise KeyError(f"RelabelBoxes: record has no field {self.field!r} (fields: {sorted(record)})")
+        found = record[self.field]
+        if not isinstance(found, Boxes):
+            raise ValueError(f"RelabelBoxes: {self.field!r} holds a {type(found).__name__}, not Boxes")
+        names_of = list(found.classes or self.classes or [])
+        labels = [] if found.labels is None else list(np.asarray(_numpy(found.labels)).reshape(-1).tolist())
+        as_names = bool(labels) and all(isinstance(label, str) for label in labels)
+        named: List[str] = []
+        for label in labels:
+            if isinstance(label, str):
+                named.append(label)
+            elif 0 <= int(label) < len(names_of):
+                named.append(names_of[int(label)])
+            else:
+                raise ValueError(
+                    f"RelabelBoxes: class id {int(label)} under {self.field!r} has no name — the boxes carry "
+                    f"{len(names_of)} class names; give the names their ids stand for (classes)"
+                )
+        new_names: List[Optional[str]] = []
+        for name in named:
+            matched, renamed = self.renamed(name)
+            if not matched and self.unmapped == "refuse":
+                raise KeyError(f"RelabelBoxes: no name of the mapping matches the class {name!r}")
+            new_names.append(renamed if matched or self.unmapped == "keep" else None)
+        vocabulary = self.vocabulary(names_of + [name for name in named if name not in names_of])
+        keep = np.array([name is not None for name in new_names], dtype=bool)
+        count = len(keep) if labels else (_rows(found.boxes) or 0)
+        if not labels:
+            keep = np.ones(count, dtype=bool)
+        extras = {
+            name: (_kept(value, keep) if _rows(value) == count else value) for name, value in found.extras.items()
+        }
+        kept_names = [name for name in new_names if name is not None]
+        relabelled = replace(
+            found,
+            boxes=_kept(found.boxes, keep),
+            labels=(
+                None
+                if found.labels is None
+                else (kept_names if as_names else [vocabulary.index(n) for n in kept_names])
+            ),
+            scores=None if found.scores is None else _kept(found.scores, keep),
+            extras=extras,
+            classes=vocabulary,
+        )
+        return {**record, self.field: relabelled}
+
+
+def _names_by_id(classes: Union[List[str], Dict[str, int]]) -> List[str]:
+    """A vocabulary as names in id order: a list as it is, a ``{name: id}`` mapping by its ids (an id no name has is its
+    number; several names of one id: the first)."""
+    if not isinstance(classes, dict):
+        return [str(name) for name in classes]
+    by_id: Dict[int, str] = {}
+    for name, number in classes.items():
+        by_id.setdefault(int(number), str(name))
+    return [by_id.get(i, str(i)) for i in range(max(by_id) + 1)] if by_id else []
+
+
+def _numpy(values: Any) -> Any:
+    """``values`` as numpy (a tensor detached to the cpu), a list as it is."""
+    if hasattr(values, "detach"):
+        values = values.detach().cpu().numpy()
+    return values
+
+
 __all__ = [
     "EncodeTarget",
     "DecodeTarget",
     "CocoToTorchVisionDetection",
     "MasksToDetectionBoxes",
+    "RelabelBoxes",
     "ResizeDetection",
     "coco_to_detection",
     "masks_to_detection",

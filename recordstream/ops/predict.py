@@ -9,7 +9,7 @@ the model is any callable ``model(batch)``, duck-typed — no torch import of it
 """
 
 from dataclasses import replace
-from typing import Annotated, Any, Dict, Literal, Optional, get_args
+from typing import Annotated, Any, Dict, List, Literal, Optional, get_args
 
 import numpy as np
 from annotated_types import Interval
@@ -118,7 +118,8 @@ class ModelPredict:
     - ``classification``: ``output`` = the predicted class as a :class:`~recordstream.items.Label`
       (output shape ``[1, C]`` probs/logits, or a mapping/object with ``probs``/``logits``);
     - ``detection``: ``output`` = a :class:`~recordstream.items.Boxes` (per-image
-      ``boxes``/``scores``/``labels``, pixel xyxy);
+      ``boxes``/``scores``/``labels``, pixel xyxy), its ``classes`` the model's ``class_names`` when it names them
+      (the names its labels index, so the vocabulary travels with the boxes);
     - ``segmentation``: ``<output>_mask`` = an int class mask ``[H, W]`` (argmax over
       ``[C, H, W]`` logits when needed);
     - ``restoration``: ``output`` = the restored image array (channels-first is moved last);
@@ -197,6 +198,13 @@ class ModelPredict:
         self._tap_calls: Dict[str, int] = {}  # per tap, how often its module ran in the last forward
         self._ready: Any = None
         self._resolved_device: str = ""
+
+    @property
+    def resolved_device(self) -> str:
+        """The device the model was moved to — this machine's, resolved on the first record — or ``""`` before the
+        first record and for a model with no ``.to`` (which runs wherever it puts itself). What an evaluation records
+        as the device its times were measured on."""
+        return self._resolved_device
 
     def _resolve_device(self) -> str:
         """The concrete device for THIS machine — resolved once, on the first torch model.
@@ -448,7 +456,18 @@ class ModelPredict:
             sy = frame_hw[0] / canvas[0] if canvas[0] else 1.0
             boxes = boxes * np.array([sx, sy, sx, sy], dtype=float)
             canvas = frame_hw
-        return Boxes(boxes=boxes.tolist(), labels=labels.tolist(), scores=scores.tolist(), canvas=canvas)
+        return Boxes(
+            boxes=boxes.tolist(), labels=labels.tolist(), scores=scores.tolist(), canvas=canvas, classes=self._names()
+        )
+
+    def _names(self) -> Optional[List[str]]:
+        """The names the model gives its classes (``class_names``, in label order), or ``None`` when it gives none."""
+        names = getattr(self._ready if self._ready is not None else self.model, "class_names", None)
+        if callable(names):
+            names = names()
+        if not isinstance(names, (list, tuple)) or not names:
+            return None
+        return [str(name) for name in names]
 
     def _segmentation(self, out: Any, index: int = 0) -> np.ndarray:
         values = out

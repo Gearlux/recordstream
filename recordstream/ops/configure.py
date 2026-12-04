@@ -1,4 +1,4 @@
-"""``ConfigureOp`` — per-record parameter injection.
+"""``ConfigureOp`` — per-record parameter injection; ``ConfigOps`` — the ops another config holds.
 
 Some op parameters are only known per record (a threshold derived from the record's own
 max, a crop length derived from its duration). ``ConfigureOp`` runs a ``compute`` op-chain
@@ -10,12 +10,15 @@ Modality-neutral — it threads any record through any ops — so it lives in co
 recordstream (compose group, alongside ``Pipeline`` / ``Enable`` / ``RandomApply``).
 """
 
-from typing import Any, List, Optional, Tuple, Union, cast
+from typing import Any, Dict, List, Optional, Tuple, Union, cast
 
 from confluid import configurable, flow
 from confluid.fluid import Fluid
+from loggair import get_logger
 
 from recordstream.items import Record, item_data
+
+logger = get_logger(__name__)
 
 
 @configurable(category="op", group="compose")
@@ -118,3 +121,123 @@ class ConfigureOp:
             close_fn = getattr(op, "close", None)
             if callable(close_fn):
                 close_fn()
+
+
+@configurable(category="op", group="compose")
+class ConfigOps:
+    """The ops another config holds under a key, applied in order — a chain defined ONCE, run anywhere.
+
+    A training run keeps the config it ran with, and that config says how a record becomes what its model reads (its
+    validation stream's ops: the picture, the crop, the boxes). An evaluation that runs THESE ops, read from the run's
+    own config, prepares its records exactly as the run's model saw them — nothing copied, so nothing drifts.
+
+    The config is read up to its settled markers and only the subtree under ``key`` is built (the rest — a trainer, a
+    model — never is), on first use, never at construction. ``settings`` are laid over that subtree first, each at a
+    dotted path through its mappings, list items (by number) and markers' arguments: the chain with a setting changed
+    (the box step's vocabulary, ``0.steps.boxes.op.label_to_index``).
+
+    YAML — a run's validation chain over an evaluation's records, run in the run's folder:
+
+    .. code-block:: yaml
+
+        - !class:recordstream.ops.configure.ConfigOps
+          config: ./config/final.yaml
+          key: val_set.ops
+
+    Args:
+        config: The config file: a path (relative to the working folder), or ``pkg://<distribution>/<path>``.
+        key: The dotted path to the ops in the config (``val_set.ops``); a single op there is a chain of one.
+        scopes: Scopes to activate while the config is loaded (``framework=lightning``) — as on its command line.
+        settings: Values laid over the subtree before it is built, each under its dotted path relative to ``key``.
+    """
+
+    def __init__(
+        self,
+        config: str = "",
+        key: str = "val_set.ops",
+        scopes: Optional[List[str]] = None,
+        settings: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        self.config = config
+        self.key = key
+        self.scopes = list(scopes) if scopes else []
+        self.settings = dict(settings) if settings else {}
+        self._ops: Optional[List[Any]] = None
+
+    @property
+    def ops(self) -> List[Any]:
+        """The ops under :attr:`key`, built with :attr:`settings` laid over them. Loaded once.
+
+        Raises:
+            ValueError: no config named, or a path (of ``key`` or a setting) the config does not hold.
+        """
+        if self._ops is None:
+            from confluid import load
+
+            if not self.config:
+                raise ValueError("ConfigOps: name the config file the ops are read from (config)")
+            document = load(self.config, until="settled", scopes=self.scopes or None)
+            chain = _at(document, self.key, f"ConfigOps: {self.config}")
+            for path, value in self.settings.items():
+                _set(chain, str(path), value, f"ConfigOps: {self.config}'s {self.key}")
+            # A list, never a mapping: a mapping's keys would broadcast into every node with a parameter of their name.
+            self._ops = list(load(chain if isinstance(chain, list) else [chain]))
+            logger.info(f"ConfigOps: {self.config} → {self.key}, {len(self._ops)} ops")
+        return self._ops
+
+    def __call__(self, record: Record) -> Optional[Record]:
+        from recordstream.core import _apply_op
+
+        current: Optional[Record] = record
+        for op in self.ops:
+            if current is None:
+                return None  # an op filtered the record
+            current = _apply_op(current, op)
+        return current
+
+    def close(self) -> None:
+        """Propagate close() to the ops built, if any were."""
+        for op in self._ops or []:
+            close_fn = getattr(op, "close", None)
+            if callable(close_fn):
+                close_fn()
+
+
+def _children(node: Any) -> Any:
+    """What a dotted path steps into at ``node``: a mapping, a list, or a marker's arguments."""
+    kwargs = getattr(node, "kwargs", None)
+    return kwargs if isinstance(kwargs, dict) and not isinstance(node, dict) else node
+
+
+def _step(node: Any, part: str, where: str, path: str) -> Any:
+    held = _children(node)
+    if isinstance(held, dict) and part in held:
+        return held[part]
+    if isinstance(held, list) and part.isdigit() and int(part) < len(held):
+        return held[int(part)]
+    if isinstance(held, dict):
+        names = ", ".join(map(str, held))
+    else:
+        names = f"{len(held)} items" if isinstance(held, list) else type(held).__name__
+    raise ValueError(f"{where} holds no {path!r} — at {part!r} it holds: {names}")
+
+
+def _at(node: Any, path: str, where: str) -> Any:
+    """The node at the dotted ``path`` under ``node``."""
+    for part in path.split("."):
+        node = _step(node, part, where, path)
+    return node
+
+
+def _set(node: Any, path: str, value: Any, where: str) -> None:
+    """Set the value at the dotted ``path`` under ``node``: the place it names must exist but for its last name."""
+    *parents, last = path.split(".")
+    for part in parents:
+        node = _step(node, part, where, path)
+    held = _children(node)
+    if isinstance(held, list) and last.isdigit() and int(last) < len(held):
+        held[int(last)] = value
+    elif isinstance(held, dict):
+        held[last] = value
+    else:
+        raise ValueError(f"{where} cannot set {path!r}: {type(held).__name__} holds no {last!r}")
