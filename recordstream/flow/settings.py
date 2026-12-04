@@ -659,6 +659,7 @@ def load_graph(
     *,
     until: Literal["raw", "document", "settled", "objects"] = "objects",
     solidify: bool = True,
+    text: Optional[str] = None,
 ) -> Any:  # what confluid.load answers: a mapping of top-level objects, or the root object
     """``confluid.load`` of ``graph`` with its ``settings`` over it — what a host runs (a pane, a model, a source).
 
@@ -667,12 +668,16 @@ def load_graph(
     of the graph's settings, a class two nodes with no name share, a ``flow:`` block — is a :class:`SettingsError`
     whose message starts with the line's ``file:line:col``; a text that does not parse is confluid's own error, naming
     the settings file. Nothing is written.
+
+    ``text`` is the settings as a text held in memory, read in place of the file ``settings`` names (which need not
+    be there): the values of one run laid over the file's, a new line tried before it is written.
     """
     graph = Path(graph)
-    if settings is None or not Path(settings).is_file():
+    if settings is None or (text is None and not Path(settings).is_file()):
         return confluid.load(graph.resolve(), until=until, solidify=solidify)
     settings = Path(settings).resolve()
-    text = settings.read_text()
+    if text is None:
+        text = settings.read_text()
     declared = declared_settings(graph.read_text(), graph, setting_nodes(graph), gate=GATE_PARAM)
     _entries, refused = read_settings(text, settings, declared, graph_name(settings))
     if refused:

@@ -24,6 +24,13 @@ All notable changes to this project are documented here. The format follows
   (`recordstream.flow.yamltext`). `recordstream.flow.classes.resolve_target` finds the class a short name stands for,
   importing one entry point at a time. PyYAML is now a declared dependency.
 
+- **A graph run on one record without an app** (`recordstream.flow.session`, [docs/session.md](docs/session.md)):
+  `describe_graph(graph)` answers a graph's nodes and settings as JSON; `run_graph(graph, record, params)` runs one
+  record — a record or a file an installed format reads — with the settings file applied and `params` laid over it
+  for that run alone; `rerun_node(run, node, params)` runs one node again and what follows it;
+  `set_setting(graph, key, value)` writes one line of the settings file. `load_graph` takes `text=`, the settings as
+  a text held in memory.
+
 ### Changed
 - **A worker keeps its ops from record to record**: `Stream.parallel`, `FlowGraph.parallel`, the `Parallel` op and
   `DatasetProcessor(workers=…)` hand each worker the ops once, when it starts, and send the record alone with each
