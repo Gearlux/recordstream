@@ -177,6 +177,6 @@ Each as a `PartError` (a `ValueError`), in words, from `part_records`; `read_rec
 | a set whose type names no graph | `'class' holds a Label, which names no part graph (part_graph) — its parts cannot be made` |
 | a graph with no contract, or two | `…: the graph has no GraphContract root — a part graph says what it delivers through one contract` |
 | a graph whose Stream has a source | `…: its Stream has a source of its own — a part graph is handed the one record it takes apart` |
-| a record the graph made that names no part of the set | `…: a record the graph made names no part of 'target' of pictures#3 — its record_id is …` |
+| a record the graph made that names no part of the set | `…: a record the graph made names no part of 'target' pictures#3 holds — its record_id is …` |
 | (`read_record`) a place the set does not hold | `'#0' has no part '#0@target.5' — its parts of 'target': #0@target.0, #0@target.1` |
 | (`read_record`) a part the graph failed on | `'#0@regions.1' could not be made: <the step's own words>` |

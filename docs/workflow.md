@@ -116,8 +116,8 @@ it starts**, after that run's `settings` (so the typed key wins), in the order t
 
 ```text
 $ recordstream run make_store.yaml --show_progress --workers 3 --dry_run
-[3/6] images
-      recordstream run images.yaml output=/data/Store/2.0/images show_progress=true workers=3
+[4/5] images
+      recordstream run convert_images.yaml output=/data/Store/2.0/images show_progress=true workers=3
 ```
 
 "Does not use" is the question `recordstream run` asks confluid after it builds the workflow: a key a workflow object

@@ -433,9 +433,9 @@ produce, `SelectFields` the new key(s), merge:
 ```yaml
 flow:
   start:     {}
-  masked:    {op: !class:recordstream.ops.numpy.Threshold(low_level=0.5), from: start}
-  mask_only: {op: !class:recordstream.ops.structure.SelectFields(keys: [mask]), from: masked}
-  boosted:   {op: !class:mypkg.Boost(), from: start}
+  masked:    {op: !class:recordstream.ops.numpy.Threshold {low_level: 0.5}, from: start}
+  mask_only: {op: !class:recordstream.ops.structure.SelectFields {keys: [mask]}, from: masked}
+  boosted:   {op: !class:mypkg.Boost {}, from: start}
   out:       {from: boosted, merge_from: [mask_only]}
 ```
 

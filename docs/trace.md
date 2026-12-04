@@ -50,7 +50,7 @@ What it printed (a logging banner from the environment left out):
 ```
 ['ops[0]', 'ops[1]', 'ops[2]', 'ops[3]']
 {'ops[0]': 'ok', 'ops[1]': 'ok', 'ops[2]': 'paused', 'ops[3]': 'not reached'}
-{'type': 'Mask', 'shape': [16, 16], 'dtype': 'bool', 'true_fraction': 0.0938}
+{'type': 'Mask', 'picture': True, 'shape': [16, 16], 'dtype': 'bool', 'true_fraction': 0.0938}
 Boxes(boxes=[(3, 2, 9, 6)], labels=None, scores=None, canvas=(16, 16), extras={}, classes=None)
 {'ops[0]': 0, 'ops[1]': 1, 'ops[2]': 1, 'ops[3]': 1}
 Boxes(boxes=[(3, 2, 9, 6), (10, 10, 15, 14)], labels=None, scores=None, canvas=(16, 16), extras={}, classes=None)
@@ -107,13 +107,13 @@ line; the values are verbatim):
   },
   "bound": {},
   "input": {
-    "image": {"type": "Image", "layout": "HWC", "shape": [16, 16], "dtype": "float32", "min": 0.0, "max": 0.7843137383460999},
+    "image": {"type": "Image", "picture": true, "layout": "HWC", "shape": [16, 16], "dtype": "float32", "min": 0.0, "max": 0.7843137383460999},
     "class": {"type": "Label", "value": "patches"}
   },
   "output": {
-    "image": {"type": "Image", "layout": "HWC", "shape": [16, 16], "dtype": "float32", "min": 0.0, "max": 0.7843137383460999},
+    "image": {"type": "Image", "picture": true, "layout": "HWC", "shape": [16, 16], "dtype": "float32", "min": 0.0, "max": 0.7843137383460999},
     "class": {"type": "Label", "value": "patches"},
-    "mask": {"type": "Mask", "shape": [16, 16], "dtype": "bool", "true_fraction": 0.0938}
+    "mask": {"type": "Mask", "picture": true, "shape": [16, 16], "dtype": "bool", "true_fraction": 0.0938}
   },
   "changed": ["mask"],
   "removed": [],
@@ -139,7 +139,7 @@ An array is described, never dumped: `{type, shape, dtype, min, max}`, a boolean
 an array of eight elements or fewer lists its `values`. An item's declared attributes sit beside the
 description (`layout` for an `Image`; `canvas` and `boxes` for `Boxes`), a `Label` is
 `{"type": "Label", "value": "patches"}`, and a torch tensor is described by shape, dtype and device
-without being moved.
+without being moved. A value `picture()` can draw carries `"picture": true`.
 
 A node never reached carries four keys — `{"node": "ops[3]", "op": "DropField", "status": "not
 reached", "generation": null}`. A paused node has `"status": "paused"`, `"ms": null`, its `params`,
@@ -167,6 +167,7 @@ reached", "generation": null}`. A paused node has `"status": "paused"`, `"ms": n
 | `resume()` | from a pause: runs to the end |
 | `rerun_from(node, **params)` | rebuilds the node through its constructor from its current values with `params` written over them, checks it, and recomputes from that node on; the nodes before keep their outputs and generation and are not run again. Without `params` the node reruns unchanged |
 | `value(node, entry, side="output")` | the REAL object under `entry` in the node's output — or, with `side="input"`, in what it received. Never a summary |
+| `picture(node, entry, side="output", width=None)` | that entry as a PNG, with the snapshot's `Boxes` outlined on it; an entry with no picture is refused |
 | `statuses`, `generations` | `{node: status}` and `{node: generation}` for every node (`None` until reached) |
 | `paused_at`, `result` | the node the run paused before (or `None`); what the graph yielded, `None` until a run completes |
 | `report` | the rows of the last `check` |
@@ -190,7 +191,7 @@ The rows for the run above:
   {"node": "ops[0]", "op": "Scale", "available": ["class", "image"], "consumes": null, "produces": null, "complete": true, "verdict": "ok"},
   {"node": "ops[1]", "op": "Threshold", "available": ["class", "image"], "consumes": ["NDArrayItem"], "produces": ["Mask"], "complete": true, "verdict": "unverifiable",
    "note": "Threshold declares the TYPES it consumes and produces, not the record entries — nothing can be checked by name here; the run shows what it wrote"},
-  {"node": "ops[2]", "op": "ConnectedComponents", "available": ["class", "image"], "consumes": ["Mask"], "produces": ["Boxes"], "complete": false, "verdict": "unverifiable",
+  {"node": "ops[2]", "op": "ConnectedComponents", "available": ["class", "image"], "consumes": ["Mask"], "produces": ["Boxes", "Mask"], "complete": false, "verdict": "unverifiable",
    "note": "ConnectedComponents declares the TYPES it consumes and produces, not the record entries — nothing can be checked by name here; the run shows what it wrote"},
   {"node": "ops[3]", "op": "DropField", "available": ["class", "image"], "consumes": null, "produces": null, "complete": false, "verdict": "ok"}
 ]

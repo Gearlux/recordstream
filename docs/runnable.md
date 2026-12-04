@@ -293,7 +293,7 @@ number its output from N too:
 
 ```yaml
 runnable: !class:recordstream.processing.DatasetProcessor
-  start: 7248                         # samples 0-7247 are written
+  start: 7248                         # records 0-7247 are written
   workers: 2
   stream: !class:recordstream.core.stream.Stream
     source: !class:my_package.TrafficSource {count: 7812, seed: 7}   # record i drawn from (seed, i)
@@ -311,7 +311,7 @@ run starts, never when the config is loaded:
 ```python
 class NumberedSink:
     def resume_index(self) -> int:
-        """How many samples from sample 0 are written whole (the last file of each is written last)."""
+        """How many records from record 0 are written whole (the last file of each is written last)."""
         count = 0
         while (self.folder / f"sample_{count:06d}.json").is_file():
             count += 1

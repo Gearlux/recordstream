@@ -510,6 +510,8 @@ class-balance statistics return numpy, so a non-torch backend converts in one li
 |---|---|
 | `KERAS_BACKEND` | `torch` / `tensorflow` / `jax`: the Keras 3 backend; unset, `recordstream.keras` picks the first installed one |
 | `DATA_ROOT` | the datasets' folder; a config writes `$DATA_ROOT/...` |
+| `PROJECT_ROOT`, `MODEL_ROOT` | further named roots: a file under one has the record id `$NAME#<path under it>` ([docs/sources.md](https://github.com/Gearlux/recordstream/blob/main/docs/sources.md#a-file-under-a-named-root-has-one-id)) |
+| `RECORDSTREAM_COMPUTE`, `RECORDSTREAM_COMPUTE_STRICT`, `RECORDSTREAM_COMPUTE_TABLE` | the machine's compute track, strict mode, the timing table's file ([docs/compute.md](https://github.com/Gearlux/recordstream/blob/main/docs/compute.md)) |
 
 `env.complete` lists them.
 

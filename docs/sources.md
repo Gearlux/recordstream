@@ -24,7 +24,7 @@ but a generated one will use the submodule spelling. Rationale:
 `HuggingFaceSource` turns any `datasets.Dataset` (a Hub repo id or a local imagefolder path) into plain record dicts of typed values: the `input_feature` column becomes an `Image` under the record key `"image"`, the `target_feature` column a `Label` under `"class"`, and each kept metadata column its own `Label` entry keyed by the column name (plus the source-provenance `hf_path` / `hf_split` entries) — traceability that often goes missing in bare dictionary loading.
 
 - **`produces` (the entries every record carries):** answered from the settings and the dataset's own description — `{"image": "Image", "class": "Label"}` for MNIST, `{"image": "Image", "class": "Label", "coarse_label": "Label"}` for CIFAR-100 with `input_feature: img, target_feature: fine_label`. The image and the label are always `image` and `class`; every kept metadata column follows as a `Label`. See [What a source's records carry](#what-a-sources-records-carry-produces).
-- **`metadata_features` (which extra columns become record entries):** the sentinel **`"*"`** (or `["*"]`, the default) keeps **every column except `input_feature` / `target_feature`** — the full-traceability option, resolved against the dataset's real columns at load; an explicit list keeps exactly those columns; `None` / `[]` keep none.
+- **`metadata_features` (which extra columns become record entries):** the sentinel **`"*"`** (the default, or `["*"]`) keeps **every column except `input_feature` / `target_feature`** — the full-traceability option, resolved against the dataset's real columns at load; an explicit list keeps exactly those columns; `None` / `[]` keep none.
 
 ```yaml
 hf_train: !class:recordstream.sources.huggingface.HuggingFaceSource()
@@ -221,7 +221,7 @@ The marker rides the *value*, not the key, so a chain that renames the entry can
 ### A chain that reads files can answer cheaply too
 
 A `Stream` with ops has to run its chain — an op may consume one entry to make another — so a
-key-restricted walk through one used to decode every record. `ReadFile` now offers a cheap
+key-restricted walk through one would decode every record. `ReadFile` offers a cheap
 variant of itself, and `Stream.project` runs that chain, checks whether the record carries what
 was asked for, and re-runs the real chain per record when it does not:
 
@@ -475,7 +475,7 @@ test_set: !class:recordstream.core.stream.Stream()
     split: test
 ```
 
-(Reading a view by attribute reference — `!ref:my_split.train` — is no longer a config spelling; the config engine refuses it and names this rewrite.)
+(Reading a view by attribute reference — `!ref:my_split.train` — is not a config spelling; the config engine refuses it and names this rewrite.)
 
 Omit `test_fraction` for a plain two-way train/val split; omit both fractions and `train` is the whole source (`val`/`test` empty).
 
@@ -526,7 +526,7 @@ val_set: !class:recordstream.sources.split.DatasetSplit()
 > instance — a `source:` slot holding one fails at first use with an error naming the slot and
 > the fix (the same guidance `Stream` gives), because nothing will flow it for you. A plain
 > `_target_:` source is built at load time and is what the slot wants. The examples above use
-> `${ref:…}` to a top-level source instead, which is also what lets several wrappers share one
+> `!ref:` to a top-level source instead, which is also what lets several wrappers share one
 > loaded source.
 
 ## A stream another config defines (`ConfigStreamSource`)
@@ -685,7 +685,7 @@ from recordstream.draws import draw_settings
 
 two = Traffic(road=Road(lanes=[Lane(position=0), Lane(position=1)]))
 draw_settings(two, [Choice(field="road.lanes[1].position")], random.Random(7)).settings.road
-# Road(width=8, closed=None, lanes=[Lane(position=0), Lane(position=3)])
+# Road(width=8, closed=None, lanes=[Lane(position=0), Lane(position=2)])
 draw_settings(two, [Choice(field="road.lanes[2].position")], random.Random(7))
 # DrawSpecError: road.lanes[2].position: lanes has 2 elements; [2] is past its end — only a Repeat adds elements
 ```
@@ -709,7 +709,7 @@ drawn = draw_settings(Town(), [
         Repeat(field="lanes", count=(8, 8), each=[Choice(field="position")]),
     ]),
 ], random.Random(7))
-[(road.width, len(road.lanes)) for road in drawn.settings.roads]  # [(4, 4), (2, 2)]
+[(road.width, len(road.lanes)) for road in drawn.settings.roads]  # [(4, 4), (4, 4)]
 dict(drawn.log)["roads[0].lanes"]                                  # '4 of 8'
 ```
 
@@ -803,7 +803,7 @@ script itself (`__main__`, as `Traffic` and `Road` are here) keeps its registry 
 `seed`, `i` and the draws, so any slice, worker split or machine produces the same records.
 
 **The records are named by what draws them.** `source.dataset_uri` is `draw:<generator class>/<hash>`, the hash of
-the generator, the draws and the seed — not `count` — so record 5 is `draw:Traffic/35dd78ed25f8fde6#5` on any
+the generator, the draws and the seed — not `count` — so record 5 is `draw:Traffic/3e27f1dc5a139549#5` on any
 machine. Another seed, draw or generator setting names other records, so a value kept by record id (a `Derive`
 step, a viewer's kept rows) is never handed to another draw's record; more records keep the names of those already
 drawn.
