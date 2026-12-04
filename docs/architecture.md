@@ -3209,10 +3209,11 @@ rule, the `Op` trait, and `Flow` over `FlowStep`s with `from`, `merge_from`, `bi
 is checked in `Flow::new`, before the first record, and each refusal Python words is written in the same words. The
 crate is its own Cargo workspace under `rust/`, imports no Python and is not loaded by the package.
 
-Three things differ, on purpose. An op names the parameters it takes, so a `bind` to another is refused where
+Four things differ, on purpose. An op names the parameters it takes, so a `bind` to another is refused where
 Python sets any attribute. A `bind` to an entry a record lacks names the step and the keys where Python raises a
 bare `KeyError`. A branch gets a copy of the record that shares its arrays and items where Python makes a deep
-copy: an op takes its record by value and cannot change what another branch holds.
+copy: an op takes its record by value and cannot change what another branch holds. A flow without steps is
+refused, where Python runs an empty `ops:` list as the identity graph.
 
 **Consequences.** A graph means the same on both sides, and a message reads the same whichever side ran it. The
 crate grows by what a graph needs next: reading a `flow:` document needs the configuration loader in Rust; the
