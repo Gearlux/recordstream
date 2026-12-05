@@ -352,8 +352,13 @@ impl Graph {
     }
 
     /// Build the op of the step `index` again, its current values with `params` written over
-    /// them, and run it from now on. A value the class refuses changes nothing.
-    pub(crate) fn rebuild(&mut self, index: usize, params: &[(&str, Value)]) -> Result<(), Error> {
+    /// them, and run it from now on; what it ran before, for [`Graph::restore`]. A value the
+    /// class refuses changes nothing.
+    pub(crate) fn rebuild(
+        &mut self,
+        index: usize,
+        params: &[(&str, Value)],
+    ) -> Result<Rebuilt, Error> {
         let step = &self.steps[index];
         let Some(mut marker) = step.marker.clone() else {
             return Err(Error::Type(format!(
@@ -370,12 +375,31 @@ impl Graph {
         }
         marker.kwargs = kwargs.into_iter().collect();
         let (op, object) = build_op(marker.clone())?;
-        self.flow.replace_op(index, Box::new(op));
+        let op = self.flow.replace_op(index, Box::new(op));
         let step = &mut self.steps[index];
-        step.marker = Some(marker);
-        step.object = Some(object);
-        Ok(())
+        Ok(Rebuilt {
+            op,
+            marker: step.marker.replace(marker),
+            object: step.object.replace(object),
+        })
     }
+
+    /// Put back what the step `index` ran before [`Graph::rebuild`].
+    pub(crate) fn restore(&mut self, index: usize, before: Rebuilt) {
+        if let Some(op) = before.op {
+            self.flow.replace_op(index, op);
+        }
+        let step = &mut self.steps[index];
+        step.marker = before.marker;
+        step.object = before.object;
+    }
+}
+
+/// What a step ran before it was built again.
+pub(crate) struct Rebuilt {
+    op: Option<Box<dyn Op>>,
+    marker: Option<TargetMarker>,
+    object: Option<SharedObject>,
 }
 
 /// A step's op marker and its step-grammar keys: a plain mapping (`op:` beside `from:`…), a
@@ -451,6 +475,20 @@ impl Op for SharedOp {
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .call(record)
+    }
+
+    fn consumes(&self) -> Option<crate::flow::Entries> {
+        self.0
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .consumes()
+    }
+
+    fn produces(&self) -> Option<crate::flow::Entries> {
+        self.0
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .produces()
     }
 
     fn set_param(&mut self, name: &str, value: Value) -> Result<(), Error> {

@@ -3596,6 +3596,304 @@
    }
   },
   {
+   "name": "chain",
+   "files": {
+    "labelled.yaml": "flow:\n  label:\n    op: !class:twins.Label {}\n  need:\n    op: !class:twins.Needs {}\n    from: label\noutputs: need\n",
+    "unlabelled.yaml": "flow:\n  need:\n    op: !class:twins.Needs {}\n"
+   },
+   "calls": [
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/labelled.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/labelled.yaml",
+      "check": [
+       {
+        "node": "label",
+        "op": "Label",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "need",
+        "op": "Needs",
+        "available": [
+         "label",
+         "number"
+        ],
+        "consumes": {
+         "label": "Any"
+        },
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "label",
+        "op": "Label",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "text": "x"
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         },
+         "label": {
+          "type": "str",
+          "value": "x"
+         }
+        },
+        "changed": [
+         "label"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "need",
+        "op": "Needs",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "note": ""
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         },
+         "label": {
+          "type": "str",
+          "value": "x"
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         },
+         "label": {
+          "type": "str",
+          "value": "x"
+         },
+         "seen": {
+          "type": "str",
+          "value": "x"
+         }
+        },
+        "changed": [
+         "seen"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 1.0
+        },
+        "label": {
+         "type": "str",
+         "value": "x"
+        },
+        "seen": {
+         "type": "str",
+         "value": "x"
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/unlabelled.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "error": "{folder}/unlabelled.yaml:need: Needs needs the record entry 'label', which nothing before it produces — the chain has number at that point (an op that DOES write it must declare it in `produces`)"
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/unlabelled.yaml",
+      "record": {
+       "label": "given"
+      }
+     },
+     {
+      "run": "run-2",
+      "where": "{folder}/unlabelled.yaml",
+      "check": [
+       {
+        "node": "need",
+        "op": "Needs",
+        "available": [
+         "label"
+        ],
+        "consumes": {
+         "label": "Any"
+        },
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "need",
+        "op": "Needs",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "note": ""
+        },
+        "bound": {},
+        "input": {
+         "label": {
+          "type": "str",
+          "value": "given"
+         }
+        },
+        "output": {
+         "label": {
+          "type": "str",
+          "value": "given"
+         },
+         "seen": {
+          "type": "str",
+          "value": "given"
+         }
+        },
+        "changed": [
+         "seen"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "label": {
+         "type": "str",
+         "value": "given"
+        },
+        "seen": {
+         "type": "str",
+         "value": "given"
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/labelled.yaml",
+      "name": "label"
+     },
+     {
+      "node": "label",
+      "files": [
+       "{folder}/labelled.yaml"
+      ]
+     }
+    ]
+   ],
+   "after": {
+    "labelled.yaml": "flow:\n  need:\n    op: !class:twins.Needs {}\noutputs: need\n",
+    "unlabelled.yaml": "flow:\n  need:\n    op: !class:twins.Needs {}\n"
+   }
+  },
+  {
+   "name": "chain_rooted",
+   "files": {
+    "rooted.yaml": "flow:\n  label:\n    op: !class:twins.Label {}\n  need:\n    op: !class:twins.Needs {}\n    from: label\noutputs: need\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  inputs: {number: Any}\n  outputs: {}\n"
+   },
+   "calls": [
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/rooted.yaml",
+      "name": "label"
+     },
+     {
+      "error": "remove_step 'label' refused at {folder}/rooted.yaml:3:9: {folder}/rooted.yaml:need: Needs needs the record entry 'label', which nothing before it produces — the chain has number at that point (an op that DOES write it must declare it in `produces`)"
+     }
+    ],
+    [
+     "add_step",
+     {
+      "graph": "{folder}/rooted.yaml",
+      "name": "again",
+      "after": "label",
+      "class_path": "twins.Needs"
+     },
+     {
+      "node": "again",
+      "files": [
+       "{folder}/rooted.yaml"
+      ]
+     }
+    ],
+    [
+     "rename_node",
+     {
+      "graph": "{folder}/rooted.yaml",
+      "old": "label",
+      "new": "first"
+     },
+     {
+      "node": "first",
+      "files": [
+       "{folder}/rooted.yaml"
+      ]
+     }
+    ]
+   ],
+   "after": {
+    "rooted.yaml": "flow:\n  first:\n    op: !class:twins.Label {}\n  again:\n    op: !class:twins.Needs {}\n    from: first\n  need:\n    op: !class:twins.Needs {}\n    from: again\noutputs: need\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  inputs: {number: Any}\n  outputs: {}\n"
+   }
+  },
+  {
    "name": "refusals",
    "files": {
     "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n"

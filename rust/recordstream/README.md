@@ -35,7 +35,7 @@ fn main() -> Result<(), Error> {
 | `Item` | a typed value a domain defines, named as its Python class is |
 | `resolve_item`, `resolve_entry` | the entry an op reads: a named field, else the first of the type |
 | `find_item`, `find_entry` | the same, answering nothing where the others refuse |
-| `Op` | one operation on a record; a function `Record -> Result<Option<Record>, Error>` is one |
+| `Op` | one operation on a record; a function `Record -> Result<Option<Record>, Error>` is one; `consumes` / `produces` declare the entries it reads and writes |
 | `FlowStep`, `Flow` | named steps with `from`, `merge_from` and `bind`, checked once and run record after record |
 | `Graph` | a `flow:` file with its settings file over it, each op built by confluid's registry under its Python class name |
 | `Tracer` | one record's run through a `Graph`, each node's visit kept; one node run again with new parameters |
@@ -68,9 +68,9 @@ then serves the eight tools to an AI client over stdio.
 - A copy of a record shares its arrays and items, so a branch copies no payload.
 - `Graph` reads a `flow:` document only, and builds only its steps: a `contract:` beside them is
   read, never built.
-- A trace's check rows are always `ok` (a Rust op declares no entries), `in_place` is always
-  `false`, and `changed` compares values. The MCP server serves no edit tool and reads no file as
-  a record.
+- A trace checks the entries an op declares (`Op::consumes`, `Op::produces`); the kernel has no
+  gates or reports to check. `in_place` is always `false`, and `changed` compares values. The MCP
+  server serves no tool for cards and wires and reads no file as a record.
 
 ## What is not here yet
 

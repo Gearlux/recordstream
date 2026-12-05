@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use confluid::configurable;
 use recordstream::mcp::{serve_on, Server, INSTRUCTIONS, RUNS_KEPT};
-use recordstream::{Error, Op, Record, Value};
+use recordstream::{Entries, Error, Op, Record, Value};
 use serde_json::{json, Value as Json};
 
 /// Multiply the number.
@@ -69,6 +69,45 @@ impl Op for Keep {
     fn call(&mut self, record: Record) -> Result<Option<Record>, Error> {
         let number = record["number"].as_f64().unwrap_or(f64::NAN);
         Ok((number >= self.at_least).then_some(record))
+    }
+}
+
+/// Write the entry `label`.
+#[configurable(name = "twins.Label", implements(recordstream::Op))]
+#[derive(Debug)]
+pub struct Label {
+    #[confluid(default = "x".to_owned())]
+    pub text: String,
+}
+
+impl Op for Label {
+    fn call(&mut self, mut record: Record) -> Result<Option<Record>, Error> {
+        record.insert("label".into(), Value::from(self.text.as_str()));
+        Ok(Some(record))
+    }
+
+    fn produces(&self) -> Option<Entries> {
+        Some(Entries::from([("label".to_owned(), "Any".to_owned())]))
+    }
+}
+
+/// Read the entry `label`; hand the record on.
+#[configurable(name = "twins.Needs", implements(recordstream::Op))]
+#[derive(Debug)]
+pub struct Needs {
+    #[confluid(default = String::new())]
+    pub note: String,
+}
+
+impl Op for Needs {
+    fn call(&mut self, mut record: Record) -> Result<Option<Record>, Error> {
+        let label = record["label"].clone();
+        record.insert("seen".into(), label);
+        Ok(Some(record))
+    }
+
+    fn consumes(&self) -> Option<Entries> {
+        Some(Entries::from([("label".to_owned(), "Any".to_owned())]))
     }
 }
 
@@ -300,6 +339,20 @@ fn a_class_that_cannot_be_found_is_refused_and_nothing_is_written() {
         "{error}"
     );
     assert_eq!(std::fs::read_to_string(&graph).unwrap(), text);
+}
+
+// Python: case "chain" (test_trace.py::test_a_need_nothing_produces_is_refused_by_name_and_nothing_runs,
+// test_flow_document_document.py::test_a_contract_less_graph_has_one_host_node_for_what_the_host_provides)
+#[test]
+fn a_run_checks_what_each_node_reads_before_it_runs() {
+    replay("chain");
+}
+
+// Python: case "chain_rooted" (test_flow_document_document.py::test_a_change_that_breaks_the_chain_is_refused,
+// test_the_roots_entries_are_what_the_chain_check_starts_from)
+#[test]
+fn an_edit_that_breaks_a_contracts_chain_is_refused() {
+    replay("chain_rooted");
 }
 
 // Python: case "refusals" (test_a_run_needs_a_record_or_a_file_and_not_both)

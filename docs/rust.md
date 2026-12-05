@@ -15,6 +15,8 @@ It is the first part of a Rust implementation. What it holds today:
 | `resolve_item`, `resolve_entry` | `resolve_item`, `resolve_entry` |
 | the same with `required=False` | `find_item`, `find_entry` |
 | an op, a callable on a record | `Op`; a function `Record -> Result<Option<Record>, Error>` is one |
+| an op's `consumes`, `produces` | `Op::consumes`, `Op::produces` |
+| `check_chain`, `Tracer.check` | the check a `Tracer` runs before the first node |
 | `FlowStep`, `parse_flow`, `run_steps` | `FlowStep`, `Flow::new`, `Flow::run` |
 | `ValueError`, `TypeError`, `AttributeError`, `KeyError` | `Error::Value`, `Type`, `Attribute`, `Key` |
 | `StepReferenceError` | `Error::StepReference` |
@@ -234,7 +236,7 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | an object beside the flow (`contract:`) | built | read, never built |
 | a host fills the window and the band | sets the built ops' attributes | `Graph::fill`, through confluid's slots |
 | a value for one run (`params`) or one set (`set_param`) | dumped by PyYAML into the line | spelled by the crate; the same value, maybe other text |
-| a trace's check rows | each op's declared `consumes` and `produces` checked | a Rust op declares no entries: every row is `ok` |
+| a trace's check | the entries an op declares, its gate (`requires`, `flags`), its `reports`, an op declaring types | the entries an op declares (`Op::consumes`, `Op::produces`); the kernel has no gates or reports, and an op declares names |
 | a node's `changed` entries | an entry whose object is not the one before (`is`) | an entry whose value differs, or whose array or item is another |
 | a node's `in_place` | whether the op edited the record it got | always `false`: an op takes its record by value |
 | a typed item in a trace | its declared attributes and its array summarised | its type and its `Debug` text, clipped |
@@ -242,7 +244,7 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | a value the class refuses (`set_setting`, `set_param`, `rerun_node`) | pydantic's words | Rust confluid's words |
 | a class that cannot be found (`add_step`) | the derived model's problem | Rust confluid's words |
 | a step edit (`add_step`, `remove_step`, `rename_node`) | a step of any level, a member of an op list, a card | a step of the flow |
-| an edit's check (`set_param`, the step edits) | the edited graph's model derived and checked; refused when it gains a problem | the edited graph loaded; refused when it does not load, unless the graph before it failed with the same refusal |
+| an edit's check (`set_param`, the step edits) | the edited graph's model derived and checked; refused when it gains a problem | the edited graph loaded and, with a contract, its chain checked from the contract's inputs; refused when it gains a refusal |
 | a parameter confluid hands a top-level key by its name (`set_param`) | refused, naming the key | not checked |
 | `run_graph` with `file` | the file read by a registered format | refused: the crate reads no format |
 | the edit tools `add_node`, `add_wire`, `remove_wire` | served | not served |

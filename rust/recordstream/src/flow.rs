@@ -10,10 +10,15 @@ use indexmap::IndexMap;
 use crate::error::{repr, repr_list, Error, StepReferenceError};
 use crate::value::{Record, Value};
 
+/// Record entries by name, each with the type of its value (`{"image": "Image"}`; `"Any"` for
+/// present, of any type) — what an op declares it reads or writes.
+pub type Entries = IndexMap<String, String>;
+
 /// One operation on a record.
 ///
 /// A function `Record -> Result<Option<Record>, Error>` is an op. A type that takes bound
-/// parameters or answers outputs implements the trait.
+/// parameters, answers outputs or declares the entries it reads and writes implements the
+/// trait.
 pub trait Op: Send + Sync {
     /// The record this op makes of `record`; `None` drops the record.
     fn call(&mut self, record: Record) -> Result<Option<Record>, Error>;
@@ -31,6 +36,19 @@ pub trait Op: Send + Sync {
     /// The value the op holds under `name` after it ran (what a `step.attr` bind reads).
     fn output(&self, name: &str) -> Option<Value> {
         let _ = name;
+        None
+    }
+
+    /// The record entries the op reads (Python's `consumes`). A trace checks, before the first
+    /// record, that an earlier step writes each or the record brings it. `None` declares
+    /// nothing, and nothing is checked of the op.
+    fn consumes(&self) -> Option<Entries> {
+        None
+    }
+
+    /// The record entries the op writes (Python's `produces`), for the steps after it to read.
+    /// `None` declares nothing.
+    fn produces(&self) -> Option<Entries> {
         None
     }
 }
@@ -320,9 +338,36 @@ impl Flow {
         self.steps[index].op.is_some()
     }
 
-    /// Run the op `op` at the step `index` from now on.
-    pub(crate) fn replace_op(&mut self, index: usize, op: Box<dyn Op>) {
-        self.steps[index].op = Some(op);
+    /// The step `index`'s op, when it has one.
+    pub(crate) fn op(&self, index: usize) -> Option<&dyn Op> {
+        self.steps[index].op.as_deref()
+    }
+
+    /// Run the op `op` at the step `index` from now on; the op it ran before.
+    pub(crate) fn replace_op(&mut self, index: usize, op: Box<dyn Op>) -> Option<Box<dyn Op>> {
+        self.steps[index].op.replace(op)
+    }
+
+    /// Each step's lineage: the earlier steps whose RECORDS reach it, in schedule order — its
+    /// `from` step (or the step before it) with that step's lineage, and every `merge_from` step
+    /// with theirs (`_lineage`). A `bind` hands one value to a parameter, not a record: its step
+    /// is not in it.
+    pub(crate) fn lineages(&self) -> Vec<Vec<usize>> {
+        let mut lineages: Vec<Vec<usize>> = Vec::with_capacity(self.steps.len());
+        for (index, read) in self.reads.iter().enumerate() {
+            let mut names: Vec<usize> = Vec::new();
+            let source = read.from.or(index.checked_sub(1));
+            for head in source.into_iter().chain(read.merge_from.iter().copied()) {
+                for step in lineages[head].iter().copied().chain([head]) {
+                    if !names.contains(&step) {
+                        names.push(step);
+                    }
+                }
+            }
+            names.sort_unstable();
+            lineages.push(names);
+        }
+        lineages
     }
 
     /// The earlier steps whose records the steps from `start` on read (the trace hands them in).

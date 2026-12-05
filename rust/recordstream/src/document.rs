@@ -4,8 +4,9 @@
 //!
 //! Python checks a candidate by deriving its model and refusing an edit that gains a problem
 //! (`Graph._commit`). Here the candidate must LOAD as [`Graph`] loads any graph — its settings
-//! read, every op built by confluid's registry; a graph that did not load before the edit may
-//! keep the same refusal, never gain another.
+//! read, every op built by confluid's registry — and, in a graph with a contract, its chain must
+//! hold (`check_chain` over each step's lineage, the contract's inputs provided). A graph that
+//! had a problem before the edit may keep it, never gain another.
 
 use std::path::{Path, PathBuf};
 
@@ -15,6 +16,7 @@ use crate::error::{repr, repr_list, value_repr, Error};
 use crate::graph::{absolute, setting_nodes, Graph};
 use crate::session::read_text;
 use crate::settings::{declared_settings, set_line, settings_path, spell, LOCKED, SETTINGS_ONLY};
+use crate::trace::check_rows;
 use crate::value::Value;
 use crate::yamltext::{
     apply, compose, drop_pair_edit, insert_lines_edit, located, marker_start, one_line, pair,
@@ -52,9 +54,53 @@ fn where_free(message: &str) -> String {
         .join(" ")
 }
 
-/// Load the candidate — the graph's text `text` (`None`: its file) with the settings text
-/// `held` (`None`: its file) — and refuse it, naming `what` at `loc`, when it does not load and
-/// the graph as it is did, or did with another refusal.
+/// The entries a graph's contract declares the host hands in (its `inputs:`), or `None` for a
+/// graph without a contract — whose host provides whatever its steps read, so its chain is never
+/// refused for an entry (`_Builder.provided`).
+fn contract_inputs(text: &str) -> Option<Vec<String>> {
+    let root = compose(text).ok()??;
+    let contract = root.pairs()?.iter().map(|(_, value)| value).find(|value| {
+        class_of(value).is_some_and(|class| class.rsplit('.').next() == Some("GraphContract"))
+    })?;
+    Some(
+        contract
+            .get("inputs")
+            .and_then(Node::pairs)
+            .map(|pairs| {
+                pairs
+                    .iter()
+                    .filter_map(|(key, _)| key.scalar().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    )
+}
+
+/// The problem of the graph — its text `text` (`None`: its file) with the settings text `held`
+/// (`None`: its file): its refusal to load, else the chain's refusal when it has a contract.
+fn problem(
+    graph: &Path,
+    text: Option<&str>,
+    held: Option<String>,
+) -> Result<Option<String>, Error> {
+    let loaded = match Graph::load_texts(graph, text, &settings_path(graph), held) {
+        Ok(loaded) => loaded,
+        Err(refused) => return Ok(Some(refused.to_string())),
+    };
+    let text = match text {
+        Some(text) => text.to_owned(),
+        None => read_text(graph)?,
+    };
+    let Some(provided) = contract_inputs(&text) else {
+        return Ok(None);
+    };
+    let provided: Vec<&str> = provided.iter().map(String::as_str).collect();
+    Ok(check_rows(&loaded, &provided, &graph.to_string_lossy()).1)
+}
+
+/// Check the candidate — the graph's text `text` (`None`: its file) with the settings text
+/// `held` (`None`: its file) — and refuse it, naming `what` at `loc`, when it gains a problem
+/// the graph as it is does not have (`_commit`): it does not load, or its chain is refused.
 fn check(
     graph: &Path,
     text: Option<&str>,
@@ -62,12 +108,11 @@ fn check(
     what: &str,
     loc: &str,
 ) -> Result<(), Error> {
-    let file = settings_path(graph);
-    let Err(refused) = Graph::load_texts(graph, text, &file, held) else {
+    let Some(after) = problem(graph, text, held)? else {
         return Ok(());
     };
-    if let Err(before) = Graph::load(graph) {
-        if where_free(&before.to_string()) == where_free(&refused.to_string()) {
+    if let Some(before) = problem(graph, None, None)? {
+        if where_free(&before) == where_free(&after) {
             return Ok(());
         }
     }
@@ -76,7 +121,7 @@ fn check(
     } else {
         format!(" at {loc}")
     };
-    Err(Error::Value(format!("{what} refused{at}: {refused}")))
+    Err(Error::Value(format!("{what} refused{at}: {after}")))
 }
 
 /// Write `text` to `file` unless the disk holds it already; the file when it was written.

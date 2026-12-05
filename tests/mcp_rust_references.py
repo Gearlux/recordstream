@@ -8,8 +8,9 @@ writes them; ``tests/test_mcp_rust_references.py`` fails when the file on disk i
 answers. A change of the server here therefore fails there first, and is carried over by writing the file again and
 making the Rust server agree.
 
-The ops are registered under ``twins.<Class>``: the Rust tests register theirs under the same names. They declare no
-entries, as a Rust op declares none. Every path is written ``{folder}/<name>``, and every time is ``None``.
+The ops are registered under ``twins.<Class>``: the Rust tests register theirs under the same names, declaring the
+same entries (``Label`` produces ``label``, ``Needs`` consumes it; the others declare none). Every path is written
+``{folder}/<name>``, and every time is ``None``.
 """
 
 import asyncio
@@ -79,6 +80,42 @@ class Keep:
 
     def __call__(self, record: Record) -> Optional[Record]:
         return record if record["number"] >= self.at_least else None
+
+
+@configurable(name="twins.Label", category="op")
+class Label:
+    """Write the entry ``label``.
+
+    Args:
+        text: What it writes.
+    """
+
+    __module__ = "twins"
+    produces = {"label": "Any"}
+
+    def __init__(self, text: str = "x") -> None:
+        self.text = text
+
+    def __call__(self, record: Record) -> Record:
+        return {**record, "label": self.text}
+
+
+@configurable(name="twins.Needs", category="op")
+class Needs:
+    """Read the entry ``label``; hand the record on.
+
+    Args:
+        note: Free text.
+    """
+
+    __module__ = "twins"
+    consumes = {"label": "Any"}
+
+    def __init__(self, note: str = "") -> None:
+        self.note = note
+
+    def __call__(self, record: Record) -> Record:
+        return {**record, "seen": record["label"]}
 
 
 NUMBERS = """\
@@ -163,6 +200,21 @@ flow:
     op: !class:twins.Plus {}
     from: mid
 outputs: then
+"""
+LABELLED = """\
+flow:
+  label:
+    op: !class:twins.Label {}
+  need:
+    op: !class:twins.Needs {}
+    from: label
+outputs: need
+"""
+ROOTED = LABELLED + """\
+contract: !class:recordstream.ops.contract.GraphContract
+  name: labelled
+  inputs: {number: Any}
+  outputs: {}
 """
 RECORD = {"number": 3.0, "label": "x", "values": [1, 2.5], "none": None, "flag": True, "count": 4}
 
@@ -310,6 +362,25 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
                 ("add_step", {"graph": f"{FOLDER}/locked.yaml", "name": "x", "after": "first", "class_path": "twins.Times"}),
                 ("remove_step", {"graph": f"{FOLDER}/locked.yaml", "name": "then"}),
                 ("rename_node", {"graph": f"{FOLDER}/locked.yaml", "old": "then", "new": "last"}),
+            ],
+        ),
+        (
+            "chain",
+            {"labelled.yaml": LABELLED, "unlabelled.yaml": "flow:\n  need:\n    op: !class:twins.Needs {}\n"},
+            [
+                ("run_graph", {"graph": f"{FOLDER}/labelled.yaml", "record": {"number": 1.0}}),
+                ("run_graph", {"graph": f"{FOLDER}/unlabelled.yaml", "record": {"number": 1.0}}),
+                ("run_graph", {"graph": f"{FOLDER}/unlabelled.yaml", "record": {"label": "given"}}),
+                ("remove_step", {"graph": f"{FOLDER}/labelled.yaml", "name": "label"}),
+            ],
+        ),
+        (
+            "chain_rooted",
+            {"rooted.yaml": ROOTED},
+            [
+                ("remove_step", {"graph": f"{FOLDER}/rooted.yaml", "name": "label"}),
+                ("add_step", {"graph": f"{FOLDER}/rooted.yaml", "name": "again", "after": "label", "class_path": "twins.Needs"}),
+                ("rename_node", {"graph": f"{FOLDER}/rooted.yaml", "old": "label", "new": "first"}),
             ],
         ),
         (

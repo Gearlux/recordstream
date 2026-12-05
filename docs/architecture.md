@@ -3280,7 +3280,10 @@ chose the library and a domain program.
   runs on the general schedule when watched. A rerun re-enters at the node with copies of the earlier nodes'
   recorded outputs, rebuilds the node's op through confluid (`Graph::rebuild`: its current slot values, the new ones
   over them) and counts a generation. `to_json` writes `Tracer.to_dict`'s keys, values summarised as
-  `_summarize_value` does.
+  `_summarize_value` does. Before the first node, each node is checked over its lineage as `Tracer.check` checks it
+  (`check_chain`): an op declares the entries it reads and writes on the `Op` trait (`consumes`, `produces`, `None`
+  by default), asked of the built op as Python asks its ops — the user's choice over a declaration in confluid's
+  registry, which could not follow an op's settings.
 - `session.rs`: `describe_graph`, `run_graph`, `rerun_node`, `set_setting` of `flow/session.py`. The settings
   module now reads the graph's mode and its located problems (`declared_settings`) and the entries a settings file
   sets (`read_settings`), as Python's do.
@@ -3298,9 +3301,10 @@ chose the library and a domain program.
 
 **Consequences.** A domain crate serves its graphs with a program of a few lines. The answers are held to the Python
 server's: `tests/mcp_rust_references.py` makes the same calls on twin ops (registered under `twins.<Class>` on both
-sides, declaring no entries, as a Rust op declares none) and writes each answer with the times left out;
+sides, declaring the same entries) and writes each answer with the times left out;
 `rust/recordstream/tests/test_mcp.rs` replays them and finds every answer equal. Where an answer cannot be the same
-is a row of `docs/rust.md`: a check row is always `ok`, `in_place` always `false` (an op takes its record by value),
+is a row of `docs/rust.md`: the check reads entries only (the kernel has no gates), `in_place` is always `false` (an
+op takes its record by value),
 `changed` compares values, not objects, and a typed item is summarised by its text. The edit tools of cards and wires
 (`add_node`, `add_wire`, `remove_wire`) are not served yet: they need the model's sockets and wires.
 

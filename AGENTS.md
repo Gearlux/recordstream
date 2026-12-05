@@ -405,7 +405,8 @@ Usage: [`docs/views.md`](docs/views.md). Say which "view" is meant: a view SOURC
   to one of them here is a change to both, with the test of each side (`tests/test_typed_flow.py`,
   `rust/recordstream/tests/test_flow.rs`, which names its Python twin above each test).
 - **Where the crate differs is listed, never silent:** the table "Where it differs from Python" of `docs/rust.md`.
-  An op names the parameters it takes (`Op::set_param`); a copy of a record shares its arrays and items.
+  An op names the parameters it takes (`Op::set_param`) and the entries it reads and writes (`Op::consumes`,
+  `Op::produces`, checked as `check_chain` checks them); a copy of a record shares its arrays and items.
 - **A graph file is `Graph` (§55, `rust/recordstream/tests/test_graph.rs`):** its settings rules are
   `flow/settings.py`'s and its refusals `flow/session.py`'s, word for word; a change to either is a change to both.
   Each step's op is built by confluid's registry under the Python class's dotted name (`#[configurable(name = …,

@@ -4,10 +4,11 @@
 
 use std::time::Instant;
 
+use indexmap::IndexMap;
 use serde_json::{json, Map, Value as Json};
 
 use crate::error::{repr, Error};
-use crate::flow::{Watch, Watched};
+use crate::flow::{Entries, Watch, Watched};
 use crate::graph::{Graph, Step};
 use crate::value::{Array, Record, Value};
 
@@ -106,7 +107,11 @@ impl Tracer {
     /// refuses is kept with its error, and the error is answered.
     pub fn run(&mut self, seed: Record, until: Option<&str>) -> Result<(), Error> {
         let until = until.map(|node| self.position(node)).transpose()?;
-        self.check = self.checked(&seed);
+        let (rows, refusal) = self.checked(&seed);
+        self.check = rows;
+        if let Some(refusal) = refusal {
+            return Err(refusal);
+        }
         self.nodes.iter_mut().for_each(|node| *node = None);
         self.seed = seed.clone();
         self.generation = 0;
@@ -148,8 +153,13 @@ impl Tracer {
                     step.params.join(", ")
                 )));
             }
-            self.graph.rebuild(index, params)?;
-            self.check = self.checked(&self.seed);
+            let before = self.graph.rebuild(index, params)?;
+            let (rows, refusal) = self.checked(&self.seed);
+            if let Some(refusal) = refusal {
+                self.graph.restore(index, before);
+                return Err(refusal);
+            }
+            self.check = rows;
         }
         let mut held: Vec<Option<Record>> = self.nodes.iter().map(|_| None).collect();
         for earlier in self.graph.flow.read_before(index) {
@@ -218,26 +228,12 @@ impl Tracer {
         format!("{}:{node}", self.place)
     }
 
-    /// The check's rows for `seed`: a Rust op declares no entries, so each node is checked
-    /// against nothing and every row is `ok`.
-    fn checked(&self, seed: &Record) -> Vec<Json> {
-        let mut available: Vec<&str> = seed.keys().map(String::as_str).collect();
-        available.sort_unstable();
-        self.graph
-            .steps
-            .iter()
-            .map(|step| {
-                json!({
-                    "node": step.name,
-                    "op": step.op_name(),
-                    "available": available,
-                    "consumes": null,
-                    "produces": null,
-                    "complete": true,
-                    "verdict": "ok",
-                })
-            })
-            .collect()
+    /// The check's rows for `seed` and the refusal of the first node whose need is unmet:
+    /// [`check_rows`], the seed's entries provided.
+    fn checked(&self, seed: &Record) -> (Vec<Json>, Option<Error>) {
+        let provided: Vec<&str> = seed.keys().map(String::as_str).collect();
+        let (rows, refusal) = check_rows(&self.graph, &provided, &self.place);
+        (rows, refusal.map(Error::Value))
     }
 
     fn drive(
@@ -593,6 +589,134 @@ fn nested(shape: &[usize], flat: &mut impl Iterator<Item = Json>) -> Json {
     }
 }
 
+/// The check of `graph`'s chain with the entries `provided` (`Tracer.check`): one row per node
+/// in schedule order, and the refusal of the first node whose need is unmet, located
+/// `<place>:<node>`. Each node is checked with [`check_chain`] over the nodes whose records reach
+/// it — its lineage — and itself. The rows stop at a refused node.
+pub(crate) fn check_rows(
+    graph: &Graph,
+    provided: &[&str],
+    place: &str,
+) -> (Vec<Json>, Option<String>) {
+    let flow = &graph.flow;
+    let declared: Vec<Declared> = (0..graph.steps.len())
+        .map(|index| {
+            let op = flow.op(index);
+            (
+                graph.steps[index].op_name().unwrap_or_default().to_owned(),
+                op.and_then(|op| op.consumes()),
+                op.and_then(|op| op.produces()),
+            )
+        })
+        .collect();
+    let mut rows = Vec::new();
+    for (index, lineage) in flow.lineages().into_iter().enumerate() {
+        let step = &graph.steps[index];
+        let with_op: Vec<usize> = lineage
+            .into_iter()
+            .filter(|&earlier| flow.op(earlier).is_some())
+            .collect();
+        let mut available: Vec<&str> = provided.to_vec();
+        for &earlier in &with_op {
+            for entry in declared[earlier]
+                .2
+                .iter()
+                .flat_map(|produces| produces.keys())
+            {
+                available.push(entry);
+            }
+        }
+        available.sort_unstable();
+        available.dedup();
+        let entries = |declared: &Option<Entries>| {
+            declared
+                .as_ref()
+                .map_or(Json::Null, |entries| json!(entries))
+        };
+        let mut row = json!({
+            "node": step.name,
+            "op": step.op_name(),
+            "available": available,
+            "consumes": entries(&declared[index].1),
+            "produces": entries(&declared[index].2),
+            "complete": true,
+            "verdict": "ok",
+        });
+        if flow.op(index).is_some() {
+            let chain: Vec<&Declared> = with_op
+                .iter()
+                .chain([&index])
+                .map(|&at| &declared[at])
+                .collect();
+            let at = format!("{place}:{}", step.name);
+            if let Err(refusal) = check_chain(&chain, provided, &at) {
+                row["verdict"] = json!("refused");
+                row["error"] = json!(refusal);
+                rows.push(row);
+                return (rows, Some(refusal));
+            }
+        }
+        rows.push(row);
+    }
+    (rows, None)
+}
+
+/// One op as the chain check reads it: its name, and the entries it consumes and produces.
+pub(crate) type Declared = (String, Option<Entries>, Option<Entries>);
+
+/// Check that a chain holds together BEFORE it runs (`check_chain`): every entry an op
+/// consumes is `provided` or produced by an op before it. The refusal names the op and the
+/// entry, and says whether an op produces it LATER; `place` comes first in it.
+pub(crate) fn check_chain(ops: &[&Declared], provided: &[&str], place: &str) -> Result<(), String> {
+    let prefix = if place.is_empty() {
+        String::new()
+    } else {
+        format!("{place}: ")
+    };
+    let mut available: Vec<String> = provided.iter().map(|entry| (*entry).to_owned()).collect();
+    let mut written: IndexMap<&str, &str> = IndexMap::new();
+    for (name, _, produces) in ops {
+        for entry in produces.iter().flat_map(|produces| produces.keys()) {
+            written.entry(entry.as_str()).or_insert(name.as_str());
+        }
+    }
+    for (name, consumes, produces) in ops {
+        for entry in consumes.iter().flat_map(|consumes| consumes.keys()) {
+            if available.contains(entry) {
+                continue;
+            }
+            let from = match written.get(entry.as_str()) {
+                Some(later) => {
+                    format!("{later} produces it, but LATER in the chain — move it before {name}")
+                }
+                None => {
+                    let mut sorted = available.clone();
+                    sorted.sort_unstable();
+                    let has = if sorted.is_empty() {
+                        "nothing".to_owned()
+                    } else {
+                        sorted.join(", ")
+                    };
+                    format!(
+                        "the chain has {has} at that point (an op that DOES write it must declare \
+                         it in `produces`)"
+                    )
+                }
+            };
+            return Err(format!(
+                "{prefix}{name} needs the record entry {}, which nothing before it produces — {from}",
+                repr(entry)
+            ));
+        }
+        available.extend(
+            produces
+                .iter()
+                .flat_map(|produces| produces.keys().cloned()),
+        );
+    }
+    Ok(())
+}
+
 /// A complex number as Python's `repr` writes it: `(1+2j)`, `1j`, `(1.5-0j)`.
 fn complex_repr(re: f64, im: f64) -> String {
     let imag = float_repr(im);
@@ -676,5 +800,56 @@ mod tests {
         assert_eq!(complex_repr(1.5, -0.0), "(1.5-0j)");
         assert_eq!(complex_repr(-1.0, 1e20), "(-1+1e+20j)");
         assert_eq!(complex_repr(0.25, 1e-5), "(0.25+1e-05j)");
+    }
+}
+
+#[cfg(test)]
+mod chain_tests {
+    use super::{check_chain, Declared};
+    use crate::flow::Entries;
+
+    fn entries(names: &[&str]) -> Option<Entries> {
+        Some(
+            names
+                .iter()
+                .map(|name| ((*name).to_owned(), "Any".to_owned()))
+                .collect(),
+        )
+    }
+
+    fn measure() -> Declared {
+        ("Measure".into(), entries(&["signal"]), entries(&["clock"]))
+    }
+
+    fn classify() -> Declared {
+        ("Classify".into(), entries(&["clock"]), None)
+    }
+
+    // Python: tests/test_chain_contract.py::test_a_need_nothing_produces_names_the_node_and_the_key
+    #[test]
+    fn a_need_nothing_produces_names_the_node_and_the_key() {
+        let refused = check_chain(&[&classify()], &["signal"], "").unwrap_err();
+        assert_eq!(
+            refused,
+            "Classify needs the record entry 'clock', which nothing before it produces — the chain \
+             has signal at that point (an op that DOES write it must declare it in `produces`)"
+        );
+        assert!(check_chain(&[&measure(), &classify()], &["signal"], "").is_ok());
+    }
+
+    // Python: tests/test_chain_contract.py::test_the_message_says_where_the_chain_stands
+    #[test]
+    fn the_message_says_where_the_chain_stands() {
+        let refused = check_chain(&[&measure(), &classify()], &[], "view.yaml").unwrap_err();
+        assert!(refused.starts_with("view.yaml: Measure needs the record entry 'signal'"));
+        assert!(refused.ends_with("the chain has nothing at that point (an op that DOES write it must declare it in `produces`)"));
+    }
+
+    // Python: tests/test_chain_contract.py::test_a_producer_further_down_the_chain_does_not_count
+    #[test]
+    fn a_producer_further_down_the_chain_does_not_count() {
+        let refused = check_chain(&[&classify(), &measure()], &["signal"], "").unwrap_err();
+        assert!(refused
+            .ends_with("Measure produces it, but LATER in the chain — move it before Classify"));
     }
 }

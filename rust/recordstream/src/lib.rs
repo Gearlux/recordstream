@@ -35,7 +35,7 @@ mod value;
 mod yamltext;
 
 pub use error::{Error, StepReferenceError};
-pub use flow::{Flow, FlowStep, Op};
+pub use flow::{Entries, Flow, FlowStep, Op};
 pub use graph::Graph;
 pub use resolve::{find_entry, find_item, resolve_entry, resolve_item, Resolve};
 pub use trace::Tracer;
