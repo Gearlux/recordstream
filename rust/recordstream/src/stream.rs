@@ -24,7 +24,7 @@ pub trait Source: Send + Sync {
 }
 
 /// A source's records, each run through `ops` in order; an op that drops a record drops it.
-#[configurable(name = "recordstream.core.stream.Stream")]
+#[configurable(name = "recordstream.core.stream.Stream", category = "engine")]
 #[derive(Debug, Default)]
 pub struct Stream {
     /// Where the records come from.

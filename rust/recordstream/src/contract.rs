@@ -1,9 +1,9 @@
 //! A graph's contract — `ops/contract.py`'s `GraphContract`, its declaration: the slots a host
 //! hands the graph and takes from it, each with a kind.
 //!
-//! The Rust server reads a contract and checks what it declares ([`GraphContract::check_declaration`]);
-//! nothing delivers into it here, so a slot named like a parameter of a delivered object is not
-//! checked (that needs the graph's wires).
+//! The Rust server reads a contract and checks what it declares ([`GraphContract::check_declaration`]),
+//! and a slot named like a parameter of an object delivered into it
+//! ([`GraphContract::check_delivered`], over the graph's wires).
 
 use confluid::configurable;
 use indexmap::IndexMap;
@@ -26,7 +26,10 @@ pub const GRAPH_SLOT_KINDS: [&str; 10] = [
 ];
 
 /// What a graph takes from its host and gives it, each slot with its kind.
-#[configurable(name = "recordstream.ops.contract.GraphContract")]
+#[configurable(
+    name = "recordstream.ops.contract.GraphContract",
+    category = "contract"
+)]
 #[derive(Debug, Default)]
 pub struct GraphContract {
     /// The graph's name, the refusals' label.
@@ -111,6 +114,47 @@ impl GraphContract {
                      record must carry it or may lack it, so give it one place",
                     repr(entry)
                 ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Refuse a wired slot named like a constructor parameter of an object delivered into the
+    /// contract (`check_declaration`'s last rule): confluid would push the slot's value into
+    /// that parameter. `delivered` holds, per object, the slot it is delivered as, its class's
+    /// short name and its parameters.
+    pub fn check_delivered(
+        &self,
+        delivered: &[(String, String, Vec<String>)],
+    ) -> Result<(), String> {
+        let label = self.label();
+        let wired = self
+            .outputs
+            .keys()
+            .map(|slot| ("output", slot))
+            .chain(self.optional.keys().map(|slot| ("optional", slot)))
+            .chain(
+                self.records
+                    .keys()
+                    .chain(self.optional_records.keys())
+                    .map(|entry| ("record entry", entry)),
+            );
+        for (side, slot) in wired {
+            for (delivered_as, class_name, names) in delivered {
+                if names.contains(slot) {
+                    let hint = if slot == "class_names" {
+                        format!(" (the class vocabulary slot is {})", repr("classes"))
+                    } else {
+                        String::new()
+                    };
+                    return Err(format!(
+                        "{label}: {side} {} shares its name with a parameter of {class_name} \
+                         (delivered as {}); confluid would push the slot's value into that \
+                         parameter — rename the slot{hint}",
+                        repr(slot),
+                        repr(delivered_as)
+                    ));
+                }
             }
         }
         Ok(())

@@ -43,6 +43,7 @@ fn main() -> Result<(), Error> {
 | `Source`, `Stream` | what yields records, and a source's records run through ops: `Stream::records()` |
 | `Tracer` | one record's run through a `Graph`, each node's visit kept; one node run again with new parameters |
 | `session` | `describe_graph`, `run_graph`, `rerun_node`, `set_setting`, `set_param`, `add_step`, `remove_step`, `rename_node`: a graph file described, run, set and edited |
+| `model` | a graph's nodes, typed sockets and wires, and the problems they show, as Python derives them |
 | `mcp` | those eight as MCP tools over stdio, `mcp::serve()`, answering as `recordstream-mcp` does |
 | `Error` | a refusal, sorted as Python sorts it: value, type, attribute, key, step reference |
 
@@ -56,7 +57,7 @@ before the first record.
 
 `Graph::load(path)` reads the graph file Python reads, with `<graph>.settings.yaml` over it. A
 crate offers an op to a graph by registering it under the Python class's dotted name,
-`#[configurable(name = "<module>.<Class>", implements(recordstream::Op))]`, and a host names the op
+`#[configurable(name = "<module>.<Class>", category = "op", implements(recordstream::Op))]`, and a host names the op
 crates it builds graphs with: the linker keeps a crate's registrations only with code of it the
 program uses. `fill(values)` hands values to every op declaring all their names.
 
@@ -70,8 +71,10 @@ then serves the eight tools to an AI client over stdio.
 - A `bind` to an entry a step's record lacks is refused naming the step and the record's keys.
 - A copy of a record shares its arrays and items, so a branch copies no payload.
 - `Graph` reads a `flow:` document or a `Stream`. Beside a flow it builds only the steps: a
-  `contract:` there is read, never built; beside a stream every object is built, a contract apart. An edit checks what the contract declares, but not what needs wires: a slot
-  nothing is wired into, a slot named like a parameter of a delivered object.
+  `contract:` there is read, never built; beside a stream every object is built, a contract apart.
+- A node's kind is its class's confluid `category`, and its sockets come from its slots' Rust
+  types: a `SharedTrait<dyn Source>` field is a `Source` socket. A class without a category is an
+  op in a flow step or an op list, else a value.
 - A trace checks the entries an op declares (`Op::consumes`, `Op::produces`); the kernel has no
   gates or reports to check. `in_place` is always `false`, and `changed` compares values. The MCP
   server serves no tool for cards and wires and reads no file as a record.

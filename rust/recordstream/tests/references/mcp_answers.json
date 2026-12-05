@@ -3844,6 +3844,65 @@
    }
   },
   {
+   "name": "card_removed",
+   "files": {
+    "carded.yaml": "counting: !class:twins.Count {}\ntotal: !class:twins.Total\n  source: !ref:counting\nflow:\n  first:\n    op: !class:twins.Times {}\n",
+    "read.yaml": "counting: !class:twins.Count {}\nflow:\n  first:\n    op: !class:twins.Needs\n      note: \"${ref:counting}\"\n"
+   },
+   "calls": [
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/read.yaml",
+      "name": "counting"
+     },
+     {
+      "error": "{folder}/read.yaml:5:13 reads counting inside its text — change that line first, then remove counting"
+     }
+    ],
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/carded.yaml",
+      "name": "counting"
+     },
+     {
+      "node": "counting",
+      "files": [
+       "{folder}/carded.yaml"
+      ]
+     }
+    ],
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/carded.yaml",
+      "name": "total"
+     },
+     {
+      "node": "total",
+      "files": [
+       "{folder}/carded.yaml"
+      ]
+     }
+    ],
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/carded.yaml",
+      "name": "counting"
+     },
+     {
+      "error": "no node 'counting' (the nodes are: ['first'])"
+     }
+    ]
+   ],
+   "after": {
+    "carded.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n",
+    "read.yaml": "counting: !class:twins.Count {}\nflow:\n  first:\n    op: !class:twins.Needs\n      note: \"${ref:counting}\"\n"
+   }
+  },
+  {
    "name": "chain_rooted",
    "files": {
     "rooted.yaml": "flow:\n  label:\n    op: !class:twins.Label {}\n  need:\n    op: !class:twins.Needs {}\n    from: label\noutputs: need\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  inputs: {number: Any}\n  outputs: {}\n"
@@ -6099,6 +6158,1058 @@
    ],
    "after": {
     "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n"
+   }
+  }
+ ],
+ "models": [
+  {
+   "name": "numbers",
+   "text": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "first",
+      "class": "twins.Times",
+      "kind": "op",
+      "loc": "{folder}/numbers.yaml:3:9",
+      "params": [
+       "factor"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "then",
+      "class": "twins.Plus",
+      "kind": "op",
+      "loc": "{folder}/numbers.yaml:5:9",
+      "params": [
+       "amount"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "first",
+      "source_socket": "record",
+      "target": "then",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     }
+    ],
+    "problems": []
+   }
+  },
+  {
+   "name": "branches",
+   "text": "flow:\n  first:\n    op: !class:twins.Times {}\n  side:\n    op: !class:twins.Plus {}\n    from: first\n    bind:\n      amount: first[number]\n  join:\n    from: first\n    merge_from: [side]\n  keep:\n    op: !class:twins.Keep {at_least: 100.0}\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "first",
+      "class": "twins.Times",
+      "kind": "op",
+      "loc": "{folder}/branches.yaml:3:9",
+      "params": [
+       "factor"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "side",
+      "class": "twins.Plus",
+      "kind": "op",
+      "loc": "{folder}/branches.yaml:5:9",
+      "params": [
+       "amount"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "join",
+      "class": "",
+      "kind": "op",
+      "loc": "",
+      "params": [],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "keep",
+      "class": "twins.Keep",
+      "kind": "op",
+      "loc": "{folder}/branches.yaml:13:9",
+      "params": [
+       "at_least"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "first",
+      "source_socket": "record",
+      "target": "side",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     },
+     {
+      "source": "first",
+      "source_socket": "number",
+      "target": "side",
+      "target_socket": "amount",
+      "kind": "bind",
+      "type": "*"
+     },
+     {
+      "source": "first",
+      "source_socket": "record",
+      "target": "join",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     },
+     {
+      "source": "side",
+      "source_socket": "record",
+      "target": "join",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     },
+     {
+      "source": "join",
+      "source_socket": "record",
+      "target": "keep",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     }
+    ],
+    "problems": []
+   }
+  },
+  {
+   "name": "labelled",
+   "text": "flow:\n  label:\n    op: !class:twins.Label {}\n  need:\n    op: !class:twins.Needs {}\n    from: label\noutputs: need\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "label",
+      "class": "twins.Label",
+      "kind": "op",
+      "loc": "{folder}/labelled.yaml:3:9",
+      "params": [
+       "text"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       },
+       {
+        "name": "label",
+        "type": "Any",
+        "entry": "label"
+       }
+      ]
+     },
+     {
+      "node": "need",
+      "class": "twins.Needs",
+      "kind": "op",
+      "loc": "{folder}/labelled.yaml:5:9",
+      "params": [
+       "note"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "label",
+        "type": "Any",
+        "required": true,
+        "entry": "label"
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "label",
+      "source_socket": "record",
+      "target": "need",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     },
+     {
+      "source": "label",
+      "source_socket": "label",
+      "target": "need",
+      "target_socket": "label",
+      "kind": "entry",
+      "type": "Any"
+     }
+    ],
+    "problems": []
+   }
+  },
+  {
+   "name": "contracted",
+   "text": "extra: !class:twins.Times {}\nflow:\n  label:\n    op: !class:twins.Label {}\n  need:\n    op: !class:twins.Needs {}\n    from: label\noutputs: need\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  inputs: {number: float}\n  outputs: {}\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "extra",
+      "class": "twins.Times",
+      "kind": "op",
+      "loc": "{folder}/contracted.yaml:1:8",
+      "params": [
+       "factor"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "contract",
+      "class": "recordstream.ops.contract.GraphContract",
+      "kind": "contract",
+      "loc": "{folder}/contracted.yaml:9:11",
+      "params": [
+       "name",
+       "inputs",
+       "outputs",
+       "records",
+       "optional",
+       "optional_records"
+      ],
+      "inputs": [],
+      "outputs": []
+     },
+     {
+      "node": "label",
+      "class": "twins.Label",
+      "kind": "op",
+      "loc": "{folder}/contracted.yaml:4:9",
+      "params": [
+       "text"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       },
+       {
+        "name": "label",
+        "type": "Any",
+        "entry": "label"
+       }
+      ]
+     },
+     {
+      "node": "need",
+      "class": "twins.Needs",
+      "kind": "op",
+      "loc": "{folder}/contracted.yaml:6:9",
+      "params": [
+       "note"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "label",
+        "type": "Any",
+        "required": true,
+        "entry": "label"
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "<host>",
+      "class": "",
+      "kind": "host",
+      "loc": "",
+      "params": [],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "number",
+        "type": "number",
+        "entry": ""
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "label",
+      "source_socket": "record",
+      "target": "need",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     },
+     {
+      "source": "label",
+      "source_socket": "label",
+      "target": "need",
+      "target_socket": "label",
+      "kind": "entry",
+      "type": "Any"
+     }
+    ],
+    "problems": []
+   }
+  },
+  {
+   "name": "streamed",
+   "text": "counting: !class:twins.Count {stop: 2}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Times {}\n    - !class:twins.Plus {amount: 0.5}\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "counting",
+      "class": "twins.Count",
+      "kind": "source",
+      "loc": "{folder}/streamed.yaml:1:11",
+      "params": [
+       "stop"
+      ],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Source",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream",
+      "class": "recordstream.core.stream.Stream",
+      "kind": "engine",
+      "loc": "{folder}/streamed.yaml:2:9",
+      "params": [
+       "chunk_size",
+       "class_names"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[0]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[1]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[0]",
+      "class": "twins.Times",
+      "kind": "op",
+      "loc": "{folder}/streamed.yaml:5:7",
+      "params": [
+       "factor"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[1]",
+      "class": "twins.Plus",
+      "kind": "op",
+      "loc": "{folder}/streamed.yaml:6:7",
+      "params": [
+       "amount"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[0]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "stream.ops[1]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[1]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "record",
+      "target": "stream.ops[1]",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     },
+     {
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "stream",
+      "target_socket": "source",
+      "kind": "ref",
+      "type": "Source"
+     }
+    ],
+    "problems": []
+   }
+  },
+  {
+   "name": "whole",
+   "text": "!class:recordstream.core.stream.Stream\nops:\n  - !class:twins.Times {}\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "whole",
+      "class": "recordstream.core.stream.Stream",
+      "kind": "engine",
+      "loc": "{folder}/whole.yaml:1:1",
+      "params": [
+       "chunk_size",
+       "class_names"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[0]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "whole.ops[0]",
+      "class": "twins.Times",
+      "kind": "op",
+      "loc": "{folder}/whole.yaml:3:5",
+      "params": [
+       "factor"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "whole.ops[0]",
+      "source_socket": "op",
+      "target": "whole",
+      "target_socket": "ops[0]",
+      "kind": "list",
+      "type": "Op"
+     }
+    ],
+    "problems": []
+   }
+  },
+  {
+   "name": "mismatch",
+   "text": "extra: !class:twins.Times {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:extra\n  ops: [!class:twins.Plus {}]\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "extra",
+      "class": "twins.Times",
+      "kind": "op",
+      "loc": "{folder}/mismatch.yaml:1:8",
+      "params": [
+       "factor"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream",
+      "class": "recordstream.core.stream.Stream",
+      "kind": "engine",
+      "loc": "{folder}/mismatch.yaml:2:9",
+      "params": [
+       "chunk_size",
+       "class_names"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[0]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[0]",
+      "class": "twins.Plus",
+      "kind": "op",
+      "loc": "{folder}/mismatch.yaml:4:9",
+      "params": [
+       "amount"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[0]",
+      "kind": "list",
+      "type": "Op"
+     }
+    ],
+    "problems": [
+     "cannot wire extra.op (Op) into stream.source (Source) at {folder}/mismatch.yaml:2:9: the types do not meet"
+    ]
+   }
+  },
+  {
+   "name": "unwired",
+   "text": "total: !class:twins.Total {}\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "total",
+      "class": "twins.Total",
+      "kind": "value",
+      "loc": "{folder}/unwired.yaml:1:8",
+      "params": [
+       "start"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": true,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "object",
+        "type": "object",
+        "entry": ""
+       }
+      ]
+     }
+    ],
+    "wires": [],
+    "problems": [
+     "total.source (Source) is required and nothing is wired into it at {folder}/unwired.yaml:1:8"
+    ]
+   }
+  },
+  {
+   "name": "wired",
+   "text": "counting: !class:twins.Count {}\ntotal: !class:twins.Total\n  source: !ref:counting\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "counting",
+      "class": "twins.Count",
+      "kind": "source",
+      "loc": "{folder}/wired.yaml:1:11",
+      "params": [
+       "stop"
+      ],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Source",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "total",
+      "class": "twins.Total",
+      "kind": "value",
+      "loc": "{folder}/wired.yaml:2:8",
+      "params": [
+       "start"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": true,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "object",
+        "type": "object",
+        "entry": ""
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "total",
+      "target_socket": "source",
+      "kind": "ref",
+      "type": "Source"
+     }
+    ],
+    "problems": []
+   }
+  },
+  {
+   "name": "nested",
+   "text": "total: !class:twins.Total\n  source: !class:twins.Count {stop: 4}\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "total",
+      "class": "twins.Total",
+      "kind": "value",
+      "loc": "{folder}/nested.yaml:1:8",
+      "params": [
+       "start"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": true,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "object",
+        "type": "object",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "total.source",
+      "class": "twins.Count",
+      "kind": "source",
+      "loc": "{folder}/nested.yaml:2:11",
+      "params": [
+       "stop"
+      ],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Source",
+        "entry": ""
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "total.source",
+      "source_socket": "stream",
+      "target": "total",
+      "target_socket": "source",
+      "kind": "ref",
+      "type": "Source"
+     }
+    ],
+    "problems": []
+   }
+  },
+  {
+   "name": "shared_name",
+   "text": "counting: !class:twins.Count {}\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  outputs: {stop: Source}\n  delivered:\n    stop: !ref:counting\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "counting",
+      "class": "twins.Count",
+      "kind": "source",
+      "loc": "{folder}/shared_name.yaml:1:11",
+      "params": [
+       "stop"
+      ],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Source",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "contract",
+      "class": "recordstream.ops.contract.GraphContract",
+      "kind": "contract",
+      "loc": "{folder}/shared_name.yaml:2:11",
+      "params": [
+       "name",
+       "inputs",
+       "outputs",
+       "records",
+       "optional",
+       "optional_records"
+      ],
+      "inputs": [
+       {
+        "name": "stop",
+        "type": "Source",
+        "required": true,
+        "entry": ""
+       }
+      ],
+      "outputs": []
+     }
+    ],
+    "wires": [
+     {
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "contract",
+      "target_socket": "stop",
+      "kind": "delivered",
+      "type": "Source"
+     }
+    ],
+    "problems": [
+     "counted: output 'stop' shares its name with a parameter of Count (delivered as 'stop'); confluid would push the slot's value into that parameter — rename the slot at {folder}/shared_name.yaml:2:11"
+    ]
    }
   }
  ]

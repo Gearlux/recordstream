@@ -10,13 +10,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use confluid::configurable;
+use confluid::{configurable, SharedTrait};
 use recordstream::mcp::{serve_on, Server, INSTRUCTIONS, RUNS_KEPT};
+use recordstream::model::derive;
 use recordstream::{register_item, Entries, Error, Item, Op, Record, Source, Value};
 use serde_json::{json, Value as Json};
 
 /// Multiply the number.
-#[configurable(name = "twins.Times", implements(recordstream::Op))]
+#[configurable(name = "twins.Times", category = "op", implements(recordstream::Op))]
 #[derive(Debug)]
 pub struct Times {
     #[confluid(default = 2.0)]
@@ -32,7 +33,7 @@ impl Op for Times {
 }
 
 /// Add to the number; `amount` can be bound.
-#[configurable(name = "twins.Plus", implements(recordstream::Op))]
+#[configurable(name = "twins.Plus", category = "op", implements(recordstream::Op))]
 #[derive(Debug)]
 pub struct Plus {
     #[confluid(default = 1.0)]
@@ -58,7 +59,7 @@ impl Op for Plus {
 }
 
 /// Keep a record whose number is at least `at_least`; drop the others.
-#[configurable(name = "twins.Keep", implements(recordstream::Op))]
+#[configurable(name = "twins.Keep", category = "op", implements(recordstream::Op))]
 #[derive(Debug)]
 pub struct Keep {
     #[confluid(default = 0.0)]
@@ -73,7 +74,7 @@ impl Op for Keep {
 }
 
 /// Write the entry `label`.
-#[configurable(name = "twins.Label", implements(recordstream::Op))]
+#[configurable(name = "twins.Label", category = "op", implements(recordstream::Op))]
 #[derive(Debug)]
 pub struct Label {
     #[confluid(default = "x".to_owned())]
@@ -92,7 +93,7 @@ impl Op for Label {
 }
 
 /// Read the entry `label`; hand the record on.
-#[configurable(name = "twins.Needs", implements(recordstream::Op))]
+#[configurable(name = "twins.Needs", category = "op", implements(recordstream::Op))]
 #[derive(Debug)]
 pub struct Needs {
     #[confluid(default = String::new())]
@@ -112,7 +113,11 @@ impl Op for Needs {
 }
 
 /// Count from zero: a record `{number: i}` for each `i` below `stop`.
-#[configurable(name = "twins.Count", implements(recordstream::Source))]
+#[configurable(
+    name = "twins.Count",
+    category = "source",
+    implements(recordstream::Source)
+)]
 #[derive(Debug)]
 pub struct Count {
     #[confluid(default = 3)]
@@ -127,6 +132,16 @@ impl Source for Count {
             Ok(record)
         })))
     }
+}
+
+/// Count a source's records.
+#[configurable(name = "twins.Total", category = "value")]
+#[derive(Debug)]
+pub struct Total {
+    #[confluid(mandatory, default = None)]
+    pub source: Option<SharedTrait<dyn Source>>,
+    #[confluid(default = 0)]
+    pub start: i64,
 }
 
 const FOLDER: &str = "{folder}";
@@ -600,4 +615,32 @@ fn the_server_speaks_json_rpc_over_lines() {
     assert_eq!(answers[4]["error"]["code"], -32601);
     assert_eq!(answers[5]["error"]["code"], -32700);
     assert!(answers[5]["id"].is_null());
+}
+
+// Python: mcp_rust_references.py "models" (test_document_model.py: the model's nodes, sockets and
+// wires; test_document_check.py: a wire whose types do not meet, a required input nothing is
+// wired into, a contract slot named like a parameter of a delivered object)
+#[test]
+fn a_documents_model_is_pythons_nodes_wires_and_problems() {
+    let references = references();
+    for case in references["models"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let folder = folder();
+        let real = folder.to_string_lossy().into_owned();
+        let graph = folder.join(format!("{name}.yaml"));
+        std::fs::write(&graph, case["text"].as_str().unwrap()).unwrap();
+        let model = derive(&graph, None).unwrap().to_json();
+        assert_eq!(
+            replaced(&model, &real, FOLDER, false),
+            case["model"],
+            "{name}"
+        );
+    }
+}
+
+// Python: mcp_rust_references.py case "card_removed" (test_document_edit.py: a card removed takes
+// the references to it along)
+#[test]
+fn a_card_is_removed_with_the_references_to_it() {
+    replay("card_removed");
 }

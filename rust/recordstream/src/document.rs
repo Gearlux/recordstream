@@ -4,9 +4,11 @@
 //!
 //! Python checks a candidate by deriving its model and refusing an edit that gains a problem
 //! (`Graph._commit`). Here the candidate must LOAD as [`Graph`] loads any graph — its settings
-//! read, every op built by confluid's registry — and, in a graph with a contract, its chain must
-//! hold (`check_chain` over each step's lineage, the contract's inputs provided). A graph that
-//! had a problem before the edit may keep it, never gain another.
+//! read, every op built by confluid's registry —, its model must show no new problem (a wire
+//! whose types do not meet, a required input left unwired, the contract's declaration refused;
+//! `model.rs`) and, in a graph with a contract, its chain must hold (`check_chain` over each
+//! step's lineage, the contract's inputs provided). A graph that had a problem before the edit
+//! may keep it, never gain another.
 
 use std::path::{Path, PathBuf};
 
@@ -16,6 +18,7 @@ use indexmap::IndexMap;
 use crate::contract::GraphContract;
 use crate::error::{repr, repr_list, value_repr, Error};
 use crate::graph::{absolute, setting_nodes, Graph, RESERVED_STEP_KEYS};
+use crate::model::derive;
 use crate::session::read_text;
 use crate::settings::{
     declared_settings, set_line, settings_path, spell, SettingNode, GATE_PARAM, LOCKED,
@@ -24,8 +27,9 @@ use crate::settings::{
 use crate::trace::check_rows;
 use crate::value::Value;
 use crate::yamltext::{
-    apply, compose, drop_pair_edit, insert_lines_edit, located, marker_start, one_line, pair,
-    pair_stop_line, remove_pair_edit, rename, replace_scalar_edit, set_kwarg, Edit, Node, Yaml,
+    apply, compose, drop_item_edit, drop_pair_edit, insert_lines_edit, located, marker_start,
+    one_line, pair, pair_stop_line, remove_pair_edit, rename, replace_scalar_edit, set_kwarg, Edit,
+    Node, Yaml,
 };
 
 /// The synthetic node of a contract's host, drawn and never written (`HOST`).
@@ -128,9 +132,10 @@ fn is_contract(value: &Node) -> bool {
 }
 
 /// The problems of the graph — its text `text` (`None`: its file) with the settings text `held`
-/// (`None`: its file) — in Python's order (`check`): its refusal to load alone, else, when it has
-/// a contract, the contract's declaration refused and the chain refused with the contract's
-/// inputs provided. A graph without a contract has its host provide whatever a step reads, so its
+/// (`None`: its file) — in Python's order (`check`): its refusal to load alone, else its model's
+/// problems ([`Model::check`](crate::model::Model::check): a wire whose types do not meet, a required input nothing is wired
+/// into, the contract's declaration) and, when it has a contract, the chain refused with the
+/// contract's inputs provided. A graph without a contract has its host provide whatever a step reads, so its
 /// chain is never refused for an entry (`_Builder.provided`).
 fn problems(graph: &Path, text: Option<&str>, held: Option<String>) -> Result<Vec<String>, Error> {
     let loaded = match Graph::load_texts(graph, text, &settings_path(graph), held) {
@@ -141,13 +146,13 @@ fn problems(graph: &Path, text: Option<&str>, held: Option<String>) -> Result<Ve
         Some(text) => text.to_owned(),
         None => read_text(graph)?,
     };
-    let Some((contract, loc)) = contract_in(graph, &text)? else {
-        return Ok(Vec::new());
+    let mut found = match derive(graph, Some(&text)) {
+        Ok(model) => model.check(),
+        Err(refused) => vec![refused.to_string()],
     };
-    let mut found = Vec::new();
-    if let Err(refused) = contract.check_declaration() {
-        found.push(format!("{refused} at {loc}"));
-    }
+    let Some((contract, _)) = contract_in(graph, &text)? else {
+        return Ok(found);
+    };
     let provided: Vec<&str> = contract.inputs.keys().map(String::as_str).collect();
     found.extend(check_rows(&loaded, &provided, &graph.to_string_lossy()).1);
     Ok(found)
@@ -163,6 +168,7 @@ fn check(
     held: Option<String>,
     what: &str,
     loc: &str,
+    allow: &[String],
 ) -> Result<(), Error> {
     let after = problems(graph, text, held)?;
     if after.is_empty() {
@@ -172,13 +178,16 @@ fn check(
         .iter()
         .map(|problem| where_free(problem))
         .collect();
+    let mut spare: Vec<String> = allow.iter().map(|problem| where_free(problem)).collect();
     let mut gained = Vec::new();
     for problem in after {
-        match before.iter().position(|kept| *kept == where_free(&problem)) {
-            Some(at) => {
-                before.remove(at);
-            }
-            None => gained.push(problem),
+        let key = where_free(&problem);
+        if let Some(at) = before.iter().position(|kept| *kept == key) {
+            before.remove(at);
+        } else if let Some(at) = spare.iter().position(|allowed| *allowed == key) {
+            spare.remove(at);
+        } else {
+            gained.push(problem);
         }
     }
     if gained.is_empty() {
@@ -285,7 +294,7 @@ pub(crate) fn set_param(
             String::new()
         };
         let changed = set_line(&current, field, &spell(value)?);
-        check(graph, None, Some(changed.clone()), &what, &loc)?;
+        check(graph, None, Some(changed.clone()), &what, &loc, &[])?;
         return Ok(written(&settings, &changed)?.into_iter().collect());
     }
     if let Some(why) = declared
@@ -298,7 +307,7 @@ pub(crate) fn set_param(
         return Err(Error::Value(LOCKED.replace("{name}", &stem(graph))));
     }
     let patched = set_kwarg(&text, op_key, op, param, &spell(value)?).map_err(Error::Value)?;
-    check(graph, Some(&patched), None, &what, &loc)?;
+    check(graph, Some(&patched), None, &what, &loc, &[])?;
     Ok(written(graph, &patched)?.into_iter().collect())
 }
 
@@ -737,6 +746,7 @@ pub(crate) fn add_step(
         None,
         &what,
         &step_loc(graph, &text, anchor)?,
+        &[],
     )?;
     Ok((
         local.to_owned(),
@@ -808,12 +818,16 @@ pub(crate) fn remove_step(graph: &Path, name: &str) -> Result<Vec<PathBuf>, Erro
         None,
         &what,
         &step_loc(graph, &text, step)?,
+        &[],
     )?;
     Ok(written(graph, &patched)?.into_iter().collect())
 }
 
-/// Remove the card `found`, named `name`, and write it (`_remove_card`): its key's lines go. The
-/// graph's contract is refused: it says what the graph takes and gives.
+/// Remove the card `found`, named `name`, and write it (`_remove_card`): its key's lines go, and
+/// every `!ref:<name>` with it — its pair, or its list item — so what read it is left unwired,
+/// its required input open (allowed). Refused, changing nothing: the graph's contract (it says
+/// what the graph takes and gives), and a card a text reads another way (`"${ref:<name>}"` inside
+/// a value, `_ref_: <name>`) — that line is the person's to change first.
 fn remove_card(graph: &Path, text: &str, found: Found, name: &str) -> Result<Vec<PathBuf>, Error> {
     if is_contract(found.value) {
         return Err(Error::Value(format!(
@@ -821,7 +835,16 @@ fn remove_card(graph: &Path, text: &str, found: Found, name: &str) -> Result<Vec
              removed"
         )));
     }
-    let patched = apply(text, &[remove_pair_edit(text, found.key, found.value)]);
+    let Some(root) = composed(graph, text)? else {
+        return Ok(Vec::new());
+    };
+    let file = absolute(graph)?.to_string_lossy().into_owned();
+    let mut edits = vec![remove_pair_edit(text, found.key, found.value)];
+    reference_edits(text, &file, &root, found.value, name, &mut edits)?;
+    let patched = apply(text, &edits);
+    let allow = derive(graph, Some(text))
+        .map(|model| model.filled_by(name))
+        .unwrap_or_default();
     let what = format!("remove_step {}", repr(name));
     check(
         graph,
@@ -829,8 +852,80 @@ fn remove_card(graph: &Path, text: &str, found: Found, name: &str) -> Result<Vec
         None,
         &what,
         &node_loc(graph, text, found)?,
+        &allow,
     )?;
     Ok(written(graph, &patched)?.into_iter().collect())
+}
+
+/// The edits dropping every `!ref:<name>` under `node` outside the card `card` — its pair, or
+/// its list item; refused naming the place when a text reads the card another way.
+fn reference_edits(
+    text: &str,
+    file: &str,
+    node: &Node,
+    card: &Node,
+    name: &str,
+    edits: &mut Vec<Edit>,
+) -> Result<(), Error> {
+    let tag = format!("!ref:{name}");
+    let inside = |value: &Node| value.start >= card.start && value.end <= card.end;
+    let at = |value: &Node| located(file, text, value.tag_at.unwrap_or(value.start));
+    let read = |value: &Node| -> Result<(), Error> {
+        if let (Some(spelled), None) = (value.scalar(), &value.tag) {
+            if spelled.contains(&format!("${{ref:{name}}}")) {
+                return Err(Error::Value(format!(
+                    "{} reads {name} inside its text — change that line first, then remove {name}",
+                    at(value)
+                )));
+            }
+        }
+        Ok(())
+    };
+    match &node.yaml {
+        Yaml::Map(pairs) => {
+            for (key, value) in pairs {
+                read(value)?;
+                if key.scalar() == Some("_ref_")
+                    && scalars(value)
+                        .iter()
+                        .any(|scalar| scalar.scalar() == Some(name))
+                {
+                    return Err(Error::Value(format!(
+                        "{} names {name} — change that line first, then remove {name}",
+                        at(value)
+                    )));
+                }
+                if value.tag.as_deref() == Some(tag.as_str()) && !inside(value) {
+                    if let Some(key) = key.scalar() {
+                        edits.extend(drop_pair_edit(text, node, key));
+                    }
+                    continue;
+                }
+                reference_edits(text, file, value, card, name, edits)?;
+            }
+        }
+        Yaml::Seq(items) => {
+            for (index, item) in items.iter().enumerate() {
+                read(item)?;
+                if item.tag.as_deref() == Some(tag.as_str()) && !inside(item) {
+                    edits.extend(drop_item_edit(text, node, index));
+                    continue;
+                }
+                reference_edits(text, file, item, card, name, edits)?;
+            }
+        }
+        Yaml::Scalar(_) => {}
+    }
+    Ok(())
+}
+
+/// The scalar `node`, or the scalar members of the sequence `node`.
+fn scalars(node: &Node) -> Vec<&Node> {
+    match &node.yaml {
+        Yaml::Scalar(_) => vec![node],
+        Yaml::Seq(members) => members.iter().filter(|m| m.scalar().is_some()).collect(),
+        Yaml::Map(_) => Vec::new(),
+    }
 }
 
 /// Rename the node `old` to `new` and write it (`Graph.rename_node`): its key, and every
@@ -866,7 +961,7 @@ pub(crate) fn rename_node(graph: &Path, old: &str, new: &str) -> Result<Vec<Path
     let root = root.as_ref().expect("a graph with a node has a root");
     let patched = rename(&text, root, old, local);
     let what = format!("rename {} to {}", repr(old), repr(local));
-    check(graph, Some(&patched), None, &what, &loc)?;
+    check(graph, Some(&patched), None, &what, &loc, &[])?;
     Ok(written(graph, &patched)?.into_iter().collect())
 }
 

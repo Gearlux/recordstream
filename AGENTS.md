@@ -36,7 +36,7 @@ by topic: the record — `record-model`, `algorithm`, `kinds`, `image`, `augment
 `architecture`.
 
 `rust/Cargo.toml` joins `rust/recordstream` (`src/`: `value`, `resolve`, `flow`, `error`, `graph`, `settings`,
-`yamltext`, `trace`, `contract`, `stream`, `session`, `document`, `mcp`; `examples/`; integration suites in `tests/`, the
+`yamltext`, `trace`, `contract`, `stream`, `session`, `document`, `model`, `mcp`; `examples/`; integration suites in `tests/`, the
 Python server's answers in `tests/references/`).
 
 ## Architecture decisions
@@ -60,7 +60,7 @@ Each is a record of `docs/architecture.md`, by number.
   a workflow is planned before it runs.
 - Rust: §54 the crate follows the Python kernel, name by name and word by word · §55 a graph file, its ops built by
   confluid's registry · §56 the graph tools serve from Rust, the program a domain crate's · §57 a node is drawn
-  from what its class declares.
+  from what its class declares · §58 a graph's model in Rust, kinds from categories and sockets from Rust types.
 - Drawing: §38 a payload, then its colours · §42 `describe`, a view is a role · §44 a part of a picture, a mask's
   cells · §46 `Series` / `Scatter` / `Table`, summaries.
 
@@ -419,6 +419,9 @@ Usage: [`docs/views.md`](docs/views.md). Say which "view" is meant: a view SOURC
   are its steps and every object at its top is built; an object beside a flow, and a contract anywhere, is read,
   never built. An edit checks what a contract declares (`contract.rs`), its kinds against the item types a domain
   crate registers (`register_item`).
+- **A graph's model is `model.rs` (§58):** a node's kind is its class's confluid `category` — a Rust twin carries
+  its Python class's — and its sockets the engine grammar's slots, else its slots' Rust types (a shared trait object
+  is a socket); held to the `models` of the reference file. An edit is refused when the model gains a problem.
 - **The graph tools are `mcp.rs` (§56):** their answers are the Python server's, held to
   `rust/recordstream/tests/references/mcp_answers.json`, which `tests/mcp_rust_references.py` writes
   (`python tests/mcp_rust_references.py`) and `tests/test_mcp_rust_references.py` keeps current. A change to

@@ -3,7 +3,9 @@
 A Rust test cannot call Python, so what the Python server answers is kept beside the Rust tests, in
 ``rust/recordstream/tests/references/mcp_answers.json``: the tools it offers (those the Rust server has) and, for each
 case, the graph files written into an empty folder, the tool calls made there one after the other, the answer of
-each, and the files the folder holds afterwards. ``build()`` computes them; ``python tests/mcp_rust_references.py``
+each, and the files the folder holds afterwards. Its ``models`` are the model ``flow/document.py`` derives of each of
+a few documents — every node with its kind, parameters and sockets, every wire — and the problems ``Graph.check``
+finds there. ``build()`` computes them; ``python tests/mcp_rust_references.py``
 writes them; ``tests/test_mcp_rust_references.py`` fails when the file on disk is no longer what ``build()``
 answers. A change of the server here therefore fails there first, and is carried over by writing the file again and
 making the Rust server agree.
@@ -19,10 +21,11 @@ import tempfile
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
-from confluid import configurable
+from confluid import Mandatory, configurable
 from mcp.types import CallToolResult
 
 from recordstream import Record, mcp_server
+from recordstream.flow.document import Graph
 
 DATA = Path(__file__).resolve().parent.parent / "rust" / "recordstream" / "tests" / "references"
 FILE = DATA / "mcp_answers.json"
@@ -142,6 +145,22 @@ class Count:
 
     def __iter__(self) -> Iterator[Record]:
         return iter([{"number": float(i)} for i in range(self.stop)])
+
+
+@configurable(name="twins.Total", category="value")
+class Total:
+    """Count a source's records.
+
+    Args:
+        source: The records counted.
+        start: Where the count starts.
+    """
+
+    __module__ = "twins"
+
+    def __init__(self, source: Mandatory[Any] = None, start: int = 0) -> None:
+        self.source = source
+        self.start = start
 
 
 NUMBERS = """\
@@ -274,9 +293,36 @@ stream: !class:recordstream.core.stream.Stream
 other: !class:recordstream.core.stream.Stream
   ops: [!class:twins.Plus {}]
 """
+#: The documents whose model is kept, by name: the cases' graphs, and one for each problem a model finds.
+MODELS = {
+    "numbers": NUMBERS,
+    "branches": BRANCHES,
+    "labelled": LABELLED,
+    "contracted": CONTRACTED,
+    "streamed": STREAMED,
+    "whole": WHOLE,
+    "mismatch": "extra: !class:twins.Times {}\nstream: !class:recordstream.core.stream.Stream\n"
+    "  source: !ref:extra\n  ops: [!class:twins.Plus {}]\n",
+    "unwired": "total: !class:twins.Total {}\n",
+    "wired": "counting: !class:twins.Count {}\ntotal: !class:twins.Total\n  source: !ref:counting\n",
+    "nested": "total: !class:twins.Total\n  source: !class:twins.Count {stop: 4}\n",
+    "shared_name": "counting: !class:twins.Count {}\ncontract: !class:recordstream.ops.contract.GraphContract\n"
+    "  name: counted\n  outputs: {stop: Source}\n  delivered:\n    stop: !ref:counting\n",
+}
 RECORD = {"number": 3.0, "label": "x", "values": [1, 2.5], "none": None, "flag": True, "count": 4}
 
 Call = Tuple[str, Dict[str, Any]]
+
+
+#: A flow beside two cards, one reading the other: the card read is removed with the reference to it.
+CARDED = """\
+counting: !class:twins.Count {}
+total: !class:twins.Total
+  source: !ref:counting
+flow:
+  first:
+    op: !class:twins.Times {}
+"""
 
 
 def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
@@ -448,6 +494,20 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
             ],
         ),
         (
+            "card_removed",
+            {
+                "carded.yaml": CARDED,
+                "read.yaml": "counting: !class:twins.Count {}\nflow:\n  first:\n    op: !class:twins.Needs\n"
+                '      note: "${ref:counting}"\n',
+            },
+            [
+                ("remove_step", {"graph": f"{FOLDER}/read.yaml", "name": "counting"}),
+                ("remove_step", {"graph": f"{FOLDER}/carded.yaml", "name": "counting"}),
+                ("remove_step", {"graph": f"{FOLDER}/carded.yaml", "name": "total"}),
+                ("remove_step", {"graph": f"{FOLDER}/carded.yaml", "name": "counting"}),
+            ],
+        ),
+        (
             "chain_rooted",
             {"rooted.yaml": ROOTED},
             [
@@ -602,6 +662,49 @@ def _tools() -> List[Dict[str, Any]]:
     ]
 
 
+def _models() -> List[Dict[str, Any]]:
+    """Each document of :data:`MODELS` with its model and its problems, every path written ``{folder}``."""
+    models = []
+    for name, text in MODELS.items():
+        with tempfile.TemporaryDirectory() as made:
+            folder = str(Path(made).resolve())
+            path = Path(folder) / f"{name}.yaml"
+            path.write_text(text)
+            graph = Graph.open(path)
+            model = graph.model
+            drawn = {
+                "nodes": [
+                    {
+                        "node": node.name,
+                        "class": node.class_path,
+                        "kind": node.kind,
+                        "loc": node.loc,
+                        "params": list(node.params),
+                        "inputs": [
+                            {"name": s.name, "type": s.type, "required": s.required, "entry": s.entry}
+                            for s in node.inputs
+                        ],
+                        "outputs": [{"name": s.name, "type": s.type, "entry": s.entry} for s in node.outputs],
+                    }
+                    for node in model.nodes
+                ],
+                "wires": [
+                    {
+                        "source": wire.source,
+                        "source_socket": wire.source_socket,
+                        "target": wire.target,
+                        "target_socket": wire.target_socket,
+                        "kind": wire.kind,
+                        "type": wire.type,
+                    }
+                    for wire in model.wires
+                ],
+                "problems": [problem.message for problem in graph.check()],
+            }
+            models.append({"name": name, "text": text, "model": _out(drawn, folder)})
+    return models
+
+
 def build() -> Dict[str, Any]:
     """Every answer, as the file holds it."""
     cases = []
@@ -617,7 +720,7 @@ def build() -> Dict[str, Any]:
             after = {path.name: path.read_text() for path in sorted(Path(folder).iterdir())}
         mcp_server.RUNS.clear()
         cases.append({"name": name, "files": files, "calls": answered, "after": after})
-    return {"instructions": mcp_server.INSTRUCTIONS, "tools": _tools(), "cases": cases}
+    return {"instructions": mcp_server.INSTRUCTIONS, "tools": _tools(), "cases": cases, "models": _models()}
 
 
 def text() -> str:

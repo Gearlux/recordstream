@@ -254,9 +254,12 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | a value the class refuses (`set_setting`, `set_param`, `rerun_node`) | pydantic's words | Rust confluid's words |
 | a class that cannot be found (`add_step`) | the derived model's problem | Rust confluid's words |
 | a step edit (`add_step`, `remove_step`, `rename_node`) | a step of any level, a member of an op list, a card | a step of the flow, an object at the top of the document; adding or removing a member of an object is refused: `<node> is a member of an object, not a flow step — the Rust server does not add or remove one` |
-| removing an object at the top (`remove_step`) | every `!ref:` that reads it goes with it | its lines go; a `!ref:` that reads it makes the graph fail to load, and the edit is refused |
-| an edit's check (`set_param`, the step edits) | the edited graph's model derived and checked; refused when it gains a problem | the edited graph loaded and, with a contract, its declaration checked and its chain checked from the contract's inputs; refused when it gains a refusal |
-| a contract's slot nothing is wired into, a slot named like a parameter of a delivered object | refused | not checked: the crate has no wires |
+| an edit's check (`set_param`, the step edits) | the edited graph's model derived and checked; refused when it gains a problem | the edited graph loaded, its model derived and checked (`model.rs`) and, with a contract, its chain checked from the contract's inputs; refused when it gains a problem |
+| a node's kind | its `node_kind`, its category or role, else its shape | its confluid category or role; a class with neither is an op in a flow step or an op list, else a value |
+| a node's sockets | the engine grammar's slots, the class's `sockets`, else its annotations | the engine grammar's slots, else the slot's Rust type: a shared trait object (`SharedTrait<dyn Source>`) is a socket of the trait's name |
+| an `@output`'s socket type | the class's `sockets`, else its annotation | its Rust type: a float a number, an integer an integer, a string a string, a bool a boolean, anything else an object |
+| an item type into its base | meets (`issubclass`) | meets its own name only: Rust items name no base |
+| what the model draws | every wire | no stream box's feed wires, no `values` card of a top-level mapping, no gates or outcome sockets, no record entry delivered by key, no host wire into a source's parameter, no alias of an object written twice, no subgraph |
 | a parameter confluid hands a top-level key by its name (`set_param`) | refused, naming the key | not checked |
 | `run_graph` with `file` | the file read by a registered format | refused: the crate reads no format |
 | the edit tools `add_node`, `add_wire`, `remove_wire` | served | not served |

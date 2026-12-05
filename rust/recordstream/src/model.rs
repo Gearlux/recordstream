@@ -1,0 +1,1473 @@
+//! A graph's model — `flow/document.py`'s `_Builder` and `check`: the nodes a document holds,
+//! each with its kind, parameters and typed sockets, the wires between them, and the problems
+//! they show.
+//!
+//! The kind of a node is the confluid `category` its class is registered with (`_CATEGORY_KINDS`).
+//! Its sockets come from the class's Rust types: a `SharedTrait<dyn Source>` field is a `Source`
+//! socket, a `Vec<SharedTrait<dyn Op>>` field a list of `Op` sockets, the engine grammar's slots
+//! (`source`, `ops`, …) by name as in Python. An op's record entries are read off the op built
+//! from its own parameters, as Python reads them (`_build`).
+//!
+//! Derived, in Python's order: the top-level nodes (a nested marker a node of its own, wired
+//! into its parent's slot), then the flow (record, bind and entry wires along each step's
+//! lineage), then every `!ref:`. A document's problems ([`Model::check`]): what deriving found —
+//! a wire whose types do not meet, a reference that names nothing —, a required input nothing is
+//! wired into, and the contract's declaration, a slot named like a parameter of a delivered
+//! object included.
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use confluid::{
+    flow_value, format_yaml_loc, global_registry, load_with, LoadInput, LoadOptions, SchemaContext,
+    SharedTrait, Stage, TargetMarker,
+};
+use indexmap::IndexMap;
+use serde_json::{json, Value as Json};
+
+use crate::contract::GraphContract;
+use crate::error::{repr, repr_list, Error};
+use crate::flow::{Entries, Op};
+use crate::graph::{absolute, RESERVED_STEP_KEYS};
+use crate::stream::Source;
+use crate::value::item_type_names;
+
+/// A socket that takes anything (`ANY`).
+const ANY: &str = "*";
+const RECORD: &str = "Record";
+const OP: &str = "Op";
+const SOURCE: &str = "Source";
+const STREAM: &str = "Stream";
+const SINK: &str = "Sink";
+const OBJECT: &str = "object";
+const LIST_STR: &str = "List[str]";
+
+/// The synthetic node of what the host hands in (`HOST`).
+const HOST: &str = "<host>";
+
+/// The top-level keys that are never a node (`_TOP_LEVEL_NOT_NODES`).
+const TOP_LEVEL_NOT_NODES: [&str; 7] = [
+    "flow",
+    "outputs",
+    "app",
+    "include",
+    "import",
+    "default_scopes",
+    "scope_aliases",
+];
+
+/// The constructor slots wired by NAME — the engine grammar (`_NAMED_SLOTS`): the type, and
+/// whether the slot takes a list.
+const NAMED_SLOTS: [(&str, &str, bool); 8] = [
+    ("source", SOURCE, false),
+    ("sources", SOURCE, true),
+    ("stream", STREAM, false),
+    ("streams", STREAM, true),
+    ("sink", SINK, false),
+    ("op", OP, false),
+    ("ops", OP, true),
+    ("transforms", OP, true),
+];
+
+/// One socket of a node.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Socket {
+    /// Its name: a slot, `ops[1]`, a record entry.
+    pub name: String,
+    /// What it carries: `Record`, `Op`, `Source`, `number`, an item, `*`.
+    pub type_: String,
+    /// Whether an input must be wired.
+    pub required: bool,
+    /// The record entry it stands for; empty for any other socket.
+    pub entry: String,
+}
+
+impl Socket {
+    fn new(name: &str, type_: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            type_: type_.to_owned(),
+            required: false,
+            entry: String::new(),
+        }
+    }
+
+    fn required(mut self, required: bool) -> Self {
+        self.required = required;
+        self
+    }
+
+    fn entry(mut self, entry: &str) -> Self {
+        self.entry = entry.to_owned();
+        self
+    }
+}
+
+/// One parameter of a node: a constructor parameter that is not a socket.
+#[derive(Debug, Clone)]
+pub struct Param {
+    /// Its name.
+    pub name: String,
+    /// The socket types its schema accepts (`_schema_types`).
+    pub types: Vec<String>,
+    /// The value the document spells, when it spells one.
+    pub value: Option<confluid::Value>,
+    /// Whether it stands for a value written under a contract's `delivered:` (`DELIVERED_LITERALLY`).
+    pub literal: bool,
+}
+
+/// One node: a marker of the document, a fan-in step, or the host.
+#[derive(Debug, Clone)]
+pub struct ModelNode {
+    /// Its name: a top-level key, a flow step, `<parent>.<slot>`, `<host>`.
+    pub name: String,
+    /// The class the marker names, registered; empty for a fan-in step and the host.
+    pub class_path: String,
+    /// `op`, `source`, `engine`, `sink`, `value`, `contract`, `runnable`, `host`.
+    pub kind: String,
+    /// Where its marker stands, `file:line:col`; empty when nothing is written for it.
+    pub loc: String,
+    /// Its parameters, in the constructor's order.
+    pub params: Vec<Param>,
+    /// What is wired into it.
+    pub inputs: Vec<Socket>,
+    /// What it hands on.
+    pub outputs: Vec<Socket>,
+}
+
+impl ModelNode {
+    fn input(&self, name: &str) -> Option<&Socket> {
+        self.inputs.iter().find(|socket| socket.name == name)
+    }
+
+    fn output(&self, name: &str) -> Option<&Socket> {
+        self.outputs.iter().find(|socket| socket.name == name)
+    }
+
+    fn param(&self, name: &str) -> Option<&Param> {
+        self.params.iter().find(|param| param.name == name)
+    }
+}
+
+/// One wire: an output of one node into an input of another.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wire {
+    pub source: String,
+    pub source_socket: String,
+    pub target: String,
+    pub target_socket: String,
+    /// `record`, `bind`, `entry`, `list`, `ref`, `delivered`.
+    pub kind: String,
+    /// What it carries: the output's type.
+    pub type_: String,
+}
+
+/// A document's nodes, wires and the problems deriving them found.
+#[derive(Debug, Clone, Default)]
+pub struct Model {
+    pub nodes: Vec<ModelNode>,
+    pub wires: Vec<Wire>,
+    /// What deriving found, each located.
+    pub problems: Vec<String>,
+}
+
+impl Model {
+    fn node(&self, name: &str) -> Option<&ModelNode> {
+        self.nodes.iter().find(|node| node.name == name)
+    }
+
+    fn node_mut(&mut self, name: &str) -> Option<&mut ModelNode> {
+        self.nodes.iter_mut().find(|node| node.name == name)
+    }
+
+    fn names(&self) -> Vec<&str> {
+        self.nodes.iter().map(|node| node.name.as_str()).collect()
+    }
+
+    /// The required inputs the card `name` fills through a reference, a delivery or a list
+    /// member, each as the problem its removal leaves (`_remove_card`'s `allow`).
+    pub(crate) fn filled_by(&self, name: &str) -> Vec<String> {
+        self.wires
+            .iter()
+            .filter(|wire| {
+                wire.source == name && matches!(wire.kind.as_str(), "ref" | "delivered" | "list")
+            })
+            .filter_map(|wire| {
+                let taker = self.node(&wire.target)?;
+                let socket = taker.input(&wire.target_socket)?;
+                socket.required.then(|| unwired(taker, socket))
+            })
+            .collect()
+    }
+
+    /// Every problem of the document (`check`, its chain aside): what deriving found, the
+    /// required inputs nothing is wired into, then the contract's declaration.
+    pub fn check(&self) -> Vec<String> {
+        let mut problems = self.problems.clone();
+        problems.extend(self.dangling());
+        problems.extend(self.contract_problem());
+        problems
+    }
+
+    /// The required inputs nothing is wired into (`_dangling`): an entry is the chain check's,
+    /// a slot spelled literally is filled, and a wire refused into it is reported already.
+    fn dangling(&self) -> Vec<String> {
+        let refused: Vec<&String> = self
+            .problems
+            .iter()
+            .filter(|problem| problem.starts_with("cannot wire "))
+            .collect();
+        let mut out = Vec::new();
+        for node in &self.nodes {
+            for socket in &node.inputs {
+                let wired = self
+                    .wires
+                    .iter()
+                    .any(|wire| wire.target == node.name && wire.target_socket == socket.name);
+                if !socket.required || wired || !socket.entry.is_empty() {
+                    continue;
+                }
+                if node
+                    .param(&socket.name)
+                    .is_some_and(|param| param.value.is_some())
+                {
+                    continue;
+                }
+                let into = format!(" into {}.{} (", node.name, socket.name);
+                if refused.iter().any(|problem| problem.contains(&into)) {
+                    continue;
+                }
+                out.push(unwired(node, socket));
+            }
+        }
+        out
+    }
+
+    /// The contract's declaration refused (`_contract_problems`): each object delivered into
+    /// one of its slots stands for its class, whose parameters a slot must not be named like.
+    fn contract_problem(&self) -> Option<String> {
+        let root = self.nodes.iter().find(|node| node.kind == "contract")?;
+        let mut delivered = Vec::new();
+        for wire in &self.wires {
+            let slot = root.input(&wire.target_socket);
+            if wire.target != root.name
+                || wire.kind != "delivered"
+                || slot.map_or(true, |slot| !slot.entry.is_empty())
+            {
+                continue;
+            }
+            let Some(source) = self.node(&wire.source) else {
+                continue;
+            };
+            let Ok(Some(entry)) = global_registry().get_entry(&source.class_path, None, None)
+            else {
+                continue;
+            };
+            if entry.slots.iter().any(|slot| slot.mandatory) {
+                continue; // no object of the class is made without it (`cls()` refused)
+            }
+            let names = entry
+                .slots
+                .iter()
+                .map(|slot| slot.name.to_owned())
+                .collect();
+            let class_name = entry
+                .name
+                .rsplit('.')
+                .next()
+                .unwrap_or(&entry.name)
+                .to_owned();
+            delivered.push((wire.target_socket.clone(), class_name, names));
+        }
+        let contract = GraphContract {
+            name: match root.param("name").and_then(|param| param.value.as_ref()) {
+                Some(confluid::Value::Str(name)) => name.clone(),
+                _ => String::new(),
+            },
+            inputs: contract_slots(root, "inputs"),
+            outputs: contract_slots(root, "outputs"),
+            records: contract_slots(root, "records"),
+            optional: contract_slots(root, "optional"),
+            optional_records: contract_slots(root, "optional_records"),
+        };
+        contract
+            .check_declaration()
+            .and_then(|()| contract.check_delivered(&delivered))
+            .err()
+            .map(|refused| format!("{refused} at {}", root.loc))
+    }
+
+    /// The model as `tests/mcp_rust_references.py` writes it: every node, every wire, and the
+    /// document's problems.
+    pub fn to_json(&self) -> Json {
+        let socket = |socket: &Socket, input: bool| {
+            if input {
+                json!({"name": socket.name, "type": socket.type_, "required": socket.required,
+                       "entry": socket.entry})
+            } else {
+                json!({"name": socket.name, "type": socket.type_, "entry": socket.entry})
+            }
+        };
+        json!({
+            "nodes": self.nodes.iter().map(|node| json!({
+                "node": node.name,
+                "class": node.class_path,
+                "kind": node.kind,
+                "loc": node.loc,
+                "params": node.params.iter().map(|param| param.name.as_str()).collect::<Vec<_>>(),
+                "inputs": node.inputs.iter().map(|s| socket(s, true)).collect::<Vec<_>>(),
+                "outputs": node.outputs.iter().map(|s| socket(s, false)).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+            "wires": self.wires.iter().map(|wire| json!({
+                "source": wire.source,
+                "source_socket": wire.source_socket,
+                "target": wire.target,
+                "target_socket": wire.target_socket,
+                "kind": wire.kind,
+                "type": wire.type_,
+            })).collect::<Vec<_>>(),
+            "problems": self.check(),
+        })
+    }
+}
+
+/// The problem of a required input nothing is wired into (`_unwired`).
+fn unwired(node: &ModelNode, socket: &Socket) -> String {
+    format!(
+        "{}.{} ({}) is required and nothing is wired into it at {}",
+        node.name, socket.name, socket.type_, node.loc
+    )
+}
+
+/// `{slot: kind}` a contract's `declaration` spells (`_contract_slots`).
+fn contract_slots(root: &ModelNode, declaration: &str) -> IndexMap<String, String> {
+    match root
+        .param(declaration)
+        .and_then(|param| param.value.as_ref())
+    {
+        Some(confluid::Value::Map(slots)) => slots
+            .iter()
+            .map(|(slot, kind)| (slot.to_key_string(), scalar_text(kind)))
+            .collect(),
+        _ => IndexMap::new(),
+    }
+}
+
+fn scalar_text(value: &confluid::Value) -> String {
+    match value {
+        confluid::Value::Str(text) => text.clone(),
+        confluid::Value::Null => "None".to_owned(),
+        other => other.short_display(),
+    }
+}
+
+/// The model of the graph at `graph`, its text `text` read in place of its file when given.
+pub fn derive(graph: &Path, text: Option<&str>) -> Result<Model, Error> {
+    let whole = absolute(graph)?;
+    let mut options = LoadOptions::default().until(Stage::Document);
+    if let Some(text) = text {
+        options.texts = Some(HashMap::from([(whole.clone(), text.to_owned())]));
+    }
+    let document = load_with(LoadInput::Path(whole), &options)
+        .map_err(|error| Error::Value(error.to_string()))?;
+    let stem = graph
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut builder = Builder::default();
+    builder.derive(&document, &stem);
+    Ok(builder.model)
+}
+
+/// A step of the flow as the lineage reads it.
+struct Step {
+    name: String,
+    source: Option<String>,
+    merge_from: Vec<String>,
+}
+
+#[derive(Default)]
+struct Builder {
+    model: Model,
+    /// `(target, socket, the name referred to, wire kind)` — resolved once every node is there.
+    pending: Vec<(String, String, String, &'static str)>,
+    /// The top-level plain values, by key.
+    values: IndexMap<String, confluid::Value>,
+    contract: Option<String>,
+    host: Option<ModelNode>,
+}
+
+impl Builder {
+    fn derive(&mut self, document: &confluid::Value, stem: &str) {
+        match document {
+            confluid::Value::Target(marker) => {
+                let marker = read(marker);
+                self.add_marker(stem, &marker, false);
+            }
+            confluid::Value::Map(top) => {
+                for (key, value) in top {
+                    let key = key.to_key_string();
+                    if !TOP_LEVEL_NOT_NODES.contains(&key.as_str()) && !holds_fluid(value) {
+                        self.values.insert(key, value.clone());
+                    }
+                }
+                self.chain_values(top);
+                for (key, value) in top {
+                    let key = key.to_key_string();
+                    if TOP_LEVEL_NOT_NODES.contains(&key.as_str()) {
+                        continue;
+                    }
+                    match value {
+                        confluid::Value::Target(marker) => {
+                            let marker = read(marker);
+                            self.add_marker(&key, &marker, false);
+                        }
+                        confluid::Value::Map(mapping) if mapping.values().any(is_fluid) => {
+                            for (sub, item) in mapping {
+                                if let confluid::Value::Target(marker) = item {
+                                    let marker = read(marker);
+                                    self.add_marker(
+                                        &format!("{key}.{}", sub.to_key_string()),
+                                        &marker,
+                                        false,
+                                    );
+                                }
+                            }
+                        }
+                        confluid::Value::Seq(items) if items.iter().any(is_fluid) => {
+                            for (index, item) in items.iter().enumerate() {
+                                if let confluid::Value::Target(marker) = item {
+                                    let marker = read(marker);
+                                    self.add_marker(&format!("{key}[{index}]"), &marker, false);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(confluid::Value::Map(flow)) = top
+                    .iter()
+                    .find(|(key, _)| key.to_key_string() == "flow")
+                    .map(|(_, value)| value)
+                {
+                    let outputs = match top
+                        .iter()
+                        .find(|(key, _)| key.to_key_string() == "outputs")
+                        .map(|(_, value)| value)
+                    {
+                        Some(confluid::Value::Str(outputs)) => outputs.clone(),
+                        _ => String::new(),
+                    };
+                    let _ = outputs; // the result step: what a subgraph returns, nothing drawn
+                    self.derive_flow(flow);
+                }
+            }
+            _ => {}
+        }
+        self.resolve_references();
+        if let Some(host) = self.host.take() {
+            self.model.nodes.push(host);
+        }
+    }
+
+    /// A top-level key that is a `!ref:` to another plain value IS that value (`chain_values`).
+    fn chain_values(&mut self, top: &confluid::ValueMap) {
+        for _ in 0..top.len() {
+            let mut added = false;
+            for (key, value) in top {
+                let key = key.to_key_string();
+                let confluid::Value::Reference(reference) = value else {
+                    continue;
+                };
+                if self.values.contains_key(&key) || TOP_LEVEL_NOT_NODES.contains(&key.as_str()) {
+                    continue;
+                }
+                if let Some(found) = self.value_of(&reference.path) {
+                    self.values.insert(key, found);
+                    added = true;
+                }
+            }
+            if !added {
+                return;
+            }
+        }
+    }
+
+    /// The plain value `key` names: a top-level key, then one key of a mapping per dotted part.
+    fn value_of(&self, key: &str) -> Option<confluid::Value> {
+        let mut parts = key.split('.');
+        let mut value = self.values.get(parts.next()?)?.clone();
+        for part in parts {
+            let confluid::Value::Map(mapping) = &value else {
+                return None;
+            };
+            value = mapping
+                .iter()
+                .find(|(sub, _)| sub.to_key_string() == part)?
+                .1
+                .clone();
+        }
+        Some(value)
+    }
+
+    fn problem(&mut self, message: String) {
+        self.model.problems.push(message);
+    }
+
+    /// A node for a marker: its class described, its nested values wired into its slots
+    /// (`add_marker`).
+    fn add_marker(&mut self, name: &str, marker: &TargetMarker, in_flow: bool) {
+        let loc = format_yaml_loc(marker.yaml_loc.as_ref());
+        let mut kwargs: IndexMap<String, confluid::Value> = marker
+            .kwargs
+            .iter()
+            .filter(|(key, _)| !RESERVED_STEP_KEYS.contains(&key.as_str()))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        let Ok(Some(entry)) = global_registry().get_entry(&marker.target, None, None) else {
+            let (inputs, outputs) = if in_flow {
+                (
+                    vec![Socket::new("record", RECORD)],
+                    vec![Socket::new("record", RECORD), Socket::new("op", OP)],
+                )
+            } else {
+                (Vec::new(), Vec::new())
+            };
+            self.model.nodes.push(ModelNode {
+                name: name.to_owned(),
+                class_path: marker.target.clone(),
+                kind: if in_flow { "op" } else { "value" }.to_owned(),
+                loc: loc.clone(),
+                params: Vec::new(),
+                inputs,
+                outputs,
+            });
+            self.problem(format!(
+                "{name}: cannot resolve the class {} at {loc}",
+                repr(&marker.target)
+            ));
+            return;
+        };
+        let kind = kind_of(&entry.marks, in_flow);
+        // A parameter that reads a top-level plain value is described and built with the value
+        // (`value_references`): a field of the card, never a slot waiting for one.
+        let mut read = Vec::new();
+        if kind != "contract" {
+            for (param, value) in kwargs.iter_mut() {
+                if let confluid::Value::Reference(reference) = value {
+                    if let Some(found) = self.value_of(&reference.path) {
+                        *value = found;
+                        read.push(param.clone());
+                    }
+                }
+            }
+        }
+        let mut node = ModelNode {
+            name: name.to_owned(),
+            class_path: entry.name.clone(),
+            kind: kind.to_owned(),
+            loc: loc.clone(),
+            params: Vec::new(),
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+        };
+        if kind == "contract" {
+            describe_contract(&mut node, &entry.slots, &kwargs);
+        } else {
+            let (sockets, names) = slot_sockets(&entry.slots, &kwargs);
+            node.params = params(&entry.slots, &kwargs, &names);
+            let built = (!kwargs.values().any(holds_fluid)
+                && !sockets.iter().any(|socket| {
+                    socket.required && !kwargs.contains_key(socket_slot(&socket.name))
+                }))
+            .then(|| build(marker, &kwargs));
+            let (consumes, produces) = match &built {
+                Some(Ok((consumes, produces))) => (consumes.clone(), produces.clone()),
+                Some(Err(refused)) => {
+                    self.problem(format!("{name}: {refused}"));
+                    (Entries::new(), Entries::new())
+                }
+                None => (Entries::new(), Entries::new()),
+            };
+            let outputs = entry
+                .outputs
+                .iter()
+                .map(|spec| Socket::new(spec.name, output_type(spec.type_label)));
+            match kind {
+                "op" => {
+                    node.inputs = std::iter::once(Socket::new("record", RECORD))
+                        .chain(sockets)
+                        .chain(consumes.iter().map(|(key, type_)| {
+                            Socket::new(key, &entry_type(type_))
+                                .required(true)
+                                .entry(key)
+                        }))
+                        .collect();
+                    node.outputs =
+                        [Socket::new("record", RECORD), Socket::new("op", OP)]
+                            .into_iter()
+                            .chain(produces.iter().map(|(key, type_)| {
+                                Socket::new(key, &entry_type(type_)).entry(key)
+                            }))
+                            .chain(outputs)
+                            .collect();
+                }
+                "source" => {
+                    node.inputs = sockets;
+                    node.outputs =
+                        std::iter::once(Socket::new("stream", SOURCE))
+                            .chain(produces.iter().map(|(key, type_)| {
+                                Socket::new(key, &entry_type(type_)).entry(key)
+                            }))
+                            .chain(outputs)
+                            .collect();
+                }
+                "engine" | "sink" | "runnable" => {
+                    let (out, type_) = match kind {
+                        "engine" => ("stream", STREAM),
+                        "sink" => ("sink", SINK),
+                        _ => ("runnable", OBJECT),
+                    };
+                    node.inputs = sockets;
+                    node.outputs = std::iter::once(Socket::new(out, type_))
+                        .chain(outputs)
+                        .collect();
+                }
+                _ => {
+                    node.inputs = sockets;
+                    node.outputs = outputs
+                        .chain(std::iter::once(Socket::new("object", OBJECT)))
+                        .collect();
+                }
+            }
+        }
+        self.model.nodes.push(node);
+        if kind == "contract" {
+            match &self.contract {
+                None => {
+                    self.contract = Some(name.to_owned());
+                    self.root_host(name);
+                }
+                Some(root) => {
+                    let root = root.clone();
+                    self.problem(format!(
+                        "{name}: a second graph contract at {loc} — the root is {root}"
+                    ));
+                }
+            }
+        }
+        let mut members = Vec::new();
+        for (key, value) in &kwargs {
+            if !read.contains(key) {
+                self.wire_value(name, key, value, kind, &mut members);
+            }
+        }
+        if kind == "engine" && !members.is_empty() {
+            self.chain(&members);
+        }
+    }
+
+    /// The host card of a contract: one output per slot its `inputs` declare (`root_host`), an
+    /// item-typed slot an entry of the record handed in.
+    fn root_host(&mut self, root: &str) {
+        if self.host.is_some() {
+            return;
+        }
+        let Some(node) = self.model.node(root) else {
+            return;
+        };
+        let declared = contract_slots(node, "inputs");
+        if declared.is_empty() {
+            return;
+        }
+        let items = item_type_names();
+        let outputs = declared
+            .iter()
+            .map(|(slot, kind)| {
+                if items.contains(&kind.as_str()) {
+                    Socket::new(slot, kind).entry(slot)
+                } else {
+                    Socket::new(slot, &slot_kind(kind))
+                }
+            })
+            .collect();
+        self.host = Some(host_node(outputs));
+    }
+
+    /// A nested marker, a reference, or a container of them under `key` → child nodes and
+    /// wires (`wire_value`).
+    fn wire_value(
+        &mut self,
+        node: &str,
+        key: &str,
+        value: &confluid::Value,
+        kind: &str,
+        members: &mut Vec<String>,
+    ) {
+        match value {
+            confluid::Value::Reference(reference) => {
+                let wire = if kind == "contract" {
+                    "delivered"
+                } else {
+                    "ref"
+                };
+                self.pending.push((
+                    node.to_owned(),
+                    key.to_owned(),
+                    reference.path.clone(),
+                    wire,
+                ));
+            }
+            confluid::Value::Target(marker) => {
+                let child = format!("{node}.{key}");
+                self.add_marker(&child, &read(marker), false);
+                self.wire_into(&child, node, key, "ref");
+            }
+            confluid::Value::Seq(items) if items.iter().any(is_fluid) => {
+                for (index, item) in items.iter().enumerate() {
+                    let socket = format!("{key}[{index}]");
+                    match item {
+                        confluid::Value::Reference(reference) => self.pending.push((
+                            node.to_owned(),
+                            socket,
+                            reference.path.clone(),
+                            "list",
+                        )),
+                        confluid::Value::Target(marker) => {
+                            let child = format!("{node}.{socket}");
+                            let named = NAMED_SLOTS.iter().any(|(slot, _, _)| *slot == key);
+                            self.add_marker(&child, &read(marker), named);
+                            self.wire_into(&child, node, &socket, "list");
+                            if key == "ops" || key == "transforms" {
+                                members.push(child);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            confluid::Value::Map(mapping) if mapping.values().any(is_fluid) => {
+                let delivered = kind == "contract" && key == "delivered";
+                let wire = if delivered { "delivered" } else { "ref" };
+                for (sub, item) in mapping {
+                    let sub = sub.to_key_string();
+                    let socket = if delivered {
+                        sub.clone()
+                    } else {
+                        format!("{key}.{sub}")
+                    };
+                    match item {
+                        confluid::Value::Reference(reference) => self.pending.push((
+                            node.to_owned(),
+                            socket,
+                            reference.path.clone(),
+                            wire,
+                        )),
+                        confluid::Value::Target(marker) => {
+                            let child = format!("{node}.{key}.{sub}");
+                            self.add_marker(&child, &read(marker), false);
+                            self.wire_into(&child, node, &socket, wire);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// What a target socket takes: the input's type, a parameter's schema types, or anything.
+    fn accepted_types(&self, node: &str, socket: &str) -> Vec<String> {
+        let Some(node) = self.model.node(node) else {
+            return vec![ANY.to_owned()];
+        };
+        if let Some(input) = node.input(socket) {
+            return vec![input.type_.clone()];
+        }
+        if let Some(param) = node.param(socket) {
+            return param.types.clone();
+        }
+        vec![ANY.to_owned()]
+    }
+
+    /// Wire a node's chosen output into `socket` of `target`, creating the socket when the class
+    /// did not declare the slot (`wire_into`).
+    fn wire_into(&mut self, source: &str, target: &str, socket: &str, kind: &str) {
+        let mut accepted = self.accepted_types(target, socket);
+        let (Some(source_node), Some(target_node)) =
+            (self.model.node(source), self.model.node(target))
+        else {
+            return;
+        };
+        let Some(output) = choose_output(source_node, &accepted) else {
+            let loc = target_node.loc.clone();
+            self.problem(format!(
+                "{target}.{socket}: {source} has no output socket at {loc}"
+            ));
+            return;
+        };
+        if target_node.input(socket).is_none() && target_node.param(socket).is_none() {
+            let added = Socket::new(socket, &output.type_);
+            if let Some(target_node) = self.model.node_mut(target) {
+                target_node.inputs.push(added);
+            }
+            accepted = vec![output.type_.clone()];
+        }
+        self.wire(source, &output, target, socket, kind, &accepted);
+    }
+
+    /// Add a wire when the types meet, else a located problem (`wire`).
+    fn wire(
+        &mut self,
+        source: &str,
+        output: &Socket,
+        target: &str,
+        socket: &str,
+        kind: &str,
+        accepted: &[String],
+    ) -> bool {
+        if !accepted.iter().any(|type_| meets(&output.type_, type_)) {
+            let loc = self
+                .model
+                .node(target)
+                .map(|node| node.loc.clone())
+                .unwrap_or_default();
+            self.problem(format!(
+                "cannot wire {source}.{} ({}) into {target}.{socket} ({}) at {loc}: the types do \
+                 not meet",
+                output.name,
+                output.type_,
+                accepted.join(" | ")
+            ));
+            return false;
+        }
+        self.model.wires.push(Wire {
+            source: source.to_owned(),
+            source_socket: output.name.clone(),
+            target: target.to_owned(),
+            target_socket: socket.to_owned(),
+            kind: kind.to_owned(),
+            type_: output.type_.clone(),
+        });
+        true
+    }
+
+    fn record_wire(&mut self, source: &str, target: &str, kind: &str) {
+        self.wire(
+            source,
+            &Socket::new("record", RECORD),
+            target,
+            "record",
+            kind,
+            &[RECORD.to_owned()],
+        );
+    }
+
+    /// Every pending `!ref:` wired, or refused naming what it names (`resolve_references`).
+    fn resolve_references(&mut self) {
+        let pending = std::mem::take(&mut self.pending);
+        for (target, socket, wanted, kind) in pending {
+            let names: Vec<String> = self.model.names().iter().map(|n| (*n).to_owned()).collect();
+            let Some(target_node) = self.model.node(&target) else {
+                continue;
+            };
+            let known = names.contains(&wanted);
+            let value = self.value_of(&wanted).is_some();
+            if !known && value {
+                let declared = target_node.input(&socket);
+                if declared.map_or(true, |declared| declared.type_ == ANY) {
+                    continue; // confluid hands the value over, as it does for a field
+                }
+            }
+            if !known {
+                let what = if value {
+                    format!("names the top-level value {wanted}, and a card is wired here")
+                } else {
+                    "names no node and no top-level value".to_owned()
+                };
+                let loc = target_node.loc.clone();
+                self.problem(format!(
+                    "{target}.{socket}: !ref:{wanted} {what} at {loc} (the nodes are: {})",
+                    repr_list(names.iter().map(String::as_str))
+                ));
+                continue;
+            }
+            self.wire_into(&wanted, &target, &socket, kind);
+        }
+    }
+
+    /// A stream's ops: a record chain in list order, then the entry wires along it (`chain`).
+    fn chain(&mut self, members: &[String]) {
+        for pair in members.windows(2) {
+            self.record_wire(&pair[0], &pair[1], "record");
+        }
+        for (index, name) in members.iter().enumerate() {
+            let lineage: Vec<String> = members[..index].iter().rev().cloned().collect();
+            self.entry_wires(name, &lineage, false);
+        }
+    }
+
+    /// Who produced what `name` reads: the nearest node of its lineage with that entry, else
+    /// the host (`entry_wires`).
+    fn entry_wires(&mut self, name: &str, producers: &[String], host: bool) {
+        let Some(node) = self.model.node(name) else {
+            return;
+        };
+        let reads: Vec<Socket> = node
+            .inputs
+            .iter()
+            .filter(|socket| !socket.entry.is_empty())
+            .cloned()
+            .collect();
+        for socket in reads {
+            let producer = producers.iter().find_map(|candidate| {
+                let candidate = self.model.node(candidate)?;
+                let out = candidate
+                    .outputs
+                    .iter()
+                    .find(|out| out.entry == socket.entry)?;
+                Some((candidate.name.clone(), out.clone()))
+            });
+            let accepted = [socket.type_.clone()];
+            if let Some((producer, out)) = producer {
+                self.wire(&producer, &out, name, &socket.name, "entry", &accepted);
+                continue;
+            }
+            if self.contract.is_some() {
+                let declared = self
+                    .host
+                    .as_ref()
+                    .and_then(|host| host.output(&socket.entry).cloned());
+                if let Some(out) = declared {
+                    self.wire(HOST, &out, name, &socket.name, "entry", &accepted);
+                }
+                continue;
+            }
+            if host {
+                let card = self.host.get_or_insert_with(|| host_node(Vec::new()));
+                if card.output(&socket.entry).is_none() {
+                    card.outputs
+                        .push(Socket::new(&socket.entry, &socket.type_).entry(&socket.entry));
+                }
+                let out = card.output(&socket.entry).cloned().expect("added above");
+                self.wire(HOST, &out, name, &socket.name, "entry", &accepted);
+            }
+        }
+    }
+
+    /// A `flow:` mapping: one node per step; record wires from `from:` (or the previous step)
+    /// and `merge_from:`; bind wires; entry wires along each step's lineage (`derive_flow`).
+    fn derive_flow(&mut self, flow: &confluid::ValueMap) {
+        let mut steps: Vec<Step> = Vec::new();
+        let mut previous: Option<String> = None;
+        for (raw, value) in flow {
+            let name = raw.to_key_string();
+            let (marker, reserved) = match value {
+                confluid::Value::Target(marker) => {
+                    let marker = read(marker);
+                    let reserved = reserved_of(marker.kwargs.iter().map(|(k, v)| (k.clone(), v)));
+                    (Some(marker), reserved)
+                }
+                confluid::Value::Map(mapping) => {
+                    let marker = mapping.iter().find_map(|(key, value)| match value {
+                        confluid::Value::Target(marker) if key.to_key_string() == "op" => {
+                            Some(read(marker))
+                        }
+                        _ => None,
+                    });
+                    let reserved = reserved_of(mapping.iter().map(|(k, v)| (k.to_key_string(), v)));
+                    (marker, reserved)
+                }
+                _ => (None, IndexMap::new()),
+            };
+            match &marker {
+                Some(marker) => self.add_marker(&name, marker, true),
+                None => self.model.nodes.push(ModelNode {
+                    name: name.clone(),
+                    class_path: String::new(),
+                    kind: "op".to_owned(),
+                    loc: String::new(),
+                    params: Vec::new(),
+                    inputs: vec![Socket::new("record", RECORD)],
+                    outputs: vec![Socket::new("record", RECORD)],
+                }),
+            }
+            let loc = self
+                .model
+                .node(&name)
+                .map(|node| node.loc.clone())
+                .unwrap_or_default();
+            let known: Vec<String> = steps.iter().map(|step| step.name.clone()).collect();
+            let mut source = previous.clone();
+            if let Some(from) = reserved.get("from") {
+                let from = scalar_text(from);
+                if known.contains(&from) {
+                    source = Some(from);
+                } else {
+                    self.problem(format!(
+                        "{name}: from: {} does not name an earlier step at {loc}",
+                        repr(&from)
+                    ));
+                    source = None;
+                }
+            }
+            let written: Vec<String> = match reserved.get("merge_from") {
+                Some(confluid::Value::Seq(names)) => names.iter().map(scalar_text).collect(),
+                Some(confluid::Value::Str(one)) => vec![one.clone()],
+                _ => Vec::new(),
+            };
+            for reference in &written {
+                if !known.contains(reference) {
+                    self.problem(format!(
+                        "{name}: merge_from: {} does not name an earlier step at {loc}",
+                        repr(reference)
+                    ));
+                }
+            }
+            let bind: Vec<(String, String)> = match reserved.get("bind") {
+                Some(confluid::Value::Map(binds)) => binds
+                    .iter()
+                    .map(|(param, reference)| (param.to_key_string(), scalar_text(reference)))
+                    .collect(),
+                _ => Vec::new(),
+            };
+            if let Some(source) = &source {
+                self.record_wire(source, &name, "record");
+            }
+            for reference in &written {
+                if known.contains(reference) {
+                    self.record_wire(reference, &name, "record");
+                }
+            }
+            for (param, reference) in &bind {
+                self.bind_wire(&name, param, reference, &known, &loc);
+            }
+            steps.push(Step {
+                name: name.clone(),
+                source,
+                merge_from: written,
+            });
+            previous = Some(name);
+        }
+        let mut lineage: HashMap<String, Vec<String>> = HashMap::new();
+        for step in &steps {
+            let mut reaching: Vec<String> = Vec::new();
+            for head in step.source.iter().chain(step.merge_from.iter()) {
+                let behind = lineage.get(head).cloned().unwrap_or_default();
+                for candidate in std::iter::once(head.clone()).chain(behind) {
+                    if !reaching.contains(&candidate) {
+                        reaching.push(candidate);
+                    }
+                }
+            }
+            lineage.insert(step.name.clone(), reaching);
+        }
+        let host = self.contract.is_none();
+        for step in &steps {
+            let producers = lineage.get(&step.name).cloned().unwrap_or_default();
+            self.entry_wires(&step.name, &producers, host);
+        }
+    }
+
+    /// `bind: {param: step.attr | step[key] | step}` → a wire from that step's output into the
+    /// parameter (`bind_wire`).
+    fn bind_wire(&mut self, node: &str, param: &str, reference: &str, known: &[String], loc: &str) {
+        let (step, attr, key) = split_bind(reference);
+        if !known.iter().any(|name| name == step) {
+            self.problem(format!(
+                "{node}.{param}: bind {} names no earlier step at {loc}",
+                repr(reference)
+            ));
+            return;
+        }
+        let Some(producer) = self.model.node(step) else {
+            return;
+        };
+        let output = if !attr.is_empty() {
+            match producer.output(attr) {
+                Some(output) => output.clone(),
+                None => {
+                    let outputs = repr_list(producer.outputs.iter().map(|s| s.name.as_str()));
+                    self.problem(format!(
+                        "{node}.{param}: bind {} — {step} has no output {} at {loc} (its outputs \
+                         are: {outputs})",
+                        repr(reference),
+                        repr(attr)
+                    ));
+                    return;
+                }
+            }
+        } else if !key.is_empty() {
+            producer
+                .outputs
+                .iter()
+                .find(|out| out.entry == key)
+                .cloned()
+                .unwrap_or_else(|| Socket::new(key, ANY).entry(key))
+        } else {
+            Socket::new("record", RECORD)
+        };
+        let accepted = self.accepted_types(node, param);
+        let step = step.to_owned();
+        self.wire(&step, &output, node, param, "bind", &accepted);
+    }
+}
+
+fn host_node(outputs: Vec<Socket>) -> ModelNode {
+    ModelNode {
+        name: HOST.to_owned(),
+        class_path: String::new(),
+        kind: "host".to_owned(),
+        loc: String::new(),
+        params: Vec::new(),
+        inputs: Vec::new(),
+        outputs,
+    }
+}
+
+/// A bind reference → `(step, attr, key)` (`_split_bind`).
+fn split_bind(reference: &str) -> (&str, &str, &str) {
+    if let Some(open) = reference.strip_suffix(']') {
+        if let Some((head, inner)) = open.split_once('[') {
+            if !head.is_empty() && !inner.is_empty() && !head.contains('.') {
+                return (head, "", inner);
+            }
+        }
+    }
+    match reference.split_once('.') {
+        Some((head, attr)) => (head, attr, ""),
+        None => (reference, "", ""),
+    }
+}
+
+/// A step's grammar keys: `from`, `merge_from`, `bind`, `compute`.
+fn reserved_of<'a>(
+    pairs: impl Iterator<Item = (String, &'a confluid::Value)>,
+) -> IndexMap<String, confluid::Value> {
+    pairs
+        .filter(|(key, _)| RESERVED_STEP_KEYS.contains(&key.as_str()))
+        .map(|(key, value)| (key, value.clone()))
+        .collect()
+}
+
+fn read(marker: &confluid::SharedTarget) -> TargetMarker {
+    marker
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
+
+fn is_fluid(value: &confluid::Value) -> bool {
+    matches!(
+        value,
+        confluid::Value::Target(_) | confluid::Value::Reference(_)
+    )
+}
+
+/// Whether a document value holds a marker or a reference anywhere (`_holds_fluid`).
+fn holds_fluid(value: &confluid::Value) -> bool {
+    match value {
+        confluid::Value::Seq(items) => items.iter().any(holds_fluid),
+        confluid::Value::Map(mapping) => mapping.values().any(holds_fluid),
+        other => is_fluid(other),
+    }
+}
+
+/// The node kind a class declares by its confluid category or role (`_declared_kind`); a class
+/// that declares none is an op where a record runs through it, else a value.
+fn kind_of(marks: &confluid::EntryMarks, in_flow: bool) -> &'static str {
+    match marks.category.as_deref() {
+        Some("op") => "op",
+        Some("source") => "source",
+        Some("engine") => "engine",
+        Some("sink") => "sink",
+        Some("value" | "summary" | "view") => "value",
+        Some("contract") => "contract",
+        Some("runnable") => "runnable",
+        _ if marks.role.as_deref() == Some("dataset") => "source",
+        _ if in_flow => "op",
+        _ => "value",
+    }
+}
+
+/// A declared slot kind → socket type (`_slot_kind`): the scalars by their JSON word.
+fn slot_kind(kind: &str) -> String {
+    match kind {
+        "str" => "string",
+        "int" => "integer",
+        "float" => "number",
+        "bool" => "boolean",
+        other => other,
+    }
+    .to_owned()
+}
+
+/// A `consumes` / `produces` value → socket type (`_entry_type`).
+fn entry_type(declared: &str) -> String {
+    if declared == ANY || item_type_names().contains(&declared) {
+        return declared.to_owned();
+    }
+    slot_kind(declared)
+}
+
+/// The socket type of an `@output` read from its Rust type.
+fn output_type(type_label: &str) -> &'static str {
+    match type_label {
+        "f64" | "f32" => "number",
+        "i64" | "i32" | "u64" | "u32" | "usize" | "isize" => "integer",
+        "String" | "str" | "&str" => "string",
+        "bool" => "boolean",
+        _ => OBJECT,
+    }
+}
+
+/// Do two socket types meet — identical, a wildcard, a declared subtype (`_meets`).
+fn meets(source: &str, target: &str) -> bool {
+    source == target
+        || source == ANY
+        || target == ANY
+        || (source == STREAM && target == SOURCE)
+        || (source == "integer" && target == "number")
+}
+
+/// The output a bare reference to `node` means (`choose_output`): the first that is not an
+/// entry and meets the target, else the node's primary output.
+fn choose_output(node: &ModelNode, accepted: &[String]) -> Option<Socket> {
+    let met = node.outputs.iter().find(|output| {
+        output.entry.is_empty() && accepted.iter().any(|type_| meets(&output.type_, type_))
+    });
+    if let Some(met) = met {
+        return Some(met.clone());
+    }
+    let primary = match node.kind.as_str() {
+        "source" | "engine" => "stream",
+        "op" => "op",
+        "sink" => "sink",
+        "value" => "object",
+        "runnable" => "runnable",
+        _ => "",
+    };
+    node.output(primary).or(node.outputs.first()).cloned()
+}
+
+/// The schema of a slot's Rust type.
+fn schema_of(slot: &confluid::SlotSpec) -> Json {
+    (slot.schema_fn)(&mut SchemaContext::default())
+}
+
+/// The trait a schema names (`SharedTrait<dyn Source>` → `Source`), an `Option` looked through;
+/// with whether it takes a list.
+fn trait_of(schema: &Json) -> Option<(String, bool)> {
+    if let Some(members) = schema.get("anyOf").and_then(Json::as_array) {
+        let kept: Vec<&Json> = members
+            .iter()
+            .filter(|member| member.get("type").and_then(Json::as_str) != Some("null"))
+            .collect();
+        return match kept.as_slice() {
+            [one] => trait_of(one),
+            _ => None,
+        };
+    }
+    if schema.get("type").and_then(Json::as_str) == Some("array") {
+        return trait_of(schema.get("items")?).map(|(name, _)| (name, true));
+    }
+    let title = schema.get("title")?.as_str()?.strip_prefix("dyn ")?;
+    let name = title.rsplit("::").next().unwrap_or(title);
+    let type_ = match name {
+        SOURCE | OP | SINK | STREAM => name,
+        _ => OBJECT,
+    };
+    Some((type_.to_owned(), false))
+}
+
+/// The socket types a JSON-schema fragment accepts (`_schema_types`).
+fn schema_types(schema: &Json) -> Vec<String> {
+    fn visit(fragment: &Json, found: &mut Vec<String>) {
+        if let Some(members) = fragment.get("anyOf").and_then(Json::as_array) {
+            for member in members {
+                visit(member, found);
+            }
+            return;
+        }
+        if fragment.get("$ref").is_some() {
+            found.push(OBJECT.to_owned());
+            return;
+        }
+        match fragment.get("type").and_then(Json::as_str) {
+            None => found.push(ANY.to_owned()),
+            Some("array") => {
+                let strings = fragment
+                    .get("items")
+                    .and_then(|items| items.get("type"))
+                    .and_then(Json::as_str)
+                    == Some("string");
+                found.push(if strings { LIST_STR } else { OBJECT }.to_owned());
+            }
+            Some("null") => {}
+            Some(kind) => found.push(kind.to_owned()),
+        }
+    }
+    let mut found = Vec::new();
+    visit(schema, &mut found);
+    let mut unique: Vec<String> = Vec::new();
+    for type_ in found {
+        if !unique.contains(&type_) {
+            unique.push(type_);
+        }
+    }
+    if unique.is_empty() {
+        unique.push(ANY.to_owned());
+    }
+    unique
+}
+
+/// The slot a socket stands for: `ops[1]` → `ops`.
+fn socket_slot(socket: &str) -> &str {
+    socket.split('[').next().unwrap_or(socket)
+}
+
+/// Constructor slots that are WIRED (`_slot_sockets`): by name (the engine grammar), by their
+/// Rust type (a shared trait object), or because the document puts a marker or a reference
+/// there — with the names of those slots.
+fn slot_sockets(
+    slots: &[confluid::SlotSpec],
+    kwargs: &IndexMap<String, confluid::Value>,
+) -> (Vec<Socket>, Vec<String>) {
+    let mut sockets = Vec::new();
+    let mut names = Vec::new();
+    for slot in slots {
+        let name = slot.name;
+        let value = kwargs.get(name);
+        let named = NAMED_SLOTS.iter().find(|(slot, _, _)| *slot == name);
+        let typed = match named {
+            Some((_, type_, many)) => Some(((*type_).to_owned(), *many)),
+            None => trait_of(&schema_of(slot)),
+        };
+        let found = typed.or_else(|| match value {
+            Some(value) if is_fluid(value) => Some((ANY.to_owned(), false)),
+            Some(confluid::Value::Seq(items)) if items.iter().any(is_fluid) => {
+                Some((ANY.to_owned(), true))
+            }
+            _ => None,
+        });
+        let Some((type_, many)) = found else {
+            continue;
+        };
+        names.push(name.to_owned());
+        let required = slot.mandatory || !slot.has_default;
+        if many {
+            let count = match value {
+                Some(confluid::Value::Seq(items)) if !items.is_empty() => items.len(),
+                _ => 1,
+            };
+            sockets.extend(
+                (0..count).map(|i| Socket::new(&format!("{name}[{i}]"), &type_).required(required)),
+            );
+        } else {
+            sockets.push(Socket::new(name, &type_).required(required));
+        }
+    }
+    (sockets, names)
+}
+
+/// Every constructor parameter that is not a socket, with the document's value (`_params`).
+fn params(
+    slots: &[confluid::SlotSpec],
+    kwargs: &IndexMap<String, confluid::Value>,
+    sockets: &[String],
+) -> Vec<Param> {
+    slots
+        .iter()
+        .filter(|slot| {
+            !sockets.iter().any(|name| name == slot.name)
+                && !RESERVED_STEP_KEYS.contains(&slot.name)
+        })
+        .map(|slot| Param {
+            name: slot.name.to_owned(),
+            types: schema_types(&schema_of(slot)),
+            value: kwargs.get(slot.name).cloned(),
+            literal: false,
+        })
+        .collect()
+}
+
+/// A graph contract (`_describe_contract`): one required input per declared output slot, one
+/// entry input per record entry and optional record entry, one input per optional slot; no
+/// output. A slot delivered by a literal is a parameter of the slot's name, spelled.
+fn describe_contract(
+    node: &mut ModelNode,
+    slots: &[confluid::SlotSpec],
+    kwargs: &IndexMap<String, confluid::Value>,
+) {
+    node.params = params(slots, kwargs, &["delivered".to_owned()]);
+    let outputs = contract_slots(node, "outputs");
+    let records = contract_slots(node, "records");
+    let maybe = contract_slots(node, "optional_records");
+    let optional = contract_slots(node, "optional");
+    node.inputs = outputs
+        .iter()
+        .map(|(slot, kind)| Socket::new(slot, &slot_kind(kind)).required(true))
+        .chain(
+            records
+                .iter()
+                .chain(maybe.iter())
+                .map(|(entry, kind)| Socket::new(entry, &entry_type(kind)).entry(entry)),
+        )
+        .chain(
+            optional
+                .iter()
+                .map(|(slot, kind)| Socket::new(slot, &slot_kind(kind))),
+        )
+        .collect();
+    if let Some(confluid::Value::Map(delivered)) = kwargs.get("delivered") {
+        for (slot, value) in delivered {
+            if matches!(value, confluid::Value::Null) || holds_fluid(value) {
+                continue;
+            }
+            let slot = slot.to_key_string();
+            let kind = [&outputs, &records, &maybe, &optional]
+                .iter()
+                .find_map(|declared| declared.get(&slot))
+                .map_or_else(|| ANY.to_owned(), |kind| slot_kind(kind));
+            node.params.push(Param {
+                name: slot,
+                types: vec![kind],
+                value: Some(value.clone()),
+                literal: true,
+            });
+        }
+    }
+}
+
+/// The record entries an op or a source built from its own parameters declares (`_build`):
+/// what it consumes and what it produces.
+fn build(
+    marker: &TargetMarker,
+    kwargs: &IndexMap<String, confluid::Value>,
+) -> Result<(Entries, Entries), String> {
+    let loc = marker.yaml_loc.clone();
+    let mut standalone = marker.clone();
+    standalone.kwargs = kwargs.clone();
+    let built = flow_value(
+        &confluid::Value::Target(std::sync::Arc::new(std::sync::RwLock::new(standalone))),
+        true,
+    )
+    .map_err(|error| error.to_string())?;
+    let confluid::Value::Object(object) = built else {
+        return Ok((Entries::new(), Entries::new()));
+    };
+    if let Ok(op) = SharedTrait::<dyn Op>::from_object(object.clone(), loc.as_ref()) {
+        let op = op.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        return Ok((
+            op.consumes().unwrap_or_default(),
+            op.produces().unwrap_or_default(),
+        ));
+    }
+    if let Ok(source) = SharedTrait::<dyn Source>::from_object(object, loc.as_ref()) {
+        let source = source
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        return Ok((Entries::new(), source.produces().unwrap_or_default()));
+    }
+    Ok((Entries::new(), Entries::new()))
+}

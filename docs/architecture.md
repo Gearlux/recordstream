@@ -3300,11 +3300,10 @@ chose the library and a domain program.
   renamed). A setting goes to the settings file; any other parameter is patched where the marker writes it
   (`yamltext.rs`: `set_kwarg`, the marker located at its tag as confluid locates it, a value spelled as PyYAML
   spells it), every other byte kept. Python checks an edit by deriving the edited graph's model and refusing a
-  gained problem (`_commit`). The model's sockets and wires are not in the crate, so here the problems are the
-  edited graph's refusal to LOAD (its settings read, every op built), else, with a contract, its declaration
-  refused (`contract.rs`: `GraphContract::check_declaration`, a kind checked against the graph slot kinds and the
-  item types a domain crate registers with `register_item`) and its chain refused from the contract's inputs. The
-  problems are compared without their locations and counted, as Python compares them.
+  gained problem (`_commit`). Here the problems are the edited graph's refusal to LOAD (its settings read, every op
+  built), else its model's problems (§58: a contract's declaration checked against the graph slot kinds and the
+  item types a domain crate registers with `register_item`) and, with a contract, its chain refused from the
+  contract's inputs. The problems are compared without their locations and counted, as Python compares them.
 - `mcp.rs`: `Server::call_tool` answers a tool as `_in_band` does, `{"error": ...}` for a refusal; `serve_on` speaks
   JSON-RPC a line at a time (the `initialize` handshake, `tools/list`, `tools/call`). The tools' descriptions and
   schemas are the Python server's, word for word.
@@ -3315,10 +3314,8 @@ sides, declaring the same entries) and writes each answer with the times left ou
 `rust/recordstream/tests/test_mcp.rs` replays them and finds every answer equal. Where an answer cannot be the same
 is a row of `docs/rust.md`: the check reads entries only (the kernel has no gates), `in_place` is always `false` (an
 op takes its record by value),
-`changed` compares values, not objects, and a typed item is summarised by its text. What needs the wires is not
-checked yet: a contract slot nothing is wired into, a slot named like a parameter of a delivered object. The edit
-tools of cards and wires (`add_node`, `add_wire`, `remove_wire`) are not served yet: they need the model's sockets
-and wires.
+`changed` compares values, not objects, and a typed item is summarised by its text. The edit tools of cards and
+wires (`add_node`, `add_wire`, `remove_wire`) are not served yet.
 
 **Example.** `rust/recordstream/tests/test_mcp.rs::the_server_speaks_json_rpc_over_lines`. Usage:
 [`rust.md`](rust.md).
@@ -3356,3 +3353,52 @@ Usage: [`document.md`](document.md#what-a-node-is-drawn-as).
 **What you may change.** Which classes declare, and the words a kind or a socket takes. Not: a new shape rule for a
 class of this package, a category given to a class only to name its kind, or a socket type read from an annotation
 of a class that declares `sockets`. Pins: `tests/test_flow_document_declarations.py`.
+
+## 58. A graph's model in Rust: kinds from confluid categories, sockets from Rust types (`rust/recordstream/src/model.rs`)
+
+**Context.** Python checks an edit by deriving the edited graph's model — its nodes, typed sockets and wires — and
+refusing a gained problem (§56). Without the model the Rust edits missed what only the wires show: a wire whose
+types do not meet, a required input nothing is wired into, a contract slot named like a parameter of an object
+delivered into it. Removing a card also left every `!ref:` to it in place, so the edited graph referred to nothing.
+Python reads a node's kind and sockets from what its class declares (§57), partly through its annotations. A Rust
+class declares two things to confluid's registry that can stand for those: its `category` mark and the Rust type
+of each slot. The user chose those over a socket mark added to confluid.
+
+**Decision.** `model::derive` reads the document at confluid's document stage (markers placed, `!ref:` unresolved)
+and derives Python's model in Python's order: the top-level nodes (a marker nested in a slot a node of its own,
+wired into the slot; a list member a `list` wire; a stream's ops chained by record and entry wires), then the flow
+(record wires from `from:` or the step before and `merge_from:`, bind wires, entry wires along each step's lineage
+from the nearest producer, else the host), then every `!ref:` (a `ref` wire, a `delivered` one into a contract),
+and the `<host>` last.
+
+- A node's kind is its class's confluid `category` (`_CATEGORY_KINDS`), else `source` for the role `dataset`. A
+  class with neither is an `op` in a flow step or an op list, else a `value`. A Rust twin carries its Python
+  class's category: `Stream` is `engine`, `GraphContract` is `contract`.
+- A slot is a socket by the engine grammar's name (`source`, `ops`, …), else by its Rust type: a field whose
+  schema is a shared trait object (`SharedTrait<dyn Source>`, inside an `Option` or a `Vec`) is a socket of the
+  trait's name, a list of them for a `Vec`; a slot the document fills with a marker or a reference is `*`. A socket
+  is required when its slot is `mandatory` or has no default. Every other slot is a parameter, typed by its schema
+  as `_schema_types` types it.
+- An op's and a source's record entries are read off the object built from its own parameters, as `_build` reads
+  them; a node whose parameters hold a marker or a reference, or that lacks a required socket, is not built.
+- The problems (`Model::check`) are what deriving found (a wire whose types do not meet, a reference that names
+  nothing, a step reference that names no earlier step, a class that cannot be found), each required input nothing
+  is wired into (`_dangling`), then the contract's declaration (`GraphContract::check_declaration`, then
+  `check_delivered`: each object delivered into a slot stands for its class's parameters).
+- Removing a card (`remove_step`) drops every `!ref:` to it — its pair, or its list item — and is allowed exactly
+  the required inputs that leaves open; a card read as `${ref:…}` inside a text or by `_ref_:` is refused, naming
+  the place.
+
+**Consequences.** The edit check finds what Python's finds for what the model draws. The model is held to Python's:
+`tests/mcp_rust_references.py` writes each document of its `models` with Python's nodes, sockets, wires and
+problems, and `rust/recordstream/tests/test_mcp.rs::a_documents_model_is_pythons_nodes_wires_and_problems` finds
+Rust's equal. What it does not draw is a row of `docs/rust.md`: a stream box's feed wires, a `values` card, gates,
+a record entry delivered by key, host wires, an object written twice, subgraphs. A Rust class registered without a
+category is drawn by where it stands, never by its shape.
+
+**Example.** `rust/recordstream/tests/test_mcp.rs::a_card_is_removed_with_the_references_to_it`. Usage:
+[`rust.md`](rust.md).
+
+**What you may change.** What the model draws next (the wire edits read it). Not: a kind read from a Rust class's
+shape, a socket table by class in this crate, a model answer that differs from Python's without a row in
+`docs/rust.md`. Pins: `rust/recordstream/tests/test_mcp.rs`, `tests/test_mcp_rust_references.py`.

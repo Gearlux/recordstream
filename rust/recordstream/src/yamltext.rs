@@ -411,6 +411,49 @@ pub(crate) fn drop_pair_edit(text: &str, mapping: &Node, key: &str) -> Option<Ed
     })
 }
 
+/// The edit taking item `index` out of `sequence` (`_drop_item_edit`): its lines in a block
+/// list (from its `-`), its text and ONE separating comma in a flow list.
+pub(crate) fn drop_item_edit(text: &str, sequence: &Node, index: usize) -> Option<Edit> {
+    let Yaml::Seq(items) = &sequence.yaml else {
+        return None;
+    };
+    let item = items.get(index)?;
+    let start = |node: &Node| node.tag_at.unwrap_or(node.start);
+    if !flow_style(text, sequence) {
+        let stop = match items.get(index + 1) {
+            Some(next) => first_line(text, next),
+            None => pair_stop_line(text, item, item),
+        };
+        return Some((
+            line_start(text, dash_line(text, item)),
+            line_start(text, stop),
+            String::new(),
+        ));
+    }
+    Some(if index > 0 {
+        (items[index - 1].end, item.end, String::new())
+    } else if items.len() > 1 {
+        (start(item), start(&items[1]), String::new())
+    } else {
+        (start(item), item.end, String::new())
+    })
+}
+
+/// The 0-based line of a block list item's `-` (`_dash_line`): the item's own line, or the line
+/// above when the `-` stands alone there.
+fn dash_line(text: &str, item: &Node) -> usize {
+    let line = first_line(text, item);
+    let lines: Vec<&str> = text.lines().collect();
+    let own = lines
+        .get(line)
+        .is_some_and(|own| own.trim_start().starts_with('-'));
+    if line > 0 && !own && lines.get(line - 1).is_some_and(|above| above.trim() == "-") {
+        line - 1
+    } else {
+        line
+    }
+}
+
 /// The edit inserting `lines` BEFORE the 0-based `line`.
 pub(crate) fn insert_lines_edit(text: &str, line: usize, lines: &[String]) -> Edit {
     let at = line_start(text, line);

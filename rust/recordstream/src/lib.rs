@@ -28,6 +28,7 @@ mod error;
 mod flow;
 mod graph;
 pub mod mcp;
+pub mod model;
 mod resolve;
 pub mod session;
 mod settings;
