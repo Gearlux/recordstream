@@ -74,7 +74,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Literal, Optional, Tuple
+from typing import Any, ClassVar, Dict, Iterator, List, Literal, Optional, Tuple
 
 from annotated_types import Interval
 from confluid import configurable, flow
@@ -382,6 +382,9 @@ class Sequence(TorchRunner, ProgressReporting):
         title: Its name in a plan; empty: ``name``, else ``Sequence``.
     """
 
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "runnable"
+
     def __init__(
         self, steps: Optional[List[Any]] = None, only: Optional[List[str]] = None, name: str = "", title: str = ""
     ) -> None:
@@ -448,6 +451,9 @@ class Conditional(TorchRunner, ProgressReporting):
             an enclosing :class:`Sequence` continue to the next step).
     """
 
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "runnable"
+
     def __init__(self, condition: Any = None, if_true: Any = None, if_false: Any = None) -> None:
         self.condition = condition
         self.if_true = if_true
@@ -480,6 +486,9 @@ class Switch(TorchRunner, ProgressReporting):
             select runs; an unmatched key falls back to ``default``.
         default: Runnable to run when no case matches. ``None`` = no-op.
     """
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "runnable"
 
     def __init__(
         self,
@@ -525,6 +534,9 @@ class PathExists:
         path: Filesystem path to test. Empty / ``None`` -> ``False``.
     """
 
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "value"
+
     def __init__(self, path: str = "") -> None:
         self.path = path
 
@@ -543,6 +555,9 @@ class Not:
         condition: The condition to negate (predicate / callable / ``bool`` /
             ``Fluid``). ``None`` is falsy, so ``Not(None)`` is ``True``.
     """
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "value"
 
     def __init__(self, condition: Any = None) -> None:
         self.condition = condition
@@ -565,6 +580,9 @@ class AllOf:
             ``bool`` / ``Fluid``).
     """
 
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "value"
+
     def __init__(self, conditions: Optional[List[Any]] = None) -> None:
         self.conditions: List[Any] = list(conditions) if conditions else []
 
@@ -586,6 +604,9 @@ class AnyOf:
             ``bool`` / ``Fluid``).
     """
 
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "value"
+
     def __init__(self, conditions: Optional[List[Any]] = None) -> None:
         self.conditions: List[Any] = list(conditions) if conditions else []
 
@@ -603,6 +624,9 @@ class EnvSet:
     Args:
         name: The environment variable (``DATA_ROOT``).
     """
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "value"
 
     def __init__(self, name: str = "") -> None:
         self.name = name
@@ -625,6 +649,9 @@ class FreeSpace:
         path: The folder whose disk is measured.
         gigabytes: The free space needed, in GB (2^30 bytes).
     """
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "value"
 
     def __init__(self, path: str = "", gigabytes: Annotated[float, Interval(ge=0)] = 0) -> None:
         self.path = path
@@ -658,6 +685,9 @@ class HasFiles:
         pattern: A glob, relative to ``path`` (``*.sigmf-meta``; ``**/*.json`` reaches into sub-folders).
     """
 
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "value"
+
     def __init__(self, path: str = "", pattern: str = "*") -> None:
         self.path = path
         self.pattern = pattern
@@ -683,6 +713,9 @@ class Require:
         message: What to do when it does not hold (``source project.bashrc``); empty says what was checked.
         title: The step's name in a plan; empty names it by what it checks.
     """
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "runnable"
 
     def __init__(self, condition: Any = None, message: str = "", title: str = "") -> None:
         self.condition = condition
@@ -717,6 +750,9 @@ class ReplaceFolder:
         parents: Make the folders above ``path`` that are missing — for a default folder the workflow owns; false
             (default) refuses a missing parent, so a mistyped path is not created.
     """
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "runnable"
 
     def __init__(self, path: str = "", marker: str = ".replaced", parents: bool = False) -> None:
         self.path = path
@@ -873,6 +909,9 @@ class RunConfig:
         forward: Whether the command-line keys the workflow does not use itself (``--show_progress``) are handed to
             this run, after ``settings`` so a typed one wins; false: the run gets its ``settings`` only.
     """
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "runnable"
 
     def __init__(
         self,

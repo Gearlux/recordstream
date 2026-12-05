@@ -7,7 +7,7 @@ discovery ``category`` on purpose — they wrap a RAW Python callable, which no 
 Rationale: ``docs/architecture.md`` §5.
 """
 
-from typing import Any, Callable, Dict, Optional, Union, cast
+from typing import Any, Callable, ClassVar, Dict, Optional, Union, cast
 
 from confluid import configurable
 
@@ -26,6 +26,9 @@ class FilterOp:
         p: Predicate ``record -> bool``; the record passes through when it returns ``True``, else is dropped.
             Defaults to ``None`` (zero-arg construction); a predicate must be set before the op runs.
     """
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "op"
 
     def __init__(self, p: Optional[Callable[[Record], bool]] = None):
         # Partial / zero-arg: store config only; a missing predicate is validated lazily in __call__.
@@ -54,6 +57,9 @@ class WrappedOp:
             ``None`` (default) = the function receives the WHOLE record dict and returns the new record.
         kw: Extra keyword arguments forwarded to the wrapped callable on every call (defaults to none).
     """
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "op"
 
     def __init__(self, f: Union[str, Callable] = "", key: Optional[str] = None, kw: Optional[Dict[str, Any]] = None):
         from recordstream.discovery import get_callable_path

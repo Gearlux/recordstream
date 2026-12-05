@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Union
+from typing import Any, ClassVar, Dict, Iterator, List, Optional, Union
 
 import h5py
 import numpy as np
@@ -82,6 +82,9 @@ class HDF5Source(Storage, DataSource):
     Args:
         path: Path to the HDF5 file written by HDF5Sink.
     """
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "source"
 
     def __init__(self, path: Union[str, Path] = "") -> None:
         # Partial / zero-arg: store config only; the file is opened lazily in open() (an unset path

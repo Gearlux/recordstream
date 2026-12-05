@@ -105,7 +105,7 @@ from confluid import (
 from confluid.fluid import Fluid, Reference, Target
 from confluid.scopes import discover_boolean_scopes
 
-from recordstream.algorithm import Algorithm, algorithm_spec
+from recordstream.algorithm import algorithm_spec
 from recordstream.flow.classes import resolve_target as _resolve
 from recordstream.flow.graph import FlowGraph
 from recordstream.flow.settings import (
@@ -169,6 +169,18 @@ NodeKind = Literal[
     "boundary",
     "values",
 ]
+#: The kinds a class may declare as its ``node_kind``: the others are the drawing's own cards.
+CLASS_KINDS: Tuple[NodeKind, ...] = (
+    "source",
+    "op",
+    "algorithm",
+    "engine",
+    "sink",
+    "runnable",
+    "value",
+    "contract",
+    "subgraph",
+)
 #: ``values`` is a top-level mapping of plain values (``standardize: {only: [], workers: auto}``) drawn as one card, an
 #: output per key, wired to every parameter that reads a key of it (``only: !ref:standardize.only``).
 #: ``host`` is the one wire no text spells: where the host puts what it hands a rooted graph
@@ -248,7 +260,8 @@ OP_LISTS: Tuple[str, ...] = tuple(sorted(name for name, (kind, many) in _NAMED_S
 #: member yet — a box the first runnable is added to — instead of an ``object`` field; a written list is a sequence
 #: only when every item is a runnable written in place (:meth:`_Builder.add_sequences`).
 RUNNABLE_LISTS: Tuple[str, ...] = ("steps",)
-#: A confluid category that names a node kind outright; anything else is classified by shape.
+#: A confluid category that names a node kind outright; a class whose category names none declares ``node_kind``, and
+#: a class that declares neither is classified by its shape (:func:`guesses` says so).
 _CATEGORY_KINDS: Dict[str, NodeKind] = {
     "op": "op",
     "source": "source",
@@ -256,6 +269,9 @@ _CATEGORY_KINDS: Dict[str, NodeKind] = {
     "sink": "sink",
     "value": "value",
     "contract": "contract",
+    "runnable": "runnable",
+    "summary": "value",
+    "view": "value",
 }
 #: The output a bare reference to a node means, per kind: its object.
 _PRIMARY_OUTPUT: Dict[str, str] = {
@@ -573,25 +589,32 @@ def _is_configurable(cls: Any) -> bool:  # any annotation leaf: a class, or some
 
 
 def _kind_of(cls: type) -> NodeKind:
-    """The node kind of a class: its confluid category where it has one, its shape otherwise.
+    """The node kind of a class: what it declares (:func:`_declared_kind`), its shape otherwise."""
+    return _declared_kind(cls) or _guessed_kind(cls)
 
-    A subgraph is told by the class attribute the engine's own duck-typed checks read
-    (``Subgraph.FLOW_SUBGRAPH``), before its category (``op``) would claim it."""
-    if cls is GraphContract or issubclass(cls, GraphContract):
-        return "contract"
-    if getattr(cls, "FLOW_SUBGRAPH", False) is True:
-        return "subgraph"
-    if issubclass(cls, Algorithm):
-        return "algorithm"
+
+def _declared_kind(cls: type) -> Optional[NodeKind]:
+    """The kind a class DECLARES: its ``node_kind``, else the kind its confluid category or role names; ``None`` when
+    it declares none. ``node_kind`` comes first: a category also puts a class in an editor's palette, so a class kept
+    out of palettes declares its kind there, and so does a class whose category (``op``) does not say it — a
+    ``Subgraph``, an ``Algorithm``."""
+    declared = getattr(cls, "node_kind", None)
+    if isinstance(declared, str) and declared in CLASS_KINDS:
+        return cast(NodeKind, declared)
     try:
-        category = marks(cls).category
-        role = marks(cls).role
+        category, role = marks(cls).category, marks(cls).role
     except Exception:
         category, role = None, None
     if category in _CATEGORY_KINDS:
         return _CATEGORY_KINDS[category]
     if role == "dataset":
         return "source"
+    return None
+
+
+def _guessed_kind(cls: type) -> NodeKind:
+    """The kind of a class that declares none, from its shape: a ``run()`` without arguments, a call with a record,
+    iteration."""
     run = getattr(cls, "run", None)
     if callable(run) and _takes_no_arguments(run):
         return "runnable"
@@ -876,22 +899,67 @@ def _declaration_of(cls: type, instance: Any) -> _Declaration:  # instance: the 
 
 
 def _output_sockets(cls: type) -> List[Socket]:
-    """A node's ``@output`` properties as sockets, typed from each getter's return annotation."""
+    """A node's ``@output`` properties as sockets, each typed by the class's ``sockets``, else from its getter's return
+    annotation."""
     sockets: List[Socket] = []
     try:
         specs = output_specs(cls)
     except Exception:
         return sockets
+    declared = _declared_sockets(cls) or {}
     for spec in specs:
-        member = getattr(cls, spec["name"], None)
-        annotation: Any = Any
-        if isinstance(member, property) and member.fget is not None:
-            try:
-                annotation = get_type_hints(member.fget).get("return", Any)
-            except Exception:
-                annotation = Any
-        sockets.append(Socket(spec["name"], _socket_of_annotation(annotation), doc=spec["description"]))
+        name = spec["name"]
+        kind = declared[name] if name in declared else _annotated_output(cls, name)
+        sockets.append(Socket(name, kind, doc=spec["description"]))
     return sockets
+
+
+def _annotated_output(cls: type, name: str) -> SocketType:
+    """The socket type of the ``@output`` ``name`` read from its getter's return annotation."""
+    member = getattr(cls, name, None)
+    annotation: Any = Any
+    if isinstance(member, property) and member.fget is not None:
+        try:
+            annotation = get_type_hints(member.fget).get("return", Any)
+        except Exception:
+            annotation = Any
+    return _socket_of_annotation(annotation)
+
+
+def _object_socket(cls: type) -> SocketType:
+    """What a value node's ``object`` output carries: the class's ``sockets["object"]``, else
+    :func:`_socket_of_built`."""
+    return (_declared_sockets(cls) or {}).get("object") or _socket_of_built(cls)
+
+
+def guesses(cls: type) -> List[str]:
+    """What the drawing of ``cls`` rests on that the class does not DECLARE, one plain line each — its kind read from
+    its shape, a slot or an ``@output`` typed from its annotation, a value's ``object`` typed from its class. ``[]``
+    for a class that declares all it is drawn as (its kind by ``node_kind``, category or role, its sockets by
+    ``sockets``): a reader without Python's introspection draws it the same."""
+    found: List[str] = []
+    kind = _declared_kind(cls)
+    if kind is None:
+        kind = _guessed_kind(cls)
+        found.append(f"its kind, {kind}, by its shape")
+    declared = _declared_sockets(cls)
+    if kind not in ("contract", "subgraph") and declared is None:
+        hints = _hints(cls)
+        for parameter in _signature(cls):
+            annotation = hints.get(parameter.name, parameter.annotation)
+            if parameter.name not in _NAMED_SLOTS and _is_socket_annotation(annotation):
+                found.append(f"the slot {parameter.name}, {_socket_of_annotation(annotation)}, by its annotation")
+    if kind not in ("contract", "algorithm"):
+        try:
+            specs = output_specs(cls)
+        except Exception:
+            specs = []
+        for spec in specs:
+            if spec["name"] not in (declared or {}):
+                found.append(f"the output {spec['name']}, {_annotated_output(cls, spec['name'])}, by its annotation")
+    if kind == "value" and "object" not in (declared or {}) and _socket_of_built(cls) != OBJECT:
+        found.append(f"the output object, {_socket_of_built(cls)}, by its class")
+    return found
 
 
 class _Description(NamedTuple):
@@ -950,7 +1018,7 @@ def _describe(cls: type, kind: NodeKind, kwargs: Dict[str, Any], marker: Target)
     elif kind == "runnable":
         outputs = [Socket("runnable", OBJECT), *_output_sockets(cls)]
     else:  # value
-        outputs = [*_output_sockets(cls), Socket("object", _socket_of_built(cls))]
+        outputs = [*_output_sockets(cls), Socket("object", _object_socket(cls))]
     return _Description(params, inputs, outputs, note, instance, declaration, error)
 
 
@@ -1039,15 +1107,24 @@ def _hints(cls: type) -> Dict[str, Any]:
         return {}
 
 
+def _declared_sockets(cls: type) -> Optional[Dict[str, SocketType]]:
+    """The socket types a class DECLARES (``sockets = {"picture": "Image", "level": "number"}``): a wired slot and an
+    ``@output`` by name, beside the engine grammar's slots; ``None`` when it declares none."""
+    declared = getattr(cls, "sockets", None)
+    return {str(name): str(kind) for name, kind in declared.items()} if isinstance(declared, dict) else None
+
+
 def _slot_sockets(cls: type, kwargs: Dict[str, Any]) -> Tuple[List[Socket], Set[str]]:
-    """Constructor parameters that are WIRED: by name (the engine grammar), by annotation (an item or
-    a configurable class), or because the document puts a marker or reference there."""
+    """Constructor parameters that are WIRED: by name (the engine grammar), by the class's ``sockets`` — or, of a
+    class that declares none, by annotation (an item or a configurable class) — or because the document puts a
+    marker or reference there."""
     sockets: List[Socket] = []
     names: Set[str] = set()
     try:
         required = {spec["name"]: bool(spec["required"]) for spec in input_specs(cls)}
     except Exception:
         required = {}
+    declared = _declared_sockets(cls)
     hints = _hints(cls)
     for parameter in _signature(cls):
         name = parameter.name
@@ -1057,7 +1134,9 @@ def _slot_sockets(cls: type, kwargs: Dict[str, Any]) -> Tuple[List[Socket], Set[
         socket_type: Optional[SocketType] = None
         if name in _NAMED_SLOTS:
             socket_type, many = _NAMED_SLOTS[name]
-        elif _is_socket_annotation(annotation):
+        elif declared is not None and name in declared:
+            socket_type = declared[name]
+        elif declared is None and _is_socket_annotation(annotation):
             socket_type = _socket_of_annotation(annotation)
         elif isinstance(value, Fluid):
             socket_type = ANY
@@ -5776,6 +5855,7 @@ __all__ = [
     "CARD_IS_AN_OP",
     "CARD_ONE_OBJECT",
     "CARD_WIRE_ENDS",
+    "CLASS_KINDS",
     "ClipKind",
     "Graph",
     "HOST",
@@ -5807,4 +5887,5 @@ __all__ = [
     "WireKind",
     "check",
     "derive",
+    "guesses",
 ]

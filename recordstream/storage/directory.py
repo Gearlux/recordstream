@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-from typing import Any, Dict, Iterator, Union
+from typing import Any, ClassVar, Dict, Iterator, Union
 
 import confluid
 import numpy as np
@@ -119,6 +119,9 @@ class DirectorySource(Storage, DataSource):
     Args:
         path: Root directory written by DirectorySink.
     """
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "source"
 
     def __init__(self, path: Union[str, Path] = "") -> None:
         # Partial / zero-arg: store config only; the directory is scanned lazily on iteration.

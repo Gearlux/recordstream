@@ -32,7 +32,7 @@ import struct
 import uuid
 import zipfile
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, Union
+from typing import Any, ClassVar, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 from confluid import configurable
@@ -384,6 +384,9 @@ class DerivedStore(Storage):
     Args:
         root: The folder everything is kept under. ``~`` and ``$VAR`` are expanded; created on first write.
     """
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "value"
 
     def __init__(self, root: str = "") -> None:
         # Lazy / zero-arg: store config only; the folder is read and made on first use.

@@ -175,6 +175,9 @@ class Algorithm(_DeclaresSlots):
     and the chain checker's ``consumes`` / ``produces``. Do not write ``__init__``; it is generated.
     """
 
+    #: The node a graph's drawing makes of an algorithm (its category, ``op``, would say an op).
+    node_kind: ClassVar[str] = "algorithm"
+
     #: Every slot, inherited ones included, by name — set per subclass by ``__init_subclass__``.
     __algorithm_slots__: ClassVar[Dict[str, AlgorithmSlot]] = {}
 

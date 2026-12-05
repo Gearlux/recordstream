@@ -15,7 +15,7 @@ runnable build the record and write through ``DataSink``) is a real option, trac
 ``TASKS.md`` — until then, do not blur the two.
 """
 
-from typing import Any, Dict, List, Optional, Protocol, runtime_checkable
+from typing import Any, ClassVar, Dict, List, Optional, Protocol, runtime_checkable
 
 import numpy as np
 from confluid import configurable
@@ -94,6 +94,9 @@ class ClassificationPredictionsSink:
         confidence_threshold: Predictions whose top-1 probability is below this are skipped
             entirely (no record produced, no ops run). Default ``0.0`` keeps every prediction.
     """
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "value"
 
     def __init__(
         self,

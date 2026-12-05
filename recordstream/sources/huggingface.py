@@ -2,7 +2,7 @@
 
 import re
 from pathlib import Path
-from typing import Any, Collection, Dict, Iterator, List, Optional, Tuple
+from typing import Any, ClassVar, Collection, Dict, Iterator, List, Optional, Tuple
 from urllib.parse import quote, urlencode
 
 from confluid import configurable, output
@@ -144,6 +144,9 @@ class HuggingFaceSource:
             see the note in ``__init__`` — a ``**kwargs`` constructor accepts every broadcast key
             there is, and ``load_dataset`` turns an unknown keyword into a builder config name.
     """
+
+    #: The socket type of each output a graph's drawing gives it.
+    sockets: ClassVar[Dict[str, str]] = {"class_names": "List[str]"}
 
     def __init__(
         self,

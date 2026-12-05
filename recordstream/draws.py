@@ -60,7 +60,21 @@ import threading
 import types
 import typing
 from collections import OrderedDict
-from typing import Any, Callable, Dict, Iterator, List, Literal, NamedTuple, Optional, Sequence, Tuple, TypeVar, Union
+from typing import (
+    Any,
+    Callable,
+    ClassVar,
+    Dict,
+    Iterator,
+    List,
+    Literal,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Tuple,
+    TypeVar,
+    Union,
+)
 
 import numpy as np
 from annotated_types import Ge, Gt, Interval, Le, Lt
@@ -411,6 +425,9 @@ class Choice(_Draw):
         weights: One weight per value (0 = never). None = all equal.
     """
 
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "value"
+
     def __init__(
         self, field: str = "", values: Optional[List[Any]] = None, weights: Optional[List[Weight]] = None
     ) -> None:
@@ -461,6 +478,9 @@ class Uniform(_Draw):
         low: The smallest value. None = the setting's own lower bound.
         high: The largest value. None = the setting's own upper bound.
     """
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "value"
 
     def __init__(self, field: str = "", low: Optional[float] = None, high: Optional[float] = None) -> None:
         self.field = field
@@ -571,6 +591,9 @@ class Grid(_Draw):
         ratio: The factor between a power grid's points (above 1).
     """
 
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "value"
+
     def __init__(
         self,
         field: str = "",
@@ -669,6 +692,9 @@ class Span(_Draw):
         share: The run's length, drawn from this range, as a share of the values accepted one at a time (at least 1).
     """
 
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "value"
+
     def __init__(self, field: str = "", share: Share = (0.0, 1.0)) -> None:
         self.field = field
         self.share = share
@@ -730,6 +756,9 @@ class Repeat(_Draw):
         each: The draws of each new element, paths from it — a Repeat among them grows a list inside the element.
             None = defaults while they fit.
     """
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "value"
 
     def __init__(self, field: str = "", count: Count = (0, 1), each: Optional[List["Draw"]] = None) -> None:
         self.field = field

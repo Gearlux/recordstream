@@ -10,7 +10,7 @@ All ops are lazy / zero-arg constructible (config validated in ``__call__``) and
 
 import random
 from dataclasses import replace
-from typing import Any, Dict, List, Optional
+from typing import Any, ClassVar, Dict, List, Optional
 
 from confluid import configurable, output
 
@@ -105,6 +105,9 @@ class RandomNumber:
         seed: Set for a reproducible sequence — one generator per instance, so the same seed
             yields the same draws in order. ``None`` = fresh randomness.
     """
+
+    #: The socket type of each output a graph's drawing gives it.
+    sockets: ClassVar[Dict[str, str]] = {"value": "number"}
 
     def __init__(self, low: float = 0.0, high: float = 1.0, seed: Optional[int] = None) -> None:
         self.low = float(low)

@@ -90,6 +90,8 @@ class Subgraph:
     #: Marks the class for the engine's duck-typed checks (``recordstream.flow.steps._is_subgraph``):
     #: ``parse.py`` and ``core.stream`` must recognise a subgraph without importing this module.
     FLOW_SUBGRAPH: ClassVar[bool] = True
+    #: The node a graph's drawing makes of it (its category, ``op``, would say an op).
+    node_kind: ClassVar[str] = "subgraph"
 
     def __init__(self, steps: Optional[Steps] = None, result: str = "") -> None:
         # Stores only: parsing BUILDS the inner ops (a marker is a construction), so it waits for first use.

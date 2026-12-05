@@ -45,6 +45,26 @@ graph.write()                                  # [PosixPath('count.yaml')] — t
 Node names are the tracer's: a flow step by its key, a list member `stream.ops[1]`, a nested object `stream.source`,
 a node inside a subgraph `prep/grey`.
 
+## What a node is drawn as
+
+The model gives every node a kind and typed sockets, read from what its class declares:
+
+- Its kind is its confluid category (`op`, `source`, `engine`, `sink`, `value`, `contract`, `runnable`; a `summary`
+  and a `view` are values). A class whose category does not say it, or that has none because no editor's palette
+  should offer it, declares `node_kind`: a `Subgraph` and an `Algorithm` do, both of category `op`.
+- A slot is wired by its name when the engine's grammar names it (`source`, `ops`, `sink` …). Any other wired slot,
+  and each `@output`, is typed by `sockets`:
+
+```python
+@configurable(category="value")
+class Measure:
+    sockets = {"picture": "Image", "level": "number"}   # the slot `picture`, the output `level`
+```
+
+A class that declares neither is still drawn, from its shape (a `run()`, a call with a record, iteration) and its
+annotations. `guesses(cls)` lists what was guessed; recordstream's own classes guess nothing, so a reader without
+Python's introspection draws them the same.
+
 ## What a `Graph` does not keep
 
 No undo history, no saved baseline and no drawing. `write()` compares the held text with the disk at that moment

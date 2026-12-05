@@ -25,7 +25,7 @@ consumer never branches on "are these names or ids?".
 
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, Iterable, Iterator, List, Optional, Sequence, Union
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, Iterable, Iterator, List, Optional, Sequence, Union
 
 import numpy as np
 from confluid import configurable
@@ -69,6 +69,9 @@ class LabelMap:
             empty map — valid to construct (zero-arg convention), but the properties raise until it
             is populated (by passing a mapping, or via :meth:`fit` / :meth:`from_class_names`).
     """
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "value"
 
     def __init__(self, mapping: Optional[Dict[str, int]] = None) -> None:
         # Partial / zero-arg: store config only. An empty map is a valid object; the non-empty

@@ -34,7 +34,7 @@ Maintenance rules:
 | Runnables & workflows | `runnable.py`, `workflow.py`, `processing.py`, `resources.py`, `cli.py` | `run()` objects, entry-point markers, combinators, the one `recordstream run` runner | [§7](#7-the-entrypoint-markers-are-the-dispatch-table-run_entrypoint), [§8a](#8a-the-autograd-marker-is-named-for-the-framework-its-flag-for-what-it-decides), §28, §32 + [runnable.md](runnable.md), [workflow.md](workflow.md) |
 | Model boundary | `outputs.py`, `predictions.py`, `ops/predict.py`, `core.ensure_record_dataset`, `labels.py` | Dataset normalization in, prediction contracts and sinks out, class-balance statistics, the model's step | [§8b](#8b-the-model-boundary-belongs-to-the-package-that-reads-it), [§9](#9-torch-is-an-extra-the-engine-is-numpy), §30, §39, §51 + [predictions.md](predictions.md) |
 | Describing and drawing | `describe.py`, `payloads.py`, `views.py`, `summaries.py`, `frames.py` | A record is drawn as a payload, coloured afterwards; a dataset is described from one record | §38, §42, §44, §46 + [views.md](views.md) |
-| Rust crate | `rust/recordstream` | The record model and the step kernel, following the Python kernel name by name; a graph file loaded with its settings, its ops built through confluid's registry; the trace and the graph tools over MCP | §54, §55, §56 + [rust.md](rust.md) |
+| Rust crate | `rust/recordstream` | The record model and the step kernel, following the Python kernel name by name; a graph file loaded with its settings, its ops built through confluid's registry; the trace and the graph tools over MCP | §54, §55, §56, §57 + [rust.md](rust.md) |
 
 ## 1. The record data model and the type-dispatched op engine
 
@@ -3320,3 +3320,33 @@ and wires.
 **What you may change.** The tools the Rust server offers next. Not: a server program in this crate, a tool answer
 that differs from the Python server's without a row in `docs/rust.md`, or reference answers written by hand. Pins:
 `rust/recordstream/tests/test_mcp.rs`, `tests/test_mcp_rust_references.py`.
+
+## 57. A node is drawn from what its class declares (`flow/document.py`: `_declared_kind`, `_declared_sockets`, `guesses`)
+
+**Context.** The graph tools wire nodes: a wire is refused when its types do not meet, written in the spelling its
+ends take, and checked to be drawn as asked. That needs each node's kind and typed sockets. The model took them
+partly from the class's shape (a `run()` without arguments is a runnable, a call with a record an op, iteration a
+source) and its annotations (a slot annotated with an item or a configurable class is wired). Measured over the
+registered classes: 743 of 1111 had their kind from their shape, and 155 parameters were sockets by their
+annotation. A reader without Python's introspection — the Rust crate, which reads only what a class declares to
+confluid's registry — cannot draw those classes the same. The user chose declarations, and a `sockets` declaration
+on the class (beside `consumes` / `produces`) over a mark on confluid's slots.
+
+**Decision.** The model reads declarations first. A node's kind is its `node_kind`, else the kind its confluid
+category or role names; a category also puts a class in an editor's palette, so a class kept out of palettes, or
+one whose category does not say it (`Subgraph`, `Algorithm`, both `op`), declares `node_kind`. A wired slot beyond
+the engine grammar's named slots, an `@output`, and a value's `object` output are typed by `sockets`; a class that
+declares `sockets` has no slot wired by its annotation. A class that declares neither is drawn as before, and
+`guesses(cls)` lists each thing guessed.
+
+**Consequences.** recordstream's own classes guess nothing (`tests/test_flow_document_declarations.py`); a project
+whose classes a Rust graph holds pins its own the same way. Every registered class is drawn as before: the kind and
+the sockets of all 1111 were compared before and after the declarations. Classes of other libraries are still
+guessed, and a reader without introspection does not draw them.
+
+**Example.** `tests/test_flow_document_declarations.py::TestSockets::test_a_declared_socket_types_a_slot_and_an_output`.
+Usage: [`document.md`](document.md#what-a-node-is-drawn-as).
+
+**What you may change.** Which classes declare, and the words a kind or a socket takes. Not: a new shape rule for a
+class of this package, a category given to a class only to name its kind, or a socket type read from an annotation
+of a class that declares `sockets`. Pins: `tests/test_flow_document_declarations.py`.

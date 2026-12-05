@@ -59,7 +59,8 @@ Each is a record of `docs/architecture.md`, by number.
 - Runnables: §7 `@entrypoint` is the dispatch table · §8a the autograd flag · §28 a dataset run on workers · §32
   a workflow is planned before it runs.
 - Rust: §54 the crate follows the Python kernel, name by name and word by word · §55 a graph file, its ops built by
-  confluid's registry · §56 the graph tools serve from Rust, the program a domain crate's.
+  confluid's registry · §56 the graph tools serve from Rust, the program a domain crate's · §57 a node is drawn
+  from what its class declares.
 - Drawing: §38 a payload, then its colours · §42 `describe`, a view is a role · §44 a part of a picture, a mask's
   cells · §46 `Series` / `Scatter` / `Table`, summaries.
 
@@ -207,6 +208,10 @@ Each is a record of `docs/architecture.md`, by number.
   problem, then call the hooks (`_accepted`, `_members_shifted`, `_members_reordered`; `_renamed` after a rename)
   and replace the texts. The hooks do nothing here: no history, no saved baseline, no layout and no web import in
   this module (`TestNoEditorState`). An edit patches text through `flow/yamltext.py`, never dumps.
+- **A node is drawn from what its class declares (§57, `tests/test_flow_document_declarations.py`):** its kind is
+  its category or `node_kind`, a wired slot and an `@output` are typed by `sockets`. A class of this package that
+  the drawing would guess for (`guesses`) fails the test: declare it, never widen the guessing. A category is also
+  a palette's membership: a class kept out of palettes declares `node_kind`, never a category.
 - **The MCP server (`mcp_server.py`, `tests/test_mcp_server.py`, [`docs/mcp.md`](docs/mcp.md)):** one tool per
   function of `flow/session.py`, with that function's arguments and answer and no rule of its own. A tool is wrapped
   by `_in_band`: what the function raises is answered as `{"error": <its words>}`. Every argument carries a

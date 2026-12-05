@@ -14,7 +14,7 @@ boundary in errors ("classification input" vs "classification output"); there is
 deliberately no ``role`` knob — position already IS the role.
 """
 
-from typing import Any, Dict, Iterable, List, Literal, Optional, Sequence, Tuple, get_args
+from typing import Any, ClassVar, Dict, Iterable, List, Literal, Optional, Sequence, Tuple, get_args
 
 from confluid import configurable, input_specs, output
 
@@ -132,6 +132,9 @@ class WiredEntries:
         optional: The root entries a record may lack (the contract's ``optional_records``): one without it passes.
     """
 
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "op"
+
     def __init__(
         self,
         entries: Optional[Dict[str, str]] = None,
@@ -230,6 +233,9 @@ class ClassNamesOutput:
         []
     """
 
+    #: The socket type of each output a graph's drawing gives it.
+    sockets: ClassVar[Dict[str, str]] = {"class_names": "List[str]"}
+
     def __init__(self, names: Optional[List[str]] = None) -> None:
         self.names = list(names or [])
 
@@ -280,6 +286,9 @@ class ClassNamesScan:
         >>> ClassNamesScan(source=[{"class": Label(value="dog")}, {"class": Label(value="cat")}]).class_names
         ['cat', 'dog']
     """
+
+    #: The socket type of each output a graph's drawing gives it.
+    sockets: ClassVar[Dict[str, str]] = {"class_names": "List[str]"}
 
     def __init__(self, source: Optional[Any] = None, key: str = "class") -> None:
         self.source = source

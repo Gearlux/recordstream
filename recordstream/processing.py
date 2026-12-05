@@ -32,7 +32,22 @@ import os
 from collections import deque
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from contextlib import nullcontext
-from typing import Any, Deque, Dict, Iterable, Iterator, List, Literal, Optional, Sequence, Sized, Tuple, Union, cast
+from typing import (
+    Any,
+    ClassVar,
+    Deque,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    Literal,
+    Optional,
+    Sequence,
+    Sized,
+    Tuple,
+    Union,
+    cast,
+)
 
 from annotated_types import Interval
 from confluid import configurable
@@ -117,6 +132,9 @@ class DatasetProcessor(ProgressReporting):
         stop: The first source index NOT built — the run builds source[start:stop]; None (default) builds to the
             source's end. A stop at or before the start builds nothing. The source must be indexable.
     """
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "runnable"
 
     def __init__(
         self,

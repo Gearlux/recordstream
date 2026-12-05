@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Union, cast
+from typing import Any, ClassVar, Dict, Iterator, List, Optional, Union, cast
 
 import confluid
 import numpy as np
@@ -131,6 +131,9 @@ class ZarrGroupSource(Storage, DataSource):
     Args:
         path: Path to the Zarr group written by ZarrGroupSink.
     """
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "source"
 
     def __init__(self, path: Union[str, Path] = "") -> None:
         # Partial / zero-arg: store config only; the group is opened lazily in open().
@@ -264,6 +267,9 @@ class ZarrBatchSource(Storage, DataSource):
     Args:
         path: Path to the Zarr store written by ZarrBatchSink (the directory holding the ``data`` array).
     """
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "source"
 
     def __init__(self, path: Union[str, Path] = "") -> None:
         # Partial / zero-arg: store config only; the array is opened lazily in open().

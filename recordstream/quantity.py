@@ -8,7 +8,7 @@ reference to it hands the setting the number itself, validated as any number is;
 :func:`recordstream.draws.parse_quantity`, the one rule a draw's ``low``/``high``/``step`` follow too.
 """
 
-from typing import Dict, Literal, Tuple
+from typing import ClassVar, Dict, Literal, Tuple
 
 from confluid import configurable
 
@@ -42,6 +42,9 @@ class Quantity(float):
         value: The number, with its unit or without: ``250k``, ``2.5 MSa/s``, ``1 MHz``, ``5 ms``, ``1e6``, 250000.
         kind: The kind of number — ``rate`` (Hz, Sa/s, S/s), ``frequency`` (Hz), ``time`` (s) or ``any``.
     """
+
+    #: The socket type of each output a graph's drawing gives it.
+    sockets: ClassVar[Dict[str, str]] = {"object": "number"}
 
     def __new__(cls, value: Written = "0", kind: QuantityKind = "any") -> "Quantity":
         # The reading happens here, not in __init__: a float's value is fixed when it is made. It is a pure function of
