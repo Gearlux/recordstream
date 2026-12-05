@@ -8,16 +8,16 @@ writes them; ``tests/test_mcp_rust_references.py`` fails when the file on disk i
 answers. A change of the server here therefore fails there first, and is carried over by writing the file again and
 making the Rust server agree.
 
-The ops are registered under ``twins.<Class>``: the Rust tests register theirs under the same names, declaring the
-same entries (``Label`` produces ``label``, ``Needs`` consumes it; the others declare none). Every path is written
-``{folder}/<name>``, and every time is ``None``.
+The ops and the source are registered under ``twins.<Class>``: the Rust tests register theirs under the same names,
+declaring the same entries (``Label`` produces ``label``, ``Needs`` consumes it; the others declare none). Every path is
+written ``{folder}/<name>``, and every time is ``None``.
 """
 
 import asyncio
 import json
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from confluid import configurable
 from mcp.types import CallToolResult
@@ -125,6 +125,23 @@ class Needs:
 
     def __call__(self, record: Record) -> Record:
         return {**record, "seen": record["label"]}
+
+
+@configurable(name="twins.Count", category="source")
+class Count:
+    """Count from zero: a record ``{number: i}`` for each ``i`` below ``stop``.
+
+    Args:
+        stop: Where the count stops.
+    """
+
+    __module__ = "twins"
+
+    def __init__(self, stop: int = 3) -> None:
+        self.stop = stop
+
+    def __iter__(self) -> Iterator[Record]:
+        return iter([{"number": float(i)} for i in range(self.stop)])
 
 
 NUMBERS = """\
@@ -238,6 +255,25 @@ contract: !class:recordstream.ops.contract.GraphContract
   outputs: {}
 """
 )
+STREAMED = """\
+counting: !class:twins.Count {stop: 2}
+stream: !class:recordstream.core.stream.Stream
+  source: !ref:counting
+  ops:
+    - !class:twins.Times {}
+    - !class:twins.Plus {amount: 0.5}
+"""
+WHOLE = """\
+!class:recordstream.core.stream.Stream
+ops:
+  - !class:twins.Times {}
+"""
+TWO_STREAMS = """\
+stream: !class:recordstream.core.stream.Stream
+  ops: [!class:twins.Times {}]
+other: !class:recordstream.core.stream.Stream
+  ops: [!class:twins.Plus {}]
+"""
 RECORD = {"number": 3.0, "label": "x", "values": [1, 2.5], "none": None, "flag": True, "count": 4}
 
 Call = Tuple[str, Dict[str, Any]]
@@ -249,6 +285,7 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
     branches = f"{FOLDER}/branches.yaml"
     described = f"{FOLDER}/described.yaml"
     contracted = f"{FOLDER}/contracted.yaml"
+    streamed = f"{FOLDER}/streamed.yaml"
     return [
         (
             "describe",
@@ -457,6 +494,46 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
                 ("rename_node", {"graph": contracted, "old": "extra", "new": "times"}),
                 ("remove_step", {"graph": contracted, "name": "times"}),
                 ("rename_node", {"graph": contracted, "old": "contract", "new": "need"}),
+            ],
+        ),
+        (
+            "stream",
+            {"streamed.yaml": STREAMED},
+            [
+                ("describe_graph", {"graph": streamed}),
+                ("run_graph", {"graph": streamed, "record": {"number": 1.0}}),
+                ("rerun_node", {"run": "run-1", "node": "stream.ops[1]", "params": {"amount": 2.0}}),
+                ("rerun_node", {"run": "run-1", "node": "stream.ops[2]"}),
+                ("set_param", {"graph": streamed, "node": "stream.ops[0]", "param": "factor", "value": 3.0}),
+                ("set_param", {"graph": streamed, "node": "stream.ops[1]", "param": "amout", "value": 3.0}),
+                ("set_param", {"graph": streamed, "node": "counting", "param": "stop", "value": 5}),
+                ("set_param", {"graph": streamed, "node": "stream.ops[9]", "param": "factor", "value": 3.0}),
+                ("rename_node", {"graph": streamed, "old": "stream.ops[0]", "new": "x"}),
+                ("rename_node", {"graph": streamed, "old": "counting", "new": "count"}),
+                ("run_graph", {"graph": streamed, "record": {"number": 1.0}}),
+            ],
+        ),
+        (
+            "stream_whole",
+            {"whole.yaml": WHOLE, "bare.yaml": "stream: !class:recordstream.core.stream.Stream {}\n"},
+            [
+                ("describe_graph", {"graph": f"{FOLDER}/bare.yaml"}),
+                ("run_graph", {"graph": f"{FOLDER}/bare.yaml", "record": {"number": 1.0}}),
+                ("describe_graph", {"graph": f"{FOLDER}/whole.yaml"}),
+                ("run_graph", {"graph": f"{FOLDER}/whole.yaml", "record": {"number": 1.0}}),
+                (
+                    "set_param",
+                    {"graph": f"{FOLDER}/whole.yaml", "node": "whole.ops[0]", "param": "factor", "value": 4.0},
+                ),
+                ("run_graph", {"graph": f"{FOLDER}/whole.yaml", "record": {"number": 1.0}}),
+            ],
+        ),
+        (
+            "stream_refused",
+            {"two.yaml": TWO_STREAMS, "none.yaml": "counting: !class:twins.Count {}\n"},
+            [
+                ("run_graph", {"graph": f"{FOLDER}/two.yaml", "record": {"number": 1.0}}),
+                ("run_graph", {"graph": f"{FOLDER}/none.yaml", "record": {"number": 1.0}}),
             ],
         ),
         (

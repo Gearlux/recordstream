@@ -12,8 +12,8 @@ is a plain `dict` of typed values: sources yield records, ONE per-record step-gr
 `Stream` / `JointStream` and `FlowGraph` (a `flow:` document), storage sinks write them. Entry point: the
 `recordstream` command (`run`, the default; `compute status` / `calibrate`). Depends on confluid, loggair, liquifai,
 numpy, Pillow, h5py, zarr, datasets, albumentations, psutil; `torch`, `keras`, `vision`, `notebook` are extras.
-A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record model, the step kernel, a `flow:`
-graph file loaded with its settings, its trace, and eight of the MCP server's tools as a library.
+A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record model, the step kernel, a graph file
+(`flow:` or a `Stream`) loaded with its settings, its trace, and eight of the MCP server's tools as a library.
 
 ## Structure
 
@@ -36,7 +36,7 @@ by topic: the record — `record-model`, `algorithm`, `kinds`, `image`, `augment
 `architecture`.
 
 `rust/Cargo.toml` joins `rust/recordstream` (`src/`: `value`, `resolve`, `flow`, `error`, `graph`, `settings`,
-`yamltext`, `trace`, `contract`, `session`, `document`, `mcp`; `examples/`; integration suites in `tests/`, the
+`yamltext`, `trace`, `contract`, `stream`, `session`, `document`, `mcp`; `examples/`; integration suites in `tests/`, the
 Python server's answers in `tests/references/`).
 
 ## Architecture decisions
@@ -415,9 +415,10 @@ Usage: [`docs/views.md`](docs/views.md). Say which "view" is meant: a view SOURC
 - **A graph file is `Graph` (§55, `rust/recordstream/tests/test_graph.rs`):** its settings rules are
   `flow/settings.py`'s and its refusals `flow/session.py`'s, word for word; a change to either is a change to both.
   Each step's op is built by confluid's registry under the Python class's dotted name (`#[configurable(name = …,
-  implements(recordstream::Op))]` in the op's crate) — never a name table in this crate. An object beside the flow
-  (`contract:`) is read, never built; an edit checks what it declares (`contract.rs`), its kinds against the item
-  types a domain crate registers (`register_item`).
+  implements(recordstream::Op))]` in the op's crate) — never a name table in this crate. A `Stream` document's ops
+  are its steps and every object at its top is built; an object beside a flow, and a contract anywhere, is read,
+  never built. An edit checks what a contract declares (`contract.rs`), its kinds against the item types a domain
+  crate registers (`register_item`).
 - **The graph tools are `mcp.rs` (§56):** their answers are the Python server's, held to
   `rust/recordstream/tests/references/mcp_answers.json`, which `tests/mcp_rust_references.py` writes
   (`python tests/mcp_rust_references.py`) and `tests/test_mcp_rust_references.py` keeps current. A change to

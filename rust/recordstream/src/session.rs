@@ -22,18 +22,68 @@ use crate::value::{Record, Value};
 /// One record's run through a graph: the tracer that ran it, under the graph's node names.
 #[derive(Debug)]
 pub struct GraphRun {
+    graph: PathBuf,
     tracer: Tracer,
+    /// What the graph puts before the tracer's node names: `""` for a `flow:`, `stream.` for the
+    /// ops of the stream under the key `stream`.
+    prefix: String,
 }
 
 impl GraphRun {
     /// Every node of the run, as the graph names it.
-    pub fn names(&self) -> Vec<&str> {
-        self.tracer.names()
+    pub fn names(&self) -> Vec<String> {
+        self.tracer
+            .names()
+            .into_iter()
+            .map(|name| format!("{}{name}", self.prefix))
+            .collect()
     }
 
-    /// The run as JSON: [`Tracer::to_json`].
+    /// The tracer's name of the node the graph calls `node`; refused naming the nodes there are.
+    fn engine_name<'a>(&self, node: &'a str) -> Result<&'a str, Error> {
+        match node.strip_prefix(self.prefix.as_str()) {
+            Some(local) if self.tracer.names().contains(&local) => Ok(local),
+            _ => Err(Error::Key(format!(
+                "{}: no node {} — the nodes are: {}",
+                self.graph.display(),
+                repr(node),
+                self.names().join(", ")
+            ))),
+        }
+    }
+
+    /// The run as JSON: [`Tracer::to_json`], every node under the graph's name for it.
     pub fn to_json(&self) -> Json {
-        self.tracer.to_json()
+        let mut answer = self.tracer.to_json();
+        if self.prefix.is_empty() {
+            return answer;
+        }
+        let named = |name: &mut Json| {
+            if let Json::String(text) = name {
+                *text = format!("{}{text}", self.prefix);
+            }
+        };
+        for list in ["nodes", "check"] {
+            for row in answer[list].as_array_mut().into_iter().flatten() {
+                for key in ["node", "parent"] {
+                    if let Some(name) = row.get_mut(key) {
+                        named(name);
+                    }
+                }
+                for name in row
+                    .get_mut("inner")
+                    .and_then(Json::as_array_mut)
+                    .into_iter()
+                    .flatten()
+                {
+                    named(name);
+                }
+            }
+        }
+        if let Some(paused) = answer.get_mut("paused_at") {
+            named(paused);
+        }
+        answer
     }
 }
 
@@ -134,9 +184,17 @@ pub fn run_graph(
     until: Option<&str>,
 ) -> Result<GraphRun, Error> {
     let loaded = Graph::load_with(graph, settings, params)?;
-    let mut run = GraphRun {
-        tracer: Tracer::new(loaded, &graph.to_string_lossy()),
+    let prefix = loaded.prefix.clone();
+    let place = match prefix.strip_suffix('.') {
+        Some(key) => format!("{}:{key}", graph.display()),
+        None => graph.to_string_lossy().into_owned(),
     };
+    let mut run = GraphRun {
+        graph: graph.to_path_buf(),
+        tracer: Tracer::new(loaded, &place),
+        prefix,
+    };
+    let until = until.map(|node| run.engine_name(node)).transpose()?;
     run.tracer.run(record, until)?;
     Ok(run)
 }
@@ -145,6 +203,7 @@ pub fn run_graph(
 /// the nodes before it keep what they made. Nothing is written. A value the node's class
 /// refuses is refused and the run stays as it was.
 pub fn rerun_node(run: &mut GraphRun, node: &str, params: &[(&str, Value)]) -> Result<(), Error> {
+    let node = run.engine_name(node)?;
     run.tracer.rerun_from(node, params)
 }
 

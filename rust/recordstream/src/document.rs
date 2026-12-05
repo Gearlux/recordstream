@@ -15,20 +15,32 @@ use indexmap::IndexMap;
 
 use crate::contract::GraphContract;
 use crate::error::{repr, repr_list, value_repr, Error};
-use crate::graph::{absolute, setting_nodes, Graph};
+use crate::graph::{absolute, setting_nodes, Graph, RESERVED_STEP_KEYS};
 use crate::session::read_text;
 use crate::settings::{
-    declared_settings, set_line, settings_path, spell, SettingNode, LOCKED, SETTINGS_ONLY,
+    declared_settings, set_line, settings_path, spell, SettingNode, GATE_PARAM, LOCKED,
+    SETTINGS_ONLY, WIRED_SLOTS,
 };
 use crate::trace::check_rows;
 use crate::value::Value;
 use crate::yamltext::{
     apply, compose, drop_pair_edit, insert_lines_edit, located, marker_start, one_line, pair,
-    pair_stop_line, remove_pair_edit, rename, replace_scalar_edit, set_kwarg, Edit, Node,
+    pair_stop_line, remove_pair_edit, rename, replace_scalar_edit, set_kwarg, Edit, Node, Yaml,
 };
 
 /// The synthetic node of a contract's host, drawn and never written (`HOST`).
 const HOST: &str = "<host>";
+
+/// The top-level keys that are never a node (`_TOP_LEVEL_NOT_NODES`).
+const TOP_LEVEL_NOT_NODES: [&str; 7] = [
+    "flow",
+    "outputs",
+    "app",
+    "include",
+    "import",
+    "default_scopes",
+    "scope_aliases",
+];
 
 /// The graph's name: its file's stem.
 fn stem(graph: &Path) -> String {
@@ -219,10 +231,14 @@ pub(crate) fn set_param(
     let file = graph.to_string_lossy();
     let text = read_text(graph)?;
     let root = composed(graph, &text)?;
-    let op = if node == HOST && node_names(root.as_ref()).contains(&HOST) {
+    let op = if node == HOST
+        && node_names(root.as_ref(), &stem(graph))
+            .iter()
+            .any(|name| name == HOST)
+    {
         None
     } else {
-        find(root.as_ref(), node)?.marker()
+        find(root.as_ref(), &stem(graph), node)?.marker()
     };
     let params: Vec<String> = op
         .and_then(|(_, op)| class_of(op))
@@ -313,23 +329,33 @@ fn cards_of(root: &Node) -> Vec<(&Node, &Node)> {
         .unwrap_or_default()
 }
 
-/// The graph's cards as nodes: each one's name, class and parameters (those confluid's registry
-/// knows for its class), in document order — what a description lists before the steps.
+/// The graph's nodes beside its flow steps as nodes — the objects at the top of the document
+/// (the document itself when it is one) and every marker inside them — each with its name, class
+/// and the parameters a value is typed into, in document order: what a description lists before
+/// the steps (`setting_nodes`).
 pub(crate) fn card_nodes(graph: &Path) -> Result<Vec<SettingNode>, Error> {
     let text = read_text(graph)?;
     let Some(root) = composed(graph, &text)? else {
         return Ok(Vec::new());
     };
-    Ok(cards_of(&root)
+    Ok(nodes_of(&root, &stem(graph))
         .into_iter()
-        .filter_map(|(name, value)| {
-            let class_path = class_of(value)?;
+        .filter(|(_, found)| !found.step)
+        .filter_map(|(name, found)| {
+            let class_path = class_of(found.value)?;
+            let contract = is_contract(found.value);
             let params = global_registry()
                 .input_specs(&class_path)
-                .map(|specs| specs.into_iter().map(|spec| spec.name).collect())
+                .map(|specs| {
+                    specs
+                        .into_iter()
+                        .map(|spec| spec.name)
+                        .filter(|param| contract || typed(found.value, param))
+                        .collect()
+                })
                 .unwrap_or_default();
             Some(SettingNode {
-                name: name.scalar()?.to_owned(),
+                name,
                 class_path,
                 params,
             })
@@ -337,12 +363,148 @@ pub(crate) fn card_nodes(graph: &Path) -> Result<Vec<SettingNode>, Error> {
         .collect())
 }
 
-/// A node of the graph: a card or a flow step, its key and its value.
+/// Whether a value is typed into the parameter `param` of the marker `value` (`_typed_params`):
+/// none of the step grammar's keys, the gate or a slot another node is wired into — by name, or
+/// because the document puts a marker or a reference there.
+fn typed(value: &Node, param: &str) -> bool {
+    let wired = |held: &Node| {
+        held.tag.is_some() && !held.tag.as_deref().is_some_and(|tag| tag.starts_with("!!"))
+    };
+    let in_document = value.get(param).is_some_and(|held| match &held.yaml {
+        Yaml::Seq(members) => wired(held) || members.iter().any(wired),
+        _ => wired(held),
+    });
+    !RESERVED_STEP_KEYS.contains(&param)
+        && param != GATE_PARAM
+        && !WIRED_SLOTS.contains(&param)
+        && !in_document
+}
+
+/// A node of the graph — a flow step, an object at the top of the document, or a marker inside
+/// one (`stream.source`, `stream.ops[1]`) — its key and its value. A marker inside another has
+/// no key of its own: its key is itself.
 #[derive(Clone, Copy)]
 struct Found<'a> {
     key: &'a Node,
     value: &'a Node,
     step: bool,
+    nested: bool,
+}
+
+/// Every node of the document, named as Python's `setting_nodes` names them, in its order: the
+/// document itself when it is a marker (under `stem`), each object at its top with the markers
+/// inside it, then the flow's steps.
+fn nodes_of<'a>(root: &'a Node, stem: &str) -> Vec<(String, Found<'a>)> {
+    let mut found = Vec::new();
+    if class_of(root).is_some() {
+        marker_nodes(stem.to_owned(), root, root, false, &mut found);
+        return found;
+    }
+    for (key, value) in root.pairs().unwrap_or_default() {
+        let Some(name) = key.scalar() else { continue };
+        if TOP_LEVEL_NOT_NODES.contains(&name) {
+            continue;
+        }
+        if class_of(value).is_some() {
+            marker_nodes(name.to_owned(), key, value, false, &mut found);
+            continue;
+        }
+        match &value.yaml {
+            Yaml::Map(pairs) => {
+                for (sub, item) in pairs {
+                    if let (Some(sub), Some(_)) = (sub.scalar(), class_of(item)) {
+                        marker_nodes(
+                            format!("{name}.{sub}"),
+                            sub_key(sub, pairs),
+                            item,
+                            true,
+                            &mut found,
+                        );
+                    }
+                }
+            }
+            Yaml::Seq(members) => {
+                for (index, item) in members.iter().enumerate() {
+                    if class_of(item).is_some() {
+                        marker_nodes(format!("{name}[{index}]"), item, item, true, &mut found);
+                    }
+                }
+            }
+            Yaml::Scalar(_) => {}
+        }
+    }
+    for (key, value) in steps_of(Some(root)) {
+        if let Some(name) = key.scalar() {
+            found.push((
+                name.to_owned(),
+                Found {
+                    key,
+                    value,
+                    step: true,
+                    nested: false,
+                },
+            ));
+        }
+    }
+    found
+}
+
+/// The key node of the pair `name` among `pairs`.
+fn sub_key<'a>(name: &str, pairs: &'a [(Node, Node)]) -> &'a Node {
+    pairs
+        .iter()
+        .find(|(key, _)| key.scalar() == Some(name))
+        .map(|(key, _)| key)
+        .expect("the pair is among the pairs")
+}
+
+/// The node of the marker `value` named `name`, then the nodes of the markers its values hold
+/// (`_Nodes.marker`).
+fn marker_nodes<'a>(
+    name: String,
+    key: &'a Node,
+    value: &'a Node,
+    nested: bool,
+    found: &mut Vec<(String, Found<'a>)>,
+) {
+    found.push((
+        name.clone(),
+        Found {
+            key,
+            value,
+            step: false,
+            nested,
+        },
+    ));
+    for (param, held) in value.pairs().unwrap_or_default() {
+        let Some(param) = param.scalar() else {
+            continue;
+        };
+        if RESERVED_STEP_KEYS.contains(&param) {
+            continue;
+        }
+        if class_of(held).is_some() {
+            marker_nodes(format!("{name}.{param}"), held, held, true, found);
+            continue;
+        }
+        match &held.yaml {
+            Yaml::Seq(members) => {
+                for (index, item) in members.iter().enumerate() {
+                    if class_of(item).is_some() {
+                        marker_nodes(format!("{name}.{param}[{index}]"), item, item, true, found);
+                    }
+                }
+            }
+            Yaml::Map(pairs) if held.tag.is_none() => {
+                for (sub, item) in pairs {
+                    if let (Some(sub), Some(_)) = (sub.scalar(), class_of(item)) {
+                        marker_nodes(format!("{name}.{param}.{sub}"), item, item, true, found);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 impl<'a> Found<'a> {
@@ -356,65 +518,61 @@ impl<'a> Found<'a> {
     }
 }
 
-/// Every node, in the order Python's model has them: the cards, the steps, and the synthetic
-/// `<host>` of a contract that declares inputs.
-fn node_names(root: Option<&Node>) -> Vec<&str> {
+/// Every node, in the order Python's model has them: the objects at the top with the markers
+/// inside them, the steps, and the synthetic `<host>` of a contract that declares inputs.
+fn node_names(root: Option<&Node>, stem: &str) -> Vec<String> {
     let Some(root) = root else {
         return Vec::new();
     };
-    let cards = cards_of(root);
-    let host = cards.iter().any(|(_, value)| {
+    let host = cards_of(root).iter().any(|(_, value)| {
         is_contract(value)
             && value
                 .get("inputs")
                 .and_then(Node::pairs)
                 .is_some_and(|pairs| !pairs.is_empty())
     });
-    let mut names: Vec<&str> = cards.iter().filter_map(|(name, _)| name.scalar()).collect();
-    names.extend(
-        steps_of(Some(root))
-            .iter()
-            .filter_map(|(name, _)| name.scalar()),
-    );
+    let mut names: Vec<String> = nodes_of(root, stem)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
     if host {
-        names.push(HOST);
+        names.push(HOST.to_owned());
     }
     names
 }
 
 /// The node `node`, refused naming the nodes there are (`Model.node`).
-fn find<'a>(root: Option<&'a Node>, node: &str) -> Result<Found<'a>, Error> {
-    let step = steps_of(root)
-        .into_iter()
-        .find(|(name, _)| name.scalar() == Some(node))
-        .map(|(key, value)| Found {
-            key,
-            value,
-            step: true,
-        });
-    let card = || {
-        root.map(cards_of)
-            .unwrap_or_default()
+fn find<'a>(root: Option<&'a Node>, stem: &str, node: &str) -> Result<Found<'a>, Error> {
+    root.and_then(|root| {
+        nodes_of(root, stem)
             .into_iter()
-            .find(|(name, _)| name.scalar() == Some(node))
-            .map(|(key, value)| Found {
-                key,
-                value,
-                step: false,
-            })
-    };
-    step.or_else(card).ok_or_else(|| {
+            .find(|(name, _)| name == node)
+            .map(|(_, found)| found)
+    })
+    .ok_or_else(|| {
         Error::Key(format!(
             "no node {} (the nodes are: {})",
             repr(node),
-            repr_list(node_names(root))
+            repr_list(node_names(root, stem).iter().map(String::as_str))
         ))
     })
 }
 
+/// Refuse to add or remove a member of a list: its place names it, and the members after it
+/// would be named again.
+fn refuse_member(found: Found, name: &str) -> Result<(), Error> {
+    if found.nested {
+        return Err(Error::Value(format!(
+            "{name} is a member of an object, not a flow step — the Rust server does not add or \
+             remove one"
+        )));
+    }
+    Ok(())
+}
+
 /// Refuse to write the synthetic `<host>` (`HOST_NOT_A_NODE`): it is drawn, never written.
-fn refuse_host(root: Option<&Node>, name: &str) -> Result<(), Error> {
-    if name == HOST && node_names(root).contains(&HOST) {
+fn refuse_host(root: Option<&Node>, stem: &str, name: &str) -> Result<(), Error> {
+    if name == HOST && node_names(root, stem).iter().any(|node| node == HOST) {
         return Err(Error::Value(format!(
             "{name} is the host's side of the graph, not a node of the document"
         )));
@@ -423,13 +581,13 @@ fn refuse_host(root: Option<&Node>, name: &str) -> Result<(), Error> {
 }
 
 /// Refuse a name another node has (`_refuse_taken`).
-fn refuse_taken(root: Option<&Node>, name: &str) -> Result<(), Error> {
-    let names = node_names(root);
-    if names.contains(&name) {
+fn refuse_taken(root: Option<&Node>, stem: &str, name: &str) -> Result<(), Error> {
+    let names = node_names(root, stem);
+    if names.iter().any(|node| node == name) {
         return Err(Error::Value(format!(
             "{} is already a node (the nodes are: {})",
             repr(name),
-            repr_list(names)
+            repr_list(names.iter().map(String::as_str))
         )));
     }
     Ok(())
@@ -511,7 +669,8 @@ pub(crate) fn add_step(
     refuse_locked(graph, &text)?;
     let root = composed(graph, &text)?;
     let steps = steps_of(root.as_ref());
-    let found = find(root.as_ref(), after)?;
+    let found = find(root.as_ref(), &stem(graph), after)?;
+    refuse_member(found, after)?;
     if !found.step {
         return Err(Error::Value(format!(
             "{} is not a flow step (the steps are: {})",
@@ -538,7 +697,7 @@ pub(crate) fn add_step(
             )))
         }
     };
-    refuse_taken(root.as_ref(), local)?;
+    refuse_taken(root.as_ref(), &stem(graph), local)?;
     let root = root.as_ref().expect("a graph with a step has a root");
     refuse_one_line(graph, &text, root, "add a step")?;
     let indent = " ".repeat(anchor_key.col - 1);
@@ -591,8 +750,9 @@ pub(crate) fn remove_step(graph: &Path, name: &str) -> Result<Vec<PathBuf>, Erro
     let text = read_text(graph)?;
     refuse_locked(graph, &text)?;
     let root = composed(graph, &text)?;
-    refuse_host(root.as_ref(), name)?;
-    let found = find(root.as_ref(), name)?;
+    refuse_host(root.as_ref(), &stem(graph), name)?;
+    let found = find(root.as_ref(), &stem(graph), name)?;
+    refuse_member(found, name)?;
     let root = root.as_ref().expect("a graph with a node has a root");
     if !found.step {
         return remove_card(graph, &text, found, name);
@@ -680,8 +840,8 @@ pub(crate) fn rename_node(graph: &Path, old: &str, new: &str) -> Result<Vec<Path
     let text = read_text(graph)?;
     refuse_locked(graph, &text)?;
     let root = composed(graph, &text)?;
-    refuse_host(root.as_ref(), old)?;
-    let loc = node_loc(graph, &text, find(root.as_ref(), old)?)?;
+    refuse_host(root.as_ref(), &stem(graph), old)?;
+    let loc = node_loc(graph, &text, find(root.as_ref(), &stem(graph), old)?)?;
     let local = match new.rsplit_once('/') {
         None => new,
         Some(("", tail)) => tail,
@@ -692,7 +852,7 @@ pub(crate) fn rename_node(graph: &Path, old: &str, new: &str) -> Result<Vec<Path
             )))
         }
     };
-    refuse_taken(root.as_ref(), local)?;
+    refuse_taken(root.as_ref(), &stem(graph), local)?;
     if old.contains('[') {
         return Err(Error::Value(format!(
             "{old} is a list member, named by its position — move it instead"

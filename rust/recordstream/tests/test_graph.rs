@@ -2,7 +2,8 @@
 //! class names the file gives, and one record run through it.
 //!
 //! Each test that has a Python twin names it. The twins are in `tests/test_flow_session.py`
-//! (`TestRunningAGraphOnARecord`, `TestDescribingAGraph`); the refusals are `flow/session.py`'s,
+//! (`TestRunningAGraphOnARecord`, `TestDescribingAGraph`) and, for a stream's records,
+//! `tests/test_typed_flow.py`; the refusals are `flow/session.py`'s,
 //! `flow/settings.py`'s and confluid's, word for word. The ops are the tests' own, as there.
 
 use std::fs;
@@ -10,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use confluid::configurable;
-use recordstream::{Error, Graph, Op, Record, Value};
+use recordstream::{Error, Graph, Op, Record, Source, Stream, Value};
 
 /// Multiply the record's `value`.
 #[configurable(name = "tests.Times", implements(recordstream::Op))]
@@ -46,6 +47,24 @@ impl Op for Plus {
         let value = record["value"].as_f64().unwrap();
         record.insert("value".into(), Value::from(value + self.amount));
         Ok(Some(record))
+    }
+}
+
+/// Count from zero: a record `{value: i}` for each `i` below `stop`.
+#[configurable(name = "tests.Count", implements(recordstream::Source))]
+#[derive(Debug)]
+pub struct Count {
+    #[confluid(default = 3)]
+    pub stop: i64,
+}
+
+impl Source for Count {
+    fn records(&mut self) -> Result<Box<dyn Iterator<Item = Result<Record, Error>> + Send>, Error> {
+        Ok(Box::new((0..self.stop).map(|i| {
+            let mut record = Record::new();
+            record.insert("value".into(), Value::from(i as f64));
+            Ok(record)
+        })))
     }
 }
 
@@ -341,4 +360,44 @@ fn a_fill_of_another_type_is_refused_naming_the_step_and_the_parameter() {
         error.contains("first") && error.contains("factor"),
         "{error}"
     );
+}
+
+/// The values of every record a stream written as `text` yields.
+fn streamed(text: &str) -> Vec<f64> {
+    let stream = confluid::load_as::<confluid::Shared<Stream>>(text).unwrap();
+    let stream = stream.read().unwrap();
+    stream
+        .records()
+        .unwrap()
+        .map(|record| record.unwrap()["value"].as_f64().unwrap())
+        .collect()
+}
+
+/// `test_typed_flow.py::TestRecordsThroughStream.test_stream_carries_record_dicts_verbatim`
+#[test]
+fn a_streams_records_run_through_its_ops_in_order() {
+    let text = "!class:recordstream.core.stream.Stream\nsource: !class:tests.Count {stop: 3}\nops:\n  - !class:tests.Times {}\n  - !class:tests.Plus {}\n";
+    assert_eq!(streamed(text), vec![1.0, 3.0, 5.0]);
+}
+
+/// `test_typed_flow.py::TestOneExecutor.test_an_empty_ops_list_is_the_identity`
+#[test]
+fn a_stream_without_ops_yields_its_sources_records() {
+    let text = "!class:recordstream.core.stream.Stream\nsource: !class:tests.Count {stop: 2}\n";
+    assert_eq!(streamed(text), vec![0.0, 1.0]);
+}
+
+/// `TestRunningAGraphOnARecord.test_a_streams_ops_run_and_are_named_as_the_graph_names_them`
+#[test]
+fn a_streams_ops_are_the_steps_named_by_their_place() {
+    let dir = folder();
+    let graph = write(
+        &dir,
+        "streamed.yaml",
+        "counting: !class:tests.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:tests.Times {}\n    - !class:tests.Plus {}\n",
+    );
+    let mut loaded = Graph::load(&graph).unwrap();
+    assert_eq!(loaded.step_names(), vec!["ops[0]", "ops[1]"]);
+    assert_eq!(loaded.class_of("ops[1]"), Some("tests.Plus"));
+    assert_eq!(value(&mut loaded, 1.5), 4.0);
 }

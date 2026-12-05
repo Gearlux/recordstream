@@ -4232,6 +4232,747 @@
    }
   },
   {
+   "name": "stream",
+   "files": {
+    "streamed.yaml": "counting: !class:twins.Count {stop: 2}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Times {}\n    - !class:twins.Plus {amount: 0.5}\n"
+   },
+   "calls": [
+    [
+     "describe_graph",
+     {
+      "graph": "{folder}/streamed.yaml"
+     },
+     {
+      "graph": "streamed",
+      "file": "{folder}/streamed.yaml",
+      "settings_file": "{folder}/streamed.settings.yaml",
+      "mode": "editable",
+      "nodes": [
+       {
+        "node": "counting",
+        "class": "twins.Count",
+        "params": [
+         "stop"
+        ]
+       },
+       {
+        "node": "stream",
+        "class": "recordstream.core.stream.Stream",
+        "params": [
+         "chunk_size",
+         "class_names"
+        ]
+       },
+       {
+        "node": "stream.ops[0]",
+        "class": "twins.Times",
+        "params": [
+         "factor"
+        ]
+       },
+       {
+        "node": "stream.ops[1]",
+        "class": "twins.Plus",
+        "params": [
+         "amount"
+        ]
+       }
+      ],
+      "settings": [],
+      "set": {},
+      "problems": []
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/streamed.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/streamed.yaml:stream",
+      "check": [
+       {
+        "node": "stream.ops[0]",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "stream.ops[1]",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "stream.ops[0]",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "stream.ops[1]",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 0.5
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 2.5
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 2.5
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "rerun_node",
+     {
+      "run": "run-1",
+      "node": "stream.ops[1]",
+      "params": {
+       "amount": 2.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/streamed.yaml:stream",
+      "check": [
+       {
+        "node": "stream.ops[0]",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "stream.ops[1]",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "stream.ops[0]",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "stream.ops[1]",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 1,
+        "ms": null,
+        "params": {
+         "amount": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 4.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 4.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "rerun_node",
+     {
+      "run": "run-1",
+      "node": "stream.ops[2]"
+     },
+     {
+      "error": "{folder}/streamed.yaml: no node 'stream.ops[2]' — the nodes are: stream.ops[0], stream.ops[1]"
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/streamed.yaml",
+      "node": "stream.ops[0]",
+      "param": "factor",
+      "value": 3.0
+     },
+     {
+      "node": "stream.ops[0]",
+      "files": [
+       "{folder}/streamed.yaml"
+      ]
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/streamed.yaml",
+      "node": "stream.ops[1]",
+      "param": "amout",
+      "value": 3.0
+     },
+     {
+      "error": "stream.ops[1] has no parameter 'amout' (its parameters are: ['amount'])"
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/streamed.yaml",
+      "node": "counting",
+      "param": "stop",
+      "value": 5
+     },
+     {
+      "node": "counting",
+      "files": [
+       "{folder}/streamed.yaml"
+      ]
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/streamed.yaml",
+      "node": "stream.ops[9]",
+      "param": "factor",
+      "value": 3.0
+     },
+     {
+      "error": "no node 'stream.ops[9]' (the nodes are: ['counting', 'stream', 'stream.ops[0]', 'stream.ops[1]'])"
+     }
+    ],
+    [
+     "rename_node",
+     {
+      "graph": "{folder}/streamed.yaml",
+      "old": "stream.ops[0]",
+      "new": "x"
+     },
+     {
+      "error": "stream.ops[0] is a list member, named by its position — move it instead"
+     }
+    ],
+    [
+     "rename_node",
+     {
+      "graph": "{folder}/streamed.yaml",
+      "old": "counting",
+      "new": "count"
+     },
+     {
+      "node": "count",
+      "files": [
+       "{folder}/streamed.yaml"
+      ]
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/streamed.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "run": "run-2",
+      "where": "{folder}/streamed.yaml:stream",
+      "check": [
+       {
+        "node": "stream.ops[0]",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "stream.ops[1]",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "stream.ops[0]",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 3.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "stream.ops[1]",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 0.5
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 3.5
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 3.5
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ]
+   ],
+   "after": {
+    "streamed.yaml": "count: !class:twins.Count {stop: 5}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:count\n  ops:\n    - !class:twins.Times {factor: 3.0}\n    - !class:twins.Plus {amount: 0.5}\n"
+   }
+  },
+  {
+   "name": "stream_whole",
+   "files": {
+    "whole.yaml": "!class:recordstream.core.stream.Stream\nops:\n  - !class:twins.Times {}\n",
+    "bare.yaml": "stream: !class:recordstream.core.stream.Stream {}\n"
+   },
+   "calls": [
+    [
+     "describe_graph",
+     {
+      "graph": "{folder}/bare.yaml"
+     },
+     {
+      "graph": "bare",
+      "file": "{folder}/bare.yaml",
+      "settings_file": "{folder}/bare.settings.yaml",
+      "mode": "editable",
+      "nodes": [
+       {
+        "node": "stream",
+        "class": "recordstream.core.stream.Stream",
+        "params": [
+         "chunk_size",
+         "class_names"
+        ]
+       }
+      ],
+      "settings": [],
+      "set": {},
+      "problems": []
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/bare.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/bare.yaml:stream",
+      "check": [],
+      "nodes": [],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 1.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "describe_graph",
+     {
+      "graph": "{folder}/whole.yaml"
+     },
+     {
+      "graph": "whole",
+      "file": "{folder}/whole.yaml",
+      "settings_file": "{folder}/whole.settings.yaml",
+      "mode": "editable",
+      "nodes": [
+       {
+        "node": "whole",
+        "class": "recordstream.core.stream.Stream",
+        "params": [
+         "chunk_size",
+         "class_names"
+        ]
+       },
+       {
+        "node": "whole.ops[0]",
+        "class": "twins.Times",
+        "params": [
+         "factor"
+        ]
+       }
+      ],
+      "settings": [],
+      "set": {},
+      "problems": []
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/whole.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "run": "run-2",
+      "where": "{folder}/whole.yaml:whole",
+      "check": [
+       {
+        "node": "whole.ops[0]",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "whole.ops[0]",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 2.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/whole.yaml",
+      "node": "whole.ops[0]",
+      "param": "factor",
+      "value": 4.0
+     },
+     {
+      "node": "whole.ops[0]",
+      "files": [
+       "{folder}/whole.yaml"
+      ]
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/whole.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "run": "run-3",
+      "where": "{folder}/whole.yaml:whole",
+      "check": [
+       {
+        "node": "whole.ops[0]",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "whole.ops[0]",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 4.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 4.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 4.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ]
+   ],
+   "after": {
+    "bare.yaml": "stream: !class:recordstream.core.stream.Stream {}\n",
+    "whole.yaml": "!class:recordstream.core.stream.Stream\nops:\n  - !class:twins.Times {factor: 4.0}\n"
+   }
+  },
+  {
+   "name": "stream_refused",
+   "files": {
+    "two.yaml": "stream: !class:recordstream.core.stream.Stream\n  ops: [!class:twins.Times {}]\nother: !class:recordstream.core.stream.Stream\n  ops: [!class:twins.Plus {}]\n",
+    "none.yaml": "counting: !class:twins.Count {}\n"
+   },
+   "calls": [
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/two.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "error": "{folder}/two.yaml: several streams (stream, other) — a record runs through one"
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/none.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "error": "{folder}/none.yaml: neither a flow: nor a Stream — there is nothing to run a record through"
+     }
+    ]
+   ],
+   "after": {
+    "none.yaml": "counting: !class:twins.Count {}\n",
+    "two.yaml": "stream: !class:recordstream.core.stream.Stream\n  ops: [!class:twins.Times {}]\nother: !class:recordstream.core.stream.Stream\n  ops: [!class:twins.Plus {}]\n"
+   }
+  },
+  {
    "name": "refusals",
    "files": {
     "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n"

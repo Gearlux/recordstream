@@ -3236,7 +3236,7 @@ constructors kept in this crate, or confluid's Rust registry, where each op crat
 Python class's dotted name (`#[configurable(name = "<module>.<Class>", implements(recordstream::Op))]`). The user
 chose the registry: one registry and one way to build on both sides, since a graph is a confluid document.
 
-**Decision.** `Graph` is `flow/session.py`'s `run_graph` for a `flow:` document.
+**Decision.** `Graph` is `flow/session.py`'s `run_graph` for a `flow:` document or a `Stream`.
 
 - `Graph::load_with(graph, settings, params)` reads the settings file (`settings`, else `<graph>.settings.yaml`
   beside the graph) as `load_graph` does: the graph's declared settings (`declared_settings`, over its flow steps),
@@ -3248,14 +3248,20 @@ chose the registry: one registry and one way to build on both sides, since a gra
   host's `contract:`, is read and never built: no Rust class need stand behind it. `Op` is therefore `Send + Sync`.
 - `fill(values)` hands the values to every op declaring all their names (the window to each op with `start_s` and
   `stop_s`), through confluid's slots, and says how many took them — what a Python host does by setting attributes.
+- A document holding one `Stream` — the whole document, or the object under one of its keys — is read as Python's
+  `_runs_through` reads it. Every object at its top is built by confluid (a contract apart), so `source: !ref:<key>`
+  is the object under that key, and the stream's ops are the steps, `ops[0]`, `ops[1]` …, which the graph calls
+  `<key>.ops[i]` (`<stem>.ops[i]` when the document is the stream). `Stream` and the trait `Source` are this crate's
+  (`stream.rs`): a stream runs its source's records through its ops on the same kernel, `Flow::linear`, where an
+  empty list hands the record back. Several streams, and none, are refused in Python's words.
 
 **Consequences.** A crate offers an op to graphs by one attribute line; the Rust op keeps its Python name, so the
 shipped file needs no Rust spelling. confluid's registry is filled when a program is linked, and the linker keeps a
 crate's registrations only with code of that crate the program uses: a host names the op crates it builds graphs
 with. Measured on a domain package's shipped two-step pane: its file, filled with seven windows and bands, answers in
 Rust what the Python graph answers, every note letter for letter and every number to 1e-9. The differences are rows
-of `docs/rust.md`: only a `flow:` document is read (no `Stream`, no subgraph, no `compute:` track), only flow steps
-are nodes.
+of `docs/rust.md`: a `flow:` document or a `Stream` is read (no subgraph, no `compute:` track), and a flow step is one
+node, its op's markers none.
 
 **Example.** `Graph`'s documentation (`cargo test --doc`, from `rust/`): an op registered, a graph file loaded,
 filled and run. Usage: [`rust.md`](rust.md).

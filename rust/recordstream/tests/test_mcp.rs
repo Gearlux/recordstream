@@ -4,7 +4,7 @@
 //! `tests/mcp_rust_references.py` (kept current by `tests/test_mcp_rust_references.py`): for each
 //! case, the files written into an empty folder, the tool calls made there and each answer, and
 //! the files afterwards. Each test below replays one case against [`Server`] and names it. The
-//! ops are the twins the reference file registers under `twins.<Class>`. Paths are written
+//! ops and the source are the twins the reference file registers under `twins.<Class>`. Paths are written
 //! `{folder}/<name>` and every time is `null` on both sides.
 
 use std::path::{Path, PathBuf};
@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use confluid::configurable;
 use recordstream::mcp::{serve_on, Server, INSTRUCTIONS, RUNS_KEPT};
-use recordstream::{register_item, Entries, Error, Item, Op, Record, Value};
+use recordstream::{register_item, Entries, Error, Item, Op, Record, Source, Value};
 use serde_json::{json, Value as Json};
 
 /// Multiply the number.
@@ -108,6 +108,24 @@ impl Op for Needs {
 
     fn consumes(&self) -> Option<Entries> {
         Some(Entries::from([("label".to_owned(), "Any".to_owned())]))
+    }
+}
+
+/// Count from zero: a record `{number: i}` for each `i` below `stop`.
+#[configurable(name = "twins.Count", implements(recordstream::Source))]
+#[derive(Debug)]
+pub struct Count {
+    #[confluid(default = 3)]
+    pub stop: i64,
+}
+
+impl Source for Count {
+    fn records(&mut self) -> Result<Box<dyn Iterator<Item = Result<Record, Error>> + Send>, Error> {
+        Ok(Box::new((0..self.stop).map(|i| {
+            let mut record = Record::new();
+            record.insert("number".into(), Value::from(i as f64));
+            Ok(record)
+        })))
     }
 }
 
@@ -372,6 +390,28 @@ fn an_edit_that_breaks_a_contracts_declaration_is_refused() {
     replay("contract_declared");
 }
 
+// Python: case "stream" (test_flow_session.py::TestStreams::
+// test_a_streams_ops_run_and_are_named_as_the_graph_names_them,
+// test_a_member_of_a_streams_ops_is_named_as_the_graph_names_it;
+// test_flow_document_document.py::test_a_stream_document_names_its_members_by_path_and_position)
+#[test]
+fn a_streams_ops_run_and_are_set_as_the_graph_names_them() {
+    replay("stream");
+}
+
+// Python: case "stream_whole" (the document is the stream: its members are named after the file)
+#[test]
+fn a_document_that_is_a_stream_names_its_ops_after_the_file() {
+    replay("stream_whole");
+}
+
+// Python: case "stream_refused" (test_flow_session.py::TestStreams, "neither a flow: nor a Stream";
+// several streams)
+#[test]
+fn a_document_with_several_streams_or_none_is_refused() {
+    replay("stream_refused");
+}
+
 // Python: case "refusals" (test_a_run_needs_a_record_or_a_file_and_not_both)
 #[test]
 fn a_run_refuses_in_band() {
@@ -459,6 +499,35 @@ fn a_parameter_the_class_does_not_have_keeps_the_run() {
         )
         .unwrap();
     assert_eq!(again["result"][0]["number"]["value"], json!(10.0));
+}
+
+// no Python twin: Python adds and removes a member of an op list (docs/rust.md, "Where it differs")
+#[test]
+fn a_member_of_an_op_list_is_neither_added_nor_removed() {
+    let made = folder();
+    let graph = made.join("streamed.yaml");
+    let text =
+        "stream: !class:recordstream.core.stream.Stream\n  ops:\n    - !class:twins.Times {}\n";
+    std::fs::write(&graph, text).unwrap();
+    let path = graph.to_string_lossy();
+    let mut server = Server::new();
+    let removed = server
+        .call_tool(
+            "remove_step",
+            &json!({"graph": path, "name": "stream.ops[0]"}),
+        )
+        .unwrap();
+    let added = server
+        .call_tool(
+            "add_step",
+            &json!({"graph": path, "name": "", "after": "stream.ops[0]", "class_path": "twins.Plus"}),
+        )
+        .unwrap();
+    let refusal = "stream.ops[0] is a member of an object, not a flow step — the Rust server does \
+                   not add or remove one";
+    assert_eq!(removed["error"], json!(refusal));
+    assert_eq!(added["error"], json!(refusal));
+    assert_eq!(std::fs::read_to_string(&graph).unwrap(), text);
 }
 
 // no Python twin: the words are Rust confluid's own

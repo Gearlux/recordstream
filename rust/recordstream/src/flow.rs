@@ -171,6 +171,20 @@ pub struct Flow {
 }
 
 impl Flow {
+    /// The chain of `steps`, each reading the one before it, giving back the last one's record
+    /// (Python's `linear_steps`, an `ops:` list's): with no step, the record handed in.
+    pub fn linear(steps: Vec<FlowStep>) -> Result<Self, Error> {
+        if steps.is_empty() {
+            return Ok(Self {
+                steps,
+                reads: Vec::new(),
+                outputs: 0,
+                linear: true,
+            });
+        }
+        Self::new(steps, None)
+    }
+
     /// The flow of `steps`, giving back the record of the step `outputs` (the last step when
     /// `None`). Every reference is checked here, before the first record.
     pub fn new(steps: Vec<FlowStep>, outputs: Option<&str>) -> Result<Self, Error> {
@@ -407,6 +421,9 @@ impl Flow {
         held: Vec<Option<Record>>,
         watch: &mut dyn Watch,
     ) -> Result<Watched, Error> {
+        if self.steps.is_empty() {
+            return Ok(Watched::Done(seed));
+        }
         let mut results = held;
         let mut remaining = self.remaining_from(start);
         // The last reader of a step's record takes it; an earlier one takes a copy (which shares

@@ -39,7 +39,8 @@ fn main() -> Result<(), Error> {
 | `find_item`, `find_entry` | the same, answering nothing where the others refuse |
 | `Op` | one operation on a record; a function `Record -> Result<Option<Record>, Error>` is one; `consumes` / `produces` declare the entries it reads and writes |
 | `FlowStep`, `Flow` | named steps with `from`, `merge_from` and `bind`, checked once and run record after record |
-| `Graph` | a `flow:` file with its settings file over it, each op built by confluid's registry under its Python class name |
+| `Graph` | a `flow:` or `Stream` file with its settings file over it, each op built by confluid's registry under its Python class name |
+| `Source`, `Stream` | what yields records, and a source's records run through ops: `Stream::records()` |
 | `Tracer` | one record's run through a `Graph`, each node's visit kept; one node run again with new parameters |
 | `session` | `describe_graph`, `run_graph`, `rerun_node`, `set_setting`, `set_param`, `add_step`, `remove_step`, `rename_node`: a graph file described, run, set and edited |
 | `mcp` | those eight as MCP tools over stdio, `mcp::serve()`, answering as `recordstream-mcp` does |
@@ -68,8 +69,8 @@ then serves the eight tools to an AI client over stdio.
   refused, naming the step and the bind.
 - A `bind` to an entry a step's record lacks is refused naming the step and the record's keys.
 - A copy of a record shares its arrays and items, so a branch copies no payload.
-- `Graph` reads a `flow:` document only, and builds only its steps: a `contract:` beside them is
-  read, never built. An edit checks what the contract declares, but not what needs wires: a slot
+- `Graph` reads a `flow:` document or a `Stream`. Beside a flow it builds only the steps: a
+  `contract:` there is read, never built; beside a stream every object is built, a contract apart. An edit checks what the contract declares, but not what needs wires: a slot
   nothing is wired into, a slot named like a parameter of a delivered object.
 - A trace checks the entries an op declares (`Op::consumes`, `Op::produces`); the kernel has no
   gates or reports to check. `in_place` is always `false`, and `changed` compares values. The MCP
@@ -77,8 +78,8 @@ then serves the eight tools to an AI client over stdio.
 
 ## What is not here yet
 
-The graph edit tools, subgraphs, a `Stream` document, steps that make several records of one, workers,
-compute tracks, sources and storage.
+The graph edit tools, subgraphs, adding or removing a member of an op list, steps that make several
+records of one, workers, compute tracks, the sources a dataset is read from, and storage.
 
 ## Checks
 

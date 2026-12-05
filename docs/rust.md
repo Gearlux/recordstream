@@ -66,9 +66,9 @@ fn main() -> Result<(), Error> {
 
 ## A graph file
 
-`Graph` reads a `flow:` document, the file Python reads, with its settings file over it. Each
-step's `op: !class:<name>` is built through confluid's registry: a crate offers an op to graphs by
-registering it under the Python class's dotted name.
+`Graph` reads a `flow:` document or a `Stream`, the file Python reads, with its settings file over
+it. Each step's `op: !class:<name>` is built through confluid's registry: a crate offers an op to
+graphs by registering it under the Python class's dotted name.
 
 ```rust
 use confluid::configurable;
@@ -113,6 +113,12 @@ fn main() -> Result<(), Error> {
 - `fill(values)` hands the values to every op that declares all their names, as a host fills a
   pane: the window to each op with `start_s` and `stop_s`. It answers how many ops took them.
 - `step_names()` and `class_of(step)` read the steps and the class each names.
+- A document holding one `Stream` (the whole document, or the object under one of its keys) runs a
+  record through the stream's ops. They are the steps `ops[0]`, `ops[1]` …; the tools name them as
+  the graph does, `stream.ops[0]`. Every object at the top of the document is built, a contract
+  apart, so `source: !ref:counting` is the object under `counting`. A source implements `Source`
+  and registers with `implements(recordstream::Source)`; `Stream::records()` runs its records
+  through the ops.
 - A `contract:` beside the flow is read and never built. What it declares is checked when a graph
   is edited: each slot's kind is a graph slot kind or a registered item type, and no name has two
   places. A domain crate registers its item types with `register_item::<T>()`.
@@ -234,10 +240,10 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | a `bind` to a parameter the op does not have | sets the attribute | refused, naming the step and the bind |
 | a `bind` to an entry the step's record lacks | a bare `KeyError` | refused, naming the step and the record's keys |
 | a branch reading a step a second time | a deep copy of the record | a copy that shares the arrays and the items |
-| a flow without steps | refused by `parse_flow`; an empty `ops:` list is the identity | refused |
-| a graph file | a `flow:` document, a `Stream`, subgraphs, `compute:` tracks | a `flow:` document only; a `compute:` key is refused |
-| a graph's nodes (`describe_graph`, the edits) | every `!class:` marker, nested ones and the included files' too | the objects at the top of the document, then the flow's steps |
-| an object beside the flow (`contract:`) | built | read, never built |
+| a graph file | a `flow:` document, a `Stream`, subgraphs, `compute:` tracks | a `flow:` document or a `Stream`; a `compute:` key is refused |
+| a graph's nodes (`describe_graph`, the edits) | every `!class:` marker, nested ones and the included files' too | every `!class:` marker of the file, nested ones too, but a flow step is one node, its op's markers none |
+| an object at the top of the document | built | built beside a `Stream`, a contract apart; beside a `flow:` read, never built |
+| a stream without a source, iterated | Python's `TypeError` | refused: `the stream has no source to read records from` |
 | a host fills the window and the band | sets the built ops' attributes | `Graph::fill`, through confluid's slots |
 | a value for one run (`params`) or one set (`set_param`) | dumped by PyYAML into the line | a text spelled as PyYAML spells it, a line break double-quoted on one line; a number spelled by the crate |
 | a trace's check | the entries an op declares, its gate (`requires`, `flags`), its `reports`, an op declaring types | the entries an op declares (`Op::consumes`, `Op::produces`); the kernel has no gates or reports, and an op declares names |
@@ -247,7 +253,7 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | a rerun with a parameter the class lacks | the constructor's refusal | `<graph>:<node>: <Op> takes no parameter '<name>' (its parameters are: …)` |
 | a value the class refuses (`set_setting`, `set_param`, `rerun_node`) | pydantic's words | Rust confluid's words |
 | a class that cannot be found (`add_step`) | the derived model's problem | Rust confluid's words |
-| a step edit (`add_step`, `remove_step`, `rename_node`) | a step of any level, a member of an op list, a card | a step of the flow, an object at the top of the document |
+| a step edit (`add_step`, `remove_step`, `rename_node`) | a step of any level, a member of an op list, a card | a step of the flow, an object at the top of the document; adding or removing a member of an object is refused: `<node> is a member of an object, not a flow step — the Rust server does not add or remove one` |
 | removing an object at the top (`remove_step`) | every `!ref:` that reads it goes with it | its lines go; a `!ref:` that reads it makes the graph fail to load, and the edit is refused |
 | an edit's check (`set_param`, the step edits) | the edited graph's model derived and checked; refused when it gains a problem | the edited graph loaded and, with a contract, its declaration checked and its chain checked from the contract's inputs; refused when it gains a refusal |
 | a contract's slot nothing is wired into, a slot named like a parameter of a delivered object | refused | not checked: the crate has no wires |
@@ -259,7 +265,7 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 
 ## What is not there yet
 
-The edit tools of cards and wires (`add_node`, `add_wire`, `remove_wire`), a trace of a subgraph, subgraphs, a `Stream` document, steps that make several records of one, workers,
+The edit tools of cards and wires (`add_node`, `add_wire`, `remove_wire`), a trace of a subgraph, subgraphs, adding or removing a member of an op list, steps that make several records of one, workers,
 compute tracks, sources and storage.
 
 ## Checks
