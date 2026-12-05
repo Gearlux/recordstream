@@ -33,6 +33,8 @@ fn main() -> Result<(), Error> {
 | `Value` | nothing, a truth value, a number, a text, a list, a mapping, an `Array` or a typed item |
 | `Array` | an array of any shape: `float32`, `float64`, `complex64` or `complex128`; a copy shares its elements |
 | `Item` | a typed value a domain defines, named as its Python class is |
+| `register_item`, `item_type_names` | the item types a contract's slots may declare |
+| `GraphContract` | what a graph takes from its host and gives it; `check_declaration` refuses a declaration that cannot work |
 | `resolve_item`, `resolve_entry` | the entry an op reads: a named field, else the first of the type |
 | `find_item`, `find_entry` | the same, answering nothing where the others refuse |
 | `Op` | one operation on a record; a function `Record -> Result<Option<Record>, Error>` is one; `consumes` / `produces` declare the entries it reads and writes |
@@ -67,7 +69,8 @@ then serves the eight tools to an AI client over stdio.
 - A `bind` to an entry a step's record lacks is refused naming the step and the record's keys.
 - A copy of a record shares its arrays and items, so a branch copies no payload.
 - `Graph` reads a `flow:` document only, and builds only its steps: a `contract:` beside them is
-  read, never built.
+  read, never built. An edit checks what the contract declares, but not what needs wires: a slot
+  nothing is wired into, a slot named like a parameter of a delivered object.
 - A trace checks the entries an op declares (`Op::consumes`, `Op::produces`); the kernel has no
   gates or reports to check. `in_place` is always `false`, and `changed` compares values. The MCP
   server serves no tool for cards and wires and reads no file as a record.

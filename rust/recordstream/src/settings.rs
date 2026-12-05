@@ -7,7 +7,7 @@ use indexmap::IndexMap;
 
 use crate::error::Error;
 use crate::value::Value;
-use crate::yamltext::{compose, Node, Yaml};
+use crate::yamltext::{compose, spell_text, Node, Yaml};
 
 /// The suffix of a graph's settings file (`view.yaml` → `view.settings.yaml`).
 pub(crate) const SETTINGS_SUFFIX: &str = ".settings.yaml";
@@ -579,8 +579,14 @@ fn replaced(text: &str, value: &Node, spelled: &str) -> String {
     )
 }
 
-/// One-line YAML for a value: what a settings line carries after the `:` (`spell`).
+/// One-line YAML for a value: what a settings line carries after the `:` (`spell`), its texts
+/// spelled as PyYAML spells them ([`spell_text`]).
 pub(crate) fn spell(value: &Value) -> Result<String, Error> {
+    spelled(value, false)
+}
+
+/// `value` spelled; `flow` inside a flow collection.
+fn spelled(value: &Value, flow: bool) -> Result<String, Error> {
     Ok(match value {
         Value::Null => "null".to_owned(),
         Value::Bool(flag) => flag.to_string(),
@@ -590,21 +596,22 @@ pub(crate) fn spell(value: &Value) -> Result<String, Error> {
             if *number > 0.0 { ".inf" } else { "-.inf" }.to_owned()
         }
         Value::Float(number) => format!("{number:?}"),
-        Value::Text(text) => format!("'{}'", text.replace('\'', "''")),
+        Value::Text(text) => spell_text(text, flow),
         Value::List(members) => {
-            let spelled: Result<Vec<String>, Error> = members.iter().map(spell).collect();
+            let spelled: Result<Vec<String>, Error> =
+                members.iter().map(|member| spelled(member, true)).collect();
             format!("[{}]", spelled?.join(", "))
         }
         Value::Map(record) => {
-            let mut spelled = Vec::with_capacity(record.len());
+            let mut members = Vec::with_capacity(record.len());
             for (key, member) in record {
-                spelled.push(format!(
+                members.push(format!(
                     "{}: {}",
-                    spell(&Value::from(key.as_str()))?,
-                    spell(member)?
+                    spell_text(key, true),
+                    spelled(member, true)?
                 ));
             }
-            format!("{{{}}}", spelled.join(", "))
+            format!("{{{}}}", members.join(", "))
         }
         other => {
             return Err(Error::Type(format!(

@@ -3287,14 +3287,18 @@ chose the library and a domain program.
 - `session.rs`: `describe_graph`, `run_graph`, `rerun_node`, `set_setting` of `flow/session.py`. The settings
   module now reads the graph's mode and its located problems (`declared_settings`) and the entries a settings file
   sets (`read_settings`), as Python's do.
-- `document.rs`: `set_param`, `add_step`, `remove_step` and `rename_node` of `flow/document.py`'s `Graph`, for the
-  flow's own steps. The step edits patch the text as Python's do (`yamltext.rs`: a step's lines inserted or removed,
-  every step reference and `!ref:` renamed). A setting goes to the settings file; any other
-  parameter is patched where the marker writes it (`yamltext.rs`: `set_kwarg`, the marker located at its tag as
-  confluid locates it), every other byte kept. Python checks an edit by deriving the edited graph's model and refusing
-  a gained problem (`_commit`); that model is not in the crate, so here the edited graph must LOAD — its settings
-  read, every op built — and may keep, never gain, a refusal the graph had before. The user chose this check now and
-  the model's full check as the next step.
+- `document.rs`: `set_param`, `add_step`, `remove_step` and `rename_node` of `flow/document.py`'s `Graph`. A node
+  is an object at the top of the document (a card: `contract:`, any `!class:` value beside `flow:`) or a step of the
+  flow, in Python's order, with the synthetic `<host>` of a contract that declares inputs. The step edits patch the
+  text as Python's do (`yamltext.rs`: a step's lines inserted or removed, every step reference and `!ref:`
+  renamed). A setting goes to the settings file; any other parameter is patched where the marker writes it
+  (`yamltext.rs`: `set_kwarg`, the marker located at its tag as confluid locates it, a value spelled as PyYAML
+  spells it), every other byte kept. Python checks an edit by deriving the edited graph's model and refusing a
+  gained problem (`_commit`). The model's sockets and wires are not in the crate, so here the problems are the
+  edited graph's refusal to LOAD (its settings read, every op built), else, with a contract, its declaration
+  refused (`contract.rs`: `GraphContract::check_declaration`, a kind checked against the graph slot kinds and the
+  item types a domain crate registers with `register_item`) and its chain refused from the contract's inputs. The
+  problems are compared without their locations and counted, as Python compares them.
 - `mcp.rs`: `Server::call_tool` answers a tool as `_in_band` does, `{"error": ...}` for a refusal; `serve_on` speaks
   JSON-RPC a line at a time (the `initialize` handshake, `tools/list`, `tools/call`). The tools' descriptions and
   schemas are the Python server's, word for word.
@@ -3305,8 +3309,10 @@ sides, declaring the same entries) and writes each answer with the times left ou
 `rust/recordstream/tests/test_mcp.rs` replays them and finds every answer equal. Where an answer cannot be the same
 is a row of `docs/rust.md`: the check reads entries only (the kernel has no gates), `in_place` is always `false` (an
 op takes its record by value),
-`changed` compares values, not objects, and a typed item is summarised by its text. The edit tools of cards and wires
-(`add_node`, `add_wire`, `remove_wire`) are not served yet: they need the model's sockets and wires.
+`changed` compares values, not objects, and a typed item is summarised by its text. What needs the wires is not
+checked yet: a contract slot nothing is wired into, a slot named like a parameter of a delivered object. The edit
+tools of cards and wires (`add_node`, `add_wire`, `remove_wire`) are not served yet: they need the model's sockets
+and wires.
 
 **Example.** `rust/recordstream/tests/test_mcp.rs::the_server_speaks_json_rpc_over_lines`. Usage:
 [`rust.md`](rust.md).

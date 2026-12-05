@@ -22,6 +22,7 @@
 //! # Ok::<(), Error>(())
 //! ```
 
+mod contract;
 mod document;
 mod error;
 mod flow;
@@ -34,9 +35,10 @@ mod trace;
 mod value;
 mod yamltext;
 
+pub use contract::GraphContract;
 pub use error::{Error, StepReferenceError};
 pub use flow::{Entries, Flow, FlowStep, Op};
 pub use graph::Graph;
 pub use resolve::{find_entry, find_item, resolve_entry, resolve_item, Resolve};
 pub use trace::Tracer;
-pub use value::{Array, DynItem, Item, Record, Value};
+pub use value::{item_type_names, register_item, Array, DynItem, Item, Record, Value};

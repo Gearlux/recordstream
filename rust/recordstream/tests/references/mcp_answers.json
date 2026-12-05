@@ -3894,6 +3894,344 @@
    }
   },
   {
+   "name": "contract_declared",
+   "files": {
+    "contracted.yaml": "extra: !class:twins.Times {}\nflow:\n  label:\n    op: !class:twins.Label {}\n  need:\n    op: !class:twins.Needs {}\n    from: label\noutputs: need\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  inputs: {number: float}\n  outputs: {}\n"
+   },
+   "calls": [
+    [
+     "describe_graph",
+     {
+      "graph": "{folder}/contracted.yaml"
+     },
+     {
+      "graph": "contracted",
+      "file": "{folder}/contracted.yaml",
+      "settings_file": "{folder}/contracted.settings.yaml",
+      "mode": "editable",
+      "nodes": [
+       {
+        "node": "extra",
+        "class": "twins.Times",
+        "params": [
+         "factor"
+        ]
+       },
+       {
+        "node": "contract",
+        "class": "recordstream.ops.contract.GraphContract",
+        "params": [
+         "name",
+         "inputs",
+         "outputs",
+         "records",
+         "optional",
+         "optional_records"
+        ]
+       },
+       {
+        "node": "label",
+        "class": "twins.Label",
+        "params": [
+         "text"
+        ]
+       },
+       {
+        "node": "need",
+        "class": "twins.Needs",
+        "params": [
+         "note"
+        ]
+       }
+      ],
+      "settings": [],
+      "set": {},
+      "problems": []
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/contracted.yaml",
+      "node": "absent",
+      "param": "x",
+      "value": 1
+     },
+     {
+      "error": "no node 'absent' (the nodes are: ['extra', 'contract', 'label', 'need', '<host>'])"
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/contracted.yaml",
+      "node": "contract",
+      "param": "kinds",
+      "value": {}
+     },
+     {
+      "error": "contract has no parameter 'kinds' (its parameters are: ['name', 'inputs', 'outputs', 'records', 'optional', 'optional_records'])"
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/contracted.yaml",
+      "node": "extra",
+      "param": "factor",
+      "value": 4.0
+     },
+     {
+      "node": "extra",
+      "files": [
+       "{folder}/contracted.yaml"
+      ]
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/contracted.yaml",
+      "node": "contract",
+      "param": "inputs",
+      "value": {
+       "number": "Nope"
+      }
+     },
+     {
+      "error": "contract.inputs = {'number': 'Nope'} refused at {folder}/contracted.yaml:9:11: labelled: input 'number' declares the type 'Nope', which is neither a graph slot type (Stream, Source, Sink, Op, Record, List[str], str, int, float, bool) nor a registered item type at {folder}/contracted.yaml:9:11"
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/contracted.yaml",
+      "node": "contract",
+      "param": "optional",
+      "value": {
+       "x": "Nope"
+      }
+     },
+     {
+      "error": "contract.optional = {'x': 'Nope'} refused at {folder}/contracted.yaml:9:11: labelled: optional 'x' declares the type 'Nope', which is neither a graph slot type (Stream, Source, Sink, Op, Record, List[str], str, int, float, bool) nor a registered item type at {folder}/contracted.yaml:9:11"
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/contracted.yaml",
+      "node": "contract",
+      "param": "optional",
+      "value": {
+       "x": "Image"
+      }
+     },
+     {
+      "node": "contract",
+      "files": [
+       "{folder}/contracted.yaml"
+      ]
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/contracted.yaml",
+      "node": "contract",
+      "param": "records",
+      "value": {
+       "x": "str"
+      }
+     },
+     {
+      "error": "contract.records = {'x': 'str'} refused at {folder}/contracted.yaml:9:11: labelled: 'x' is declared both as an output and as a record entry — they are wired into the same place, so give them different names at {folder}/contracted.yaml:9:11"
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/contracted.yaml",
+      "node": "contract",
+      "param": "optional_records",
+      "value": {
+       "x": "str"
+      }
+     },
+     {
+      "error": "contract.optional_records = {'x': 'str'} refused at {folder}/contracted.yaml:9:11: labelled: 'x' is declared both as an output and as a record entry — they are wired into the same place, so give them different names at {folder}/contracted.yaml:9:11"
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/contracted.yaml",
+      "node": "contract",
+      "param": "name",
+      "value": "other"
+     },
+     {
+      "node": "contract",
+      "files": [
+       "{folder}/contracted.yaml"
+      ]
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/contracted.yaml",
+      "node": "contract",
+      "param": "records",
+      "value": {
+       "y": "str"
+      }
+     },
+     {
+      "node": "contract",
+      "files": [
+       "{folder}/contracted.yaml"
+      ]
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/contracted.yaml",
+      "node": "contract",
+      "param": "optional",
+      "value": {
+       "y": "str"
+      }
+     },
+     {
+      "error": "contract.optional = {'y': 'str'} refused at {folder}/contracted.yaml:9:11: other: 'y' is declared both as an output and as a record entry — they are wired into the same place, so give them different names at {folder}/contracted.yaml:9:11"
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/contracted.yaml",
+      "node": "contract",
+      "param": "optional_records",
+      "value": {
+       "y": "str"
+      }
+     },
+     {
+      "error": "contract.optional_records = {'y': 'str'} refused at {folder}/contracted.yaml:9:11: other: 'y' is declared both as a record entry and as an optional one — a record must carry it or may lack it, so give it one place at {folder}/contracted.yaml:9:11"
+     }
+    ],
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/contracted.yaml",
+      "name": "contract"
+     },
+     {
+      "error": "contract is the graph's root — it says what the graph takes and gives; it can't be removed"
+     }
+    ],
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/contracted.yaml",
+      "name": "<host>"
+     },
+     {
+      "error": "<host> is the host's side of the graph, not a node of the document"
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/contracted.yaml",
+      "node": "<host>",
+      "param": "x",
+      "value": 1
+     },
+     {
+      "error": "<host> has no parameter 'x' (its parameters are: [])"
+     }
+    ],
+    [
+     "rename_node",
+     {
+      "graph": "{folder}/contracted.yaml",
+      "old": "<host>",
+      "new": "host"
+     },
+     {
+      "error": "<host> is the host's side of the graph, not a node of the document"
+     }
+    ],
+    [
+     "add_step",
+     {
+      "graph": "{folder}/contracted.yaml",
+      "name": "n",
+      "after": "extra",
+      "class_path": "twins.Times"
+     },
+     {
+      "error": "'extra' is not a flow step (the steps are: ['label', 'need'])"
+     }
+    ],
+    [
+     "add_step",
+     {
+      "graph": "{folder}/contracted.yaml",
+      "name": "extra",
+      "after": "label",
+      "class_path": "twins.Times"
+     },
+     {
+      "error": "'extra' is already a node (the nodes are: ['extra', 'contract', 'label', 'need', '<host>'])"
+     }
+    ],
+    [
+     "rename_node",
+     {
+      "graph": "{folder}/contracted.yaml",
+      "old": "extra",
+      "new": "times"
+     },
+     {
+      "node": "times",
+      "files": [
+       "{folder}/contracted.yaml"
+      ]
+     }
+    ],
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/contracted.yaml",
+      "name": "times"
+     },
+     {
+      "node": "times",
+      "files": [
+       "{folder}/contracted.yaml"
+      ]
+     }
+    ],
+    [
+     "rename_node",
+     {
+      "graph": "{folder}/contracted.yaml",
+      "old": "contract",
+      "new": "need"
+     },
+     {
+      "error": "'need' is already a node (the nodes are: ['contract', 'label', 'need', '<host>'])"
+     }
+    ]
+   ],
+   "after": {
+    "contracted.yaml": "flow:\n  label:\n    op: !class:twins.Label {}\n  need:\n    op: !class:twins.Needs {}\n    from: label\noutputs: need\ncontract: !class:recordstream.ops.contract.GraphContract\n  records: {y: str}\n  optional: {x: Image}\n  name: other\n  inputs: {number: float}\n  outputs: {}\n"
+   }
+  },
+  {
    "name": "refusals",
    "files": {
     "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n"

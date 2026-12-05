@@ -27,7 +27,16 @@ from recordstream import Record, mcp_server
 DATA = Path(__file__).resolve().parent.parent / "rust" / "recordstream" / "tests" / "references"
 FILE = DATA / "mcp_answers.json"
 #: The tools the Rust server has.
-RUST_TOOLS = ("describe_graph", "run_graph", "rerun_node", "set_setting", "set_param", "add_step", "remove_step", "rename_node")
+RUST_TOOLS = (
+    "describe_graph",
+    "run_graph",
+    "rerun_node",
+    "set_setting",
+    "set_param",
+    "add_step",
+    "remove_step",
+    "rename_node",
+)
 FOLDER = "{folder}"
 
 
@@ -210,12 +219,25 @@ flow:
     from: label
 outputs: need
 """
-ROOTED = LABELLED + """\
+ROOTED = (
+    LABELLED
+    + """\
 contract: !class:recordstream.ops.contract.GraphContract
   name: labelled
   inputs: {number: Any}
   outputs: {}
 """
+)
+CONTRACTED = (
+    "extra: !class:twins.Times {}\n"
+    + LABELLED
+    + """\
+contract: !class:recordstream.ops.contract.GraphContract
+  name: labelled
+  inputs: {number: float}
+  outputs: {}
+"""
+)
 RECORD = {"number": 3.0, "label": "x", "values": [1, 2.5], "none": None, "flag": True, "count": 4}
 
 Call = Tuple[str, Dict[str, Any]]
@@ -226,6 +248,7 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
     numbers = f"{FOLDER}/numbers.yaml"
     branches = f"{FOLDER}/branches.yaml"
     described = f"{FOLDER}/described.yaml"
+    contracted = f"{FOLDER}/contracted.yaml"
     return [
         (
             "describe",
@@ -321,7 +344,13 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
             [
                 (
                     "add_step",
-                    {"graph": numbers, "name": "mid", "after": "first", "class_path": "twins.Plus", "params": {"amount": 10.0}},
+                    {
+                        "graph": numbers,
+                        "name": "mid",
+                        "after": "first",
+                        "class_path": "twins.Plus",
+                        "params": {"amount": 10.0},
+                    },
                 ),
                 ("add_step", {"graph": numbers, "name": "tail", "after": "then", "class_path": "twins.Times"}),
                 ("add_step", {"graph": numbers, "name": "first", "after": "then", "class_path": "twins.Times"}),
@@ -344,7 +373,11 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
         ),
         (
             "rename_node",
-            {"branches.yaml": BRANCHES, "numbers.yaml": NUMBERS, "numbers.settings.yaml": "flow.first.op.factor: 5.0\n"},
+            {
+                "branches.yaml": BRANCHES,
+                "numbers.yaml": NUMBERS,
+                "numbers.settings.yaml": "flow.first.op.factor: 5.0\n",
+            },
             [
                 ("rename_node", {"graph": branches, "old": "first", "new": "start"}),
                 ("rename_node", {"graph": branches, "old": "side", "new": "keep"}),
@@ -359,7 +392,10 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
             "edits_locked",
             {"locked.yaml": LOCKED},
             [
-                ("add_step", {"graph": f"{FOLDER}/locked.yaml", "name": "x", "after": "first", "class_path": "twins.Times"}),
+                (
+                    "add_step",
+                    {"graph": f"{FOLDER}/locked.yaml", "name": "x", "after": "first", "class_path": "twins.Times"},
+                ),
                 ("remove_step", {"graph": f"{FOLDER}/locked.yaml", "name": "then"}),
                 ("rename_node", {"graph": f"{FOLDER}/locked.yaml", "old": "then", "new": "last"}),
             ],
@@ -379,8 +415,48 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
             {"rooted.yaml": ROOTED},
             [
                 ("remove_step", {"graph": f"{FOLDER}/rooted.yaml", "name": "label"}),
-                ("add_step", {"graph": f"{FOLDER}/rooted.yaml", "name": "again", "after": "label", "class_path": "twins.Needs"}),
+                (
+                    "add_step",
+                    {"graph": f"{FOLDER}/rooted.yaml", "name": "again", "after": "label", "class_path": "twins.Needs"},
+                ),
                 ("rename_node", {"graph": f"{FOLDER}/rooted.yaml", "old": "label", "new": "first"}),
+            ],
+        ),
+        (
+            "contract_declared",
+            {"contracted.yaml": CONTRACTED},
+            [
+                ("describe_graph", {"graph": contracted}),
+                ("set_param", {"graph": contracted, "node": "absent", "param": "x", "value": 1}),
+                ("set_param", {"graph": contracted, "node": "contract", "param": "kinds", "value": {}}),
+                ("set_param", {"graph": contracted, "node": "extra", "param": "factor", "value": 4.0}),
+                (
+                    "set_param",
+                    {"graph": contracted, "node": "contract", "param": "inputs", "value": {"number": "Nope"}},
+                ),
+                ("set_param", {"graph": contracted, "node": "contract", "param": "optional", "value": {"x": "Nope"}}),
+                ("set_param", {"graph": contracted, "node": "contract", "param": "optional", "value": {"x": "Image"}}),
+                ("set_param", {"graph": contracted, "node": "contract", "param": "records", "value": {"x": "str"}}),
+                (
+                    "set_param",
+                    {"graph": contracted, "node": "contract", "param": "optional_records", "value": {"x": "str"}},
+                ),
+                ("set_param", {"graph": contracted, "node": "contract", "param": "name", "value": "other"}),
+                ("set_param", {"graph": contracted, "node": "contract", "param": "records", "value": {"y": "str"}}),
+                ("set_param", {"graph": contracted, "node": "contract", "param": "optional", "value": {"y": "str"}}),
+                (
+                    "set_param",
+                    {"graph": contracted, "node": "contract", "param": "optional_records", "value": {"y": "str"}},
+                ),
+                ("remove_step", {"graph": contracted, "name": "contract"}),
+                ("remove_step", {"graph": contracted, "name": "<host>"}),
+                ("set_param", {"graph": contracted, "node": "<host>", "param": "x", "value": 1}),
+                ("rename_node", {"graph": contracted, "old": "<host>", "new": "host"}),
+                ("add_step", {"graph": contracted, "name": "n", "after": "extra", "class_path": "twins.Times"}),
+                ("add_step", {"graph": contracted, "name": "extra", "after": "label", "class_path": "twins.Times"}),
+                ("rename_node", {"graph": contracted, "old": "extra", "new": "times"}),
+                ("remove_step", {"graph": contracted, "name": "times"}),
+                ("rename_node", {"graph": contracted, "old": "contract", "new": "need"}),
             ],
         ),
         (

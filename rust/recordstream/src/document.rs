@@ -11,17 +11,24 @@
 use std::path::{Path, PathBuf};
 
 use confluid::global_registry;
+use indexmap::IndexMap;
 
+use crate::contract::GraphContract;
 use crate::error::{repr, repr_list, value_repr, Error};
 use crate::graph::{absolute, setting_nodes, Graph};
 use crate::session::read_text;
-use crate::settings::{declared_settings, set_line, settings_path, spell, LOCKED, SETTINGS_ONLY};
+use crate::settings::{
+    declared_settings, set_line, settings_path, spell, SettingNode, LOCKED, SETTINGS_ONLY,
+};
 use crate::trace::check_rows;
 use crate::value::Value;
 use crate::yamltext::{
     apply, compose, drop_pair_edit, insert_lines_edit, located, marker_start, one_line, pair,
     pair_stop_line, remove_pair_edit, rename, replace_scalar_edit, set_kwarg, Edit, Node,
 };
+
+/// The synthetic node of a contract's host, drawn and never written (`HOST`).
+const HOST: &str = "<host>";
 
 /// The graph's name: its file's stem.
 fn stem(graph: &Path) -> String {
@@ -54,53 +61,90 @@ fn where_free(message: &str) -> String {
         .join(" ")
 }
 
-/// The entries a graph's contract declares the host hands in (its `inputs:`), or `None` for a
-/// graph without a contract — whose host provides whatever its steps read, so its chain is never
-/// refused for an entry (`_Builder.provided`).
-fn contract_inputs(text: &str) -> Option<Vec<String>> {
-    let root = compose(text).ok()??;
-    let contract = root.pairs()?.iter().map(|(_, value)| value).find(|value| {
-        class_of(value).is_some_and(|class| class.rsplit('.').next() == Some("GraphContract"))
-    })?;
-    Some(
-        contract
-            .get("inputs")
+/// The graph's contract — the top-level object of class `GraphContract` — read from its text,
+/// with where its marker stands; `None` for a graph without one.
+fn contract_in(graph: &Path, text: &str) -> Result<Option<(GraphContract, String)>, Error> {
+    let Some(root) = compose(text).ok().flatten() else {
+        return Ok(None);
+    };
+    let Some((key, value)) = cards_of(&root)
+        .into_iter()
+        .find(|(_, value)| is_contract(value))
+    else {
+        return Ok(None);
+    };
+    let slots = |param: &str| -> IndexMap<String, String> {
+        value
+            .get(param)
             .and_then(Node::pairs)
             .map(|pairs| {
                 pairs
                     .iter()
-                    .filter_map(|(key, _)| key.scalar().map(str::to_owned))
+                    .filter_map(|(slot, kind)| {
+                        Some((
+                            slot.scalar()?.to_owned(),
+                            kind.scalar().unwrap_or("").to_owned(),
+                        ))
+                    })
                     .collect()
             })
-            .unwrap_or_default(),
-    )
+            .unwrap_or_default()
+    };
+    let contract = GraphContract {
+        name: value
+            .get("name")
+            .and_then(Node::scalar)
+            .unwrap_or("")
+            .to_owned(),
+        inputs: slots("inputs"),
+        outputs: slots("outputs"),
+        records: slots("records"),
+        optional: slots("optional"),
+        optional_records: slots("optional_records"),
+    };
+    let loc = located(
+        &absolute(graph)?.to_string_lossy(),
+        text,
+        marker_start(text, key, value),
+    );
+    Ok(Some((contract, loc)))
 }
 
-/// The problem of the graph — its text `text` (`None`: its file) with the settings text `held`
-/// (`None`: its file): its refusal to load, else the chain's refusal when it has a contract.
-fn problem(
-    graph: &Path,
-    text: Option<&str>,
-    held: Option<String>,
-) -> Result<Option<String>, Error> {
+/// Whether the object is a graph contract: its class is `GraphContract`.
+fn is_contract(value: &Node) -> bool {
+    class_of(value).is_some_and(|class| class.rsplit('.').next() == Some("GraphContract"))
+}
+
+/// The problems of the graph — its text `text` (`None`: its file) with the settings text `held`
+/// (`None`: its file) — in Python's order (`check`): its refusal to load alone, else, when it has
+/// a contract, the contract's declaration refused and the chain refused with the contract's
+/// inputs provided. A graph without a contract has its host provide whatever a step reads, so its
+/// chain is never refused for an entry (`_Builder.provided`).
+fn problems(graph: &Path, text: Option<&str>, held: Option<String>) -> Result<Vec<String>, Error> {
     let loaded = match Graph::load_texts(graph, text, &settings_path(graph), held) {
         Ok(loaded) => loaded,
-        Err(refused) => return Ok(Some(refused.to_string())),
+        Err(refused) => return Ok(vec![refused.to_string()]),
     };
     let text = match text {
         Some(text) => text.to_owned(),
         None => read_text(graph)?,
     };
-    let Some(provided) = contract_inputs(&text) else {
-        return Ok(None);
+    let Some((contract, loc)) = contract_in(graph, &text)? else {
+        return Ok(Vec::new());
     };
-    let provided: Vec<&str> = provided.iter().map(String::as_str).collect();
-    Ok(check_rows(&loaded, &provided, &graph.to_string_lossy()).1)
+    let mut found = Vec::new();
+    if let Err(refused) = contract.check_declaration() {
+        found.push(format!("{refused} at {loc}"));
+    }
+    let provided: Vec<&str> = contract.inputs.keys().map(String::as_str).collect();
+    found.extend(check_rows(&loaded, &provided, &graph.to_string_lossy()).1);
+    Ok(found)
 }
 
 /// Check the candidate — the graph's text `text` (`None`: its file) with the settings text
 /// `held` (`None`: its file) — and refuse it, naming `what` at `loc`, when it gains a problem
-/// the graph as it is does not have (`_commit`): it does not load, or its chain is refused.
+/// the graph as it is does not have (`_commit`, problems compared without their locations and
+/// counted): it does not load, its contract's declaration is refused, or its chain is.
 fn check(
     graph: &Path,
     text: Option<&str>,
@@ -108,20 +152,35 @@ fn check(
     what: &str,
     loc: &str,
 ) -> Result<(), Error> {
-    let Some(after) = problem(graph, text, held)? else {
+    let after = problems(graph, text, held)?;
+    if after.is_empty() {
         return Ok(());
-    };
-    if let Some(before) = problem(graph, None, None)? {
-        if where_free(&before) == where_free(&after) {
-            return Ok(());
+    }
+    let mut before: Vec<String> = problems(graph, None, None)?
+        .iter()
+        .map(|problem| where_free(problem))
+        .collect();
+    let mut gained = Vec::new();
+    for problem in after {
+        match before.iter().position(|kept| *kept == where_free(&problem)) {
+            Some(at) => {
+                before.remove(at);
+            }
+            None => gained.push(problem),
         }
+    }
+    if gained.is_empty() {
+        return Ok(());
     }
     let at = if loc.is_empty() {
         String::new()
     } else {
         format!(" at {loc}")
     };
-    Err(Error::Value(format!("{what} refused{at}: {after}")))
+    Err(Error::Value(format!(
+        "{what} refused{at}: {}",
+        gained.join("; ")
+    )))
 }
 
 /// Write `text` to `file` unless the disk holds it already; the file when it was written.
@@ -160,9 +219,11 @@ pub(crate) fn set_param(
     let file = graph.to_string_lossy();
     let text = read_text(graph)?;
     let root = composed(graph, &text)?;
-    let steps = steps_of(root.as_ref());
-    let (_, step) = find(&steps, node)?;
-    let op = pair(step, "op");
+    let op = if node == HOST && node_names(root.as_ref()).contains(&HOST) {
+        None
+    } else {
+        find(root.as_ref(), node)?.marker()
+    };
     let params: Vec<String> = op
         .and_then(|(_, op)| class_of(op))
         .and_then(|class| global_registry().input_specs(&class).ok())
@@ -238,24 +299,152 @@ fn steps_of(root: Option<&Node>) -> Vec<(&Node, &Node)> {
         .unwrap_or_default()
 }
 
-/// The names of the steps.
-fn names<'a>(steps: &[(&'a Node, &'a Node)]) -> Vec<&'a str> {
-    steps.iter().filter_map(|(name, _)| name.scalar()).collect()
+/// The objects at the top of the document beside `flow:` — each key whose value is a class's
+/// marker, a card — in document order.
+fn cards_of(root: &Node) -> Vec<(&Node, &Node)> {
+    root.pairs()
+        .map(|pairs| {
+            pairs
+                .iter()
+                .filter(|(key, value)| key.scalar() != Some("flow") && class_of(value).is_some())
+                .map(|(key, value)| (key, value))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
-/// The step `node`, refused naming the nodes there are (`Model.node`).
-fn find<'a>(steps: &[(&'a Node, &'a Node)], node: &str) -> Result<(&'a Node, &'a Node), Error> {
-    steps
-        .iter()
-        .find(|(name, _)| name.scalar() == Some(node))
-        .copied()
-        .ok_or_else(|| {
-            Error::Key(format!(
-                "no node {} (the nodes are: {})",
-                repr(node),
-                repr_list(names(steps))
-            ))
+/// The graph's cards as nodes: each one's name, class and parameters (those confluid's registry
+/// knows for its class), in document order — what a description lists before the steps.
+pub(crate) fn card_nodes(graph: &Path) -> Result<Vec<SettingNode>, Error> {
+    let text = read_text(graph)?;
+    let Some(root) = composed(graph, &text)? else {
+        return Ok(Vec::new());
+    };
+    Ok(cards_of(&root)
+        .into_iter()
+        .filter_map(|(name, value)| {
+            let class_path = class_of(value)?;
+            let params = global_registry()
+                .input_specs(&class_path)
+                .map(|specs| specs.into_iter().map(|spec| spec.name).collect())
+                .unwrap_or_default();
+            Some(SettingNode {
+                name: name.scalar()?.to_owned(),
+                class_path,
+                params,
+            })
         })
+        .collect())
+}
+
+/// A node of the graph: a card or a flow step, its key and its value.
+#[derive(Clone, Copy)]
+struct Found<'a> {
+    key: &'a Node,
+    value: &'a Node,
+    step: bool,
+}
+
+impl<'a> Found<'a> {
+    /// The marker its parameters are set on: a step's `op`, a card itself.
+    fn marker(&self) -> Option<(&'a Node, &'a Node)> {
+        if self.step {
+            pair(self.value, "op")
+        } else {
+            Some((self.key, self.value))
+        }
+    }
+}
+
+/// Every node, in the order Python's model has them: the cards, the steps, and the synthetic
+/// `<host>` of a contract that declares inputs.
+fn node_names(root: Option<&Node>) -> Vec<&str> {
+    let Some(root) = root else {
+        return Vec::new();
+    };
+    let cards = cards_of(root);
+    let host = cards.iter().any(|(_, value)| {
+        is_contract(value)
+            && value
+                .get("inputs")
+                .and_then(Node::pairs)
+                .is_some_and(|pairs| !pairs.is_empty())
+    });
+    let mut names: Vec<&str> = cards.iter().filter_map(|(name, _)| name.scalar()).collect();
+    names.extend(
+        steps_of(Some(root))
+            .iter()
+            .filter_map(|(name, _)| name.scalar()),
+    );
+    if host {
+        names.push(HOST);
+    }
+    names
+}
+
+/// The node `node`, refused naming the nodes there are (`Model.node`).
+fn find<'a>(root: Option<&'a Node>, node: &str) -> Result<Found<'a>, Error> {
+    let step = steps_of(root)
+        .into_iter()
+        .find(|(name, _)| name.scalar() == Some(node))
+        .map(|(key, value)| Found {
+            key,
+            value,
+            step: true,
+        });
+    let card = || {
+        root.map(cards_of)
+            .unwrap_or_default()
+            .into_iter()
+            .find(|(name, _)| name.scalar() == Some(node))
+            .map(|(key, value)| Found {
+                key,
+                value,
+                step: false,
+            })
+    };
+    step.or_else(card).ok_or_else(|| {
+        Error::Key(format!(
+            "no node {} (the nodes are: {})",
+            repr(node),
+            repr_list(node_names(root))
+        ))
+    })
+}
+
+/// Refuse to write the synthetic `<host>` (`HOST_NOT_A_NODE`): it is drawn, never written.
+fn refuse_host(root: Option<&Node>, name: &str) -> Result<(), Error> {
+    if name == HOST && node_names(root).contains(&HOST) {
+        return Err(Error::Value(format!(
+            "{name} is the host's side of the graph, not a node of the document"
+        )));
+    }
+    Ok(())
+}
+
+/// Refuse a name another node has (`_refuse_taken`).
+fn refuse_taken(root: Option<&Node>, name: &str) -> Result<(), Error> {
+    let names = node_names(root);
+    if names.contains(&name) {
+        return Err(Error::Value(format!(
+            "{} is already a node (the nodes are: {})",
+            repr(name),
+            repr_list(names)
+        )));
+    }
+    Ok(())
+}
+
+/// Where the node is located: a card's marker, a step's as [`step_loc`] has it.
+fn node_loc(graph: &Path, text: &str, found: Found) -> Result<String, Error> {
+    if found.step {
+        return step_loc(graph, text, found.value);
+    }
+    Ok(located(
+        &absolute(graph)?.to_string_lossy(),
+        text,
+        marker_start(text, found.key, found.value),
+    ))
 }
 
 /// Where the step is located, as its node is: its op's marker, else its own mapping.
@@ -322,7 +511,15 @@ pub(crate) fn add_step(
     refuse_locked(graph, &text)?;
     let root = composed(graph, &text)?;
     let steps = steps_of(root.as_ref());
-    let (anchor_key, anchor) = find(&steps, after)?;
+    let found = find(root.as_ref(), after)?;
+    if !found.step {
+        return Err(Error::Value(format!(
+            "{} is not a flow step (the steps are: {})",
+            repr(after),
+            repr_list(steps.iter().filter_map(|(name, _)| name.scalar()))
+        )));
+    }
+    let (anchor_key, anchor) = (found.key, found.value);
     if name.is_empty() {
         return Err(Error::Value(format!(
             "a new flow step needs a name — after {}, it has none",
@@ -341,13 +538,7 @@ pub(crate) fn add_step(
             )))
         }
     };
-    if names(&steps).contains(&local) {
-        return Err(Error::Value(format!(
-            "{} is already a node (the nodes are: {})",
-            repr(local),
-            repr_list(names(&steps))
-        )));
-    }
+    refuse_taken(root.as_ref(), local)?;
     let root = root.as_ref().expect("a graph with a step has a root");
     refuse_one_line(graph, &text, root, "add a step")?;
     let indent = " ".repeat(anchor_key.col - 1);
@@ -400,9 +591,14 @@ pub(crate) fn remove_step(graph: &Path, name: &str) -> Result<Vec<PathBuf>, Erro
     let text = read_text(graph)?;
     refuse_locked(graph, &text)?;
     let root = composed(graph, &text)?;
-    let steps = steps_of(root.as_ref());
-    let (key, step) = find(&steps, name)?;
-    let root = root.as_ref().expect("a graph with a step has a root");
+    refuse_host(root.as_ref(), name)?;
+    let found = find(root.as_ref(), name)?;
+    let root = root.as_ref().expect("a graph with a node has a root");
+    if !found.step {
+        return remove_card(graph, &text, found, name);
+    }
+    let steps = steps_of(Some(root));
+    let (key, step) = (found.key, found.value);
     refuse_one_line(graph, &text, root, "remove a step")?;
     let position = steps
         .iter()
@@ -430,7 +626,10 @@ pub(crate) fn remove_step(graph: &Path, name: &str) -> Result<Vec<PathBuf>, Erro
     }
     let output = match root.get("outputs").and_then(Node::scalar) {
         Some(spelled) if !spelled.is_empty() => spelled,
-        _ => names(&steps).last().copied().unwrap_or_default(),
+        _ => steps
+            .last()
+            .and_then(|(last, _)| last.scalar())
+            .unwrap_or_default(),
     };
     if output == name {
         let Some(upstream) = &upstream else {
@@ -453,16 +652,36 @@ pub(crate) fn remove_step(graph: &Path, name: &str) -> Result<Vec<PathBuf>, Erro
     Ok(written(graph, &patched)?.into_iter().collect())
 }
 
-/// Rename the step `old` to `new` and write it (`Graph.rename_node`): its key, and every
+/// Remove the card `found`, named `name`, and write it (`_remove_card`): its key's lines go. The
+/// graph's contract is refused: it says what the graph takes and gives.
+fn remove_card(graph: &Path, text: &str, found: Found, name: &str) -> Result<Vec<PathBuf>, Error> {
+    if is_contract(found.value) {
+        return Err(Error::Value(format!(
+            "{name} is the graph's root — it says what the graph takes and gives; it can't be \
+             removed"
+        )));
+    }
+    let patched = apply(text, &[remove_pair_edit(text, found.key, found.value)]);
+    let what = format!("remove_step {}", repr(name));
+    check(
+        graph,
+        Some(&patched),
+        None,
+        &what,
+        &node_loc(graph, text, found)?,
+    )?;
+    Ok(written(graph, &patched)?.into_iter().collect())
+}
+
+/// Rename the node `old` to `new` and write it (`Graph.rename_node`): its key, and every
 /// `from:` / `merge_from:` / `bind:` / `!ref:` / `outputs:` that names it. A settings line
 /// naming the old step is not rewritten: the rename is refused while one does.
 pub(crate) fn rename_node(graph: &Path, old: &str, new: &str) -> Result<Vec<PathBuf>, Error> {
     let text = read_text(graph)?;
     refuse_locked(graph, &text)?;
     let root = composed(graph, &text)?;
-    let steps = steps_of(root.as_ref());
-    let (_, step) = find(&steps, old)?;
-    let loc = step_loc(graph, &text, step)?;
+    refuse_host(root.as_ref(), old)?;
+    let loc = node_loc(graph, &text, find(root.as_ref(), old)?)?;
     let local = match new.rsplit_once('/') {
         None => new,
         Some(("", tail)) => tail,
@@ -473,13 +692,7 @@ pub(crate) fn rename_node(graph: &Path, old: &str, new: &str) -> Result<Vec<Path
             )))
         }
     };
-    if names(&steps).contains(&local) {
-        return Err(Error::Value(format!(
-            "{} is already a node (the nodes are: {})",
-            repr(local),
-            repr_list(names(&steps))
-        )));
-    }
+    refuse_taken(root.as_ref(), local)?;
     if old.contains('[') {
         return Err(Error::Value(format!(
             "{old} is a list member, named by its position — move it instead"
@@ -490,7 +703,7 @@ pub(crate) fn rename_node(graph: &Path, old: &str, new: &str) -> Result<Vec<Path
             "{old} is nested and named by the slot it fills — rename the slot's owner instead"
         )));
     }
-    let root = root.as_ref().expect("a graph with a step has a root");
+    let root = root.as_ref().expect("a graph with a node has a root");
     let patched = rename(&text, root, old, local);
     let what = format!("rename {} to {}", repr(old), repr(local));
     check(graph, Some(&patched), None, &what, &loc)?;

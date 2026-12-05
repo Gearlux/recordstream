@@ -4,8 +4,9 @@
 //! type is the value's own. There is no container around it and no type field beside it.
 
 use std::any::Any;
+use std::collections::BTreeSet;
 use std::fmt::Debug;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use indexmap::IndexMap;
 use ndarray::{ArcArray, ArrayD, IxDyn};
@@ -53,6 +54,42 @@ impl<T: Item> DynItem for T {
     fn as_any(&self) -> &dyn Any {
         self
     }
+}
+
+/// The registered item type names (`items._ITEM_TYPES`).
+static ITEM_TYPES: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+
+/// Register `T` as an item type (`register_item`): its name becomes a kind a graph contract may
+/// declare for a slot.
+///
+/// ```
+/// use recordstream::{item_type_names, register_item, Item};
+///
+/// #[derive(Debug)]
+/// struct Tone;
+///
+/// impl Item for Tone {
+///     const NAME: &'static str = "Tone";
+/// }
+///
+/// register_item::<Tone>();
+/// assert!(item_type_names().contains(&"Tone"));
+/// ```
+pub fn register_item<T: Item>() {
+    ITEM_TYPES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(T::NAME);
+}
+
+/// The registered item type names, sorted (`item_type_names`).
+pub fn item_type_names() -> Vec<&'static str> {
+    ITEM_TYPES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .iter()
+        .copied()
+        .collect()
 }
 
 /// An array of any shape. A copy shares its elements.

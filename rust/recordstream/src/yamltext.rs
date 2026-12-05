@@ -574,8 +574,447 @@ pub(crate) fn rename(text: &str, root: &Node, old: &str, new: &str) -> String {
     apply(text, &edits)
 }
 
+/// One-line YAML for a text (`spell`, PyYAML's choice of style): bare when it reads back as the
+/// same text, else single-quoted, else double-quoted with PyYAML's escapes. `flow` is a text
+/// inside a flow collection, where `,[]{}` and `:` / `?` anywhere refuse the bare style. A text
+/// with a line break is written double-quoted on one line.
+pub(crate) fn spell_text(text: &str, flow: bool) -> String {
+    let analysis = analyze(text);
+    let bare = if flow {
+        analysis.flow_plain
+    } else {
+        analysis.block_plain
+    };
+    if bare && !resolves_implicitly(text) {
+        return text.to_owned();
+    }
+    if analysis.single_quoted {
+        return format!("'{}'", text.replace('\'', "''"));
+    }
+    double_quoted(text)
+}
+
+/// What a text allows (PyYAML's `analyze_scalar`).
+struct Analysis {
+    flow_plain: bool,
+    block_plain: bool,
+    single_quoted: bool,
+}
+
+fn is_break(ch: char) -> bool {
+    matches!(ch, '\n' | '\u{85}' | '\u{2028}' | '\u{2029}')
+}
+
+fn is_blank(ch: Option<char>) -> bool {
+    ch.map_or(true, |ch| {
+        matches!(ch, '\0' | ' ' | '\t' | '\r') || is_break(ch)
+    })
+}
+
+fn analyze(text: &str) -> Analysis {
+    if text.is_empty() {
+        return Analysis {
+            flow_plain: false,
+            block_plain: true,
+            single_quoted: true,
+        };
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let last = chars.len() - 1;
+    let (mut flow_indicators, mut block_indicators) = (false, false);
+    if text.starts_with("---") || text.starts_with("...") {
+        (flow_indicators, block_indicators) = (true, true);
+    }
+    let (mut line_breaks, mut special) = (false, false);
+    let (mut leading, mut trailing, mut break_space, mut space_break) =
+        (false, false, false, false);
+    let (mut previous_space, mut previous_break) = (false, false);
+    let mut preceded_by_blank = true;
+    for (index, &ch) in chars.iter().enumerate() {
+        let followed_by_blank = is_blank(chars.get(index + 1).copied());
+        if index == 0 {
+            if "#,[]{}&*!|>'\"%@`".contains(ch) {
+                (flow_indicators, block_indicators) = (true, true);
+            }
+            if ch == '?' || ch == ':' {
+                flow_indicators = true;
+                block_indicators |= followed_by_blank;
+            }
+            if ch == '-' && followed_by_blank {
+                (flow_indicators, block_indicators) = (true, true);
+            }
+        } else {
+            if ",?[]{}".contains(ch) {
+                flow_indicators = true;
+            }
+            if ch == ':' {
+                flow_indicators = true;
+                block_indicators |= followed_by_blank;
+            }
+            if ch == '#' && preceded_by_blank {
+                (flow_indicators, block_indicators) = (true, true);
+            }
+        }
+        line_breaks |= is_break(ch);
+        special |= !(ch == '\n' || (' '..='~').contains(&ch));
+        if ch == ' ' {
+            leading |= index == 0;
+            trailing |= index == last;
+            break_space |= previous_break;
+            (previous_space, previous_break) = (true, false);
+        } else if is_break(ch) {
+            leading |= index == 0;
+            trailing |= index == last;
+            space_break |= previous_space;
+            (previous_space, previous_break) = (false, true);
+        } else {
+            (previous_space, previous_break) = (false, false);
+        }
+        preceded_by_blank = is_blank(Some(ch));
+    }
+    let plain = !(leading || trailing || break_space || space_break || special || line_breaks);
+    Analysis {
+        flow_plain: plain && !flow_indicators,
+        block_plain: plain && !block_indicators,
+        single_quoted: !(break_space || space_break || special || line_breaks),
+    }
+}
+
+/// `text` double-quoted with PyYAML's escapes (`write_double_quoted`, unicode not allowed).
+fn double_quoted(text: &str) -> String {
+    let mut out = String::from("\"");
+    for ch in text.chars() {
+        let escaped = match ch {
+            '\0' => "0",
+            '\u{7}' => "a",
+            '\u{8}' => "b",
+            '\t' => "t",
+            '\n' => "n",
+            '\u{b}' => "v",
+            '\u{c}' => "f",
+            '\r' => "r",
+            '\u{1b}' => "e",
+            '"' => "\"",
+            '\\' => "\\",
+            '\u{85}' => "N",
+            '\u{a0}' => "_",
+            '\u{2028}' => "L",
+            '\u{2029}' => "P",
+            ' '..='~' => {
+                out.push(ch);
+                continue;
+            }
+            _ => {
+                let code = u32::from(ch);
+                out.push_str(&match code {
+                    0..=0xFF => format!("\\x{code:02X}"),
+                    0x100..=0xFFFF => format!("\\u{code:04X}"),
+                    _ => format!("\\U{code:08X}"),
+                });
+                continue;
+            }
+        };
+        out.push('\\');
+        out.push_str(escaped);
+    }
+    out.push('"');
+    out
+}
+
+/// Whether a bare `text` reads back as something else than a text — a bool, a number, null, a
+/// date, `<<` or `=` (PyYAML's implicit resolvers).
+fn resolves_implicitly(text: &str) -> bool {
+    matches!(
+        text,
+        "" | "~"
+            | "null"
+            | "Null"
+            | "NULL"
+            | "<<"
+            | "="
+            | "yes"
+            | "Yes"
+            | "YES"
+            | "no"
+            | "No"
+            | "NO"
+            | "true"
+            | "True"
+            | "TRUE"
+            | "false"
+            | "False"
+            | "FALSE"
+            | "on"
+            | "On"
+            | "ON"
+            | "off"
+            | "Off"
+            | "OFF"
+    ) || is_int(text.as_bytes())
+        || is_float(text.as_bytes())
+        || is_timestamp(text.as_bytes())
+}
+
+/// The index after the run of bytes from `at` that `allowed` takes.
+fn run(bytes: &[u8], at: usize, allowed: fn(u8) -> bool) -> usize {
+    at + bytes[at.min(bytes.len())..]
+        .iter()
+        .take_while(|&&byte| allowed(byte))
+        .count()
+}
+
+fn digit(byte: u8) -> bool {
+    byte.is_ascii_digit()
+}
+
+fn digit_or_underscore(byte: u8) -> bool {
+    byte.is_ascii_digit() || byte == b'_'
+}
+
+/// `[-+]?` skipped.
+fn unsigned(bytes: &[u8]) -> &[u8] {
+    match bytes.first() {
+        Some(b'-' | b'+') => &bytes[1..],
+        _ => bytes,
+    }
+}
+
+/// The index after `(?::[0-5]?[0-9])+` from `at`, or `None` when no group is there.
+fn sexagesimal(bytes: &[u8], mut at: usize) -> Option<usize> {
+    let start = at;
+    while bytes.get(at) == Some(&b':') {
+        match (bytes.get(at + 1), bytes.get(at + 2)) {
+            (Some(b'0'..=b'5'), Some(second)) if second.is_ascii_digit() => at += 3,
+            (Some(first), _) if first.is_ascii_digit() => at += 2,
+            _ => break,
+        }
+    }
+    (at > start).then_some(at)
+}
+
+fn is_int(bytes: &[u8]) -> bool {
+    let body = unsigned(bytes);
+    let all = |from: usize, allowed: fn(u8) -> bool| {
+        body.len() > from && body[from..].iter().all(|&byte| allowed(byte))
+    };
+    match body {
+        [b'0', b'b', ..] => all(2, |byte| matches!(byte, b'0' | b'1' | b'_')),
+        [b'0', b'x', ..] => all(2, |byte| byte.is_ascii_hexdigit() || byte == b'_'),
+        [b'0'] => true,
+        [b'0', ..] => all(1, |byte| matches!(byte, b'0'..=b'7' | b'_')),
+        [b'1'..=b'9', ..] => {
+            let head = run(body, 1, digit_or_underscore);
+            head == body.len() || sexagesimal(body, head) == Some(body.len())
+        }
+        _ => false,
+    }
+}
+
+/// The index after `[eE][-+][0-9]+` from `at`, or `at` when no exponent is there.
+fn exponent(bytes: &[u8], at: usize) -> usize {
+    match (bytes.get(at), bytes.get(at + 1)) {
+        (Some(b'e' | b'E'), Some(b'-' | b'+')) => {
+            let end = run(bytes, at + 2, digit);
+            if end > at + 2 {
+                end
+            } else {
+                at
+            }
+        }
+        _ => at,
+    }
+}
+
+fn is_float(bytes: &[u8]) -> bool {
+    if matches!(bytes, b".nan" | b".NaN" | b".NAN") {
+        return true;
+    }
+    if let [b'.', b'0'..=b'9', ..] = bytes {
+        let end = run(bytes, 2, digit_or_underscore);
+        return exponent(bytes, end) == bytes.len();
+    }
+    let body = unsigned(bytes);
+    if matches!(body, b".inf" | b".Inf" | b".INF") {
+        return true;
+    }
+    if !body.first().is_some_and(u8::is_ascii_digit) {
+        return false;
+    }
+    let head = run(body, 1, digit_or_underscore);
+    let point = match body.get(head) {
+        Some(b'.') => head,
+        Some(b':') => match sexagesimal(body, head) {
+            Some(at) if body.get(at) == Some(&b'.') => {
+                return run(body, at + 1, digit_or_underscore) == body.len();
+            }
+            _ => return false,
+        },
+        _ => return false,
+    };
+    let end = run(body, point + 1, digit_or_underscore);
+    exponent(body, end) == body.len()
+}
+
+fn is_timestamp(bytes: &[u8]) -> bool {
+    let fixed = |at: usize, count: usize| {
+        bytes.len() >= at + count && bytes[at..at + count].iter().all(u8::is_ascii_digit)
+    };
+    // `[0-9][0-9]?` from `at`: the index after it.
+    let one_or_two = |at: usize| -> Option<usize> {
+        fixed(at, 1).then(|| if fixed(at + 1, 1) { at + 2 } else { at + 1 })
+    };
+    if bytes.len() == 10
+        && fixed(0, 4)
+        && bytes[4] == b'-'
+        && fixed(5, 2)
+        && bytes[7] == b'-'
+        && fixed(8, 2)
+    {
+        return true;
+    }
+    let date = || -> Option<usize> {
+        if !(fixed(0, 4) && bytes.get(4) == Some(&b'-')) {
+            return None;
+        }
+        let month = one_or_two(5)?;
+        (bytes.get(month) == Some(&b'-')).then_some(())?;
+        one_or_two(month + 1)
+    };
+    let Some(mut at) = date() else {
+        return false;
+    };
+    match bytes.get(at) {
+        Some(b'T' | b't') => at += 1,
+        Some(b' ' | b'\t') => at = run(bytes, at, |byte| byte == b' ' || byte == b'\t'),
+        _ => return false,
+    }
+    let Some(hour) = one_or_two(at) else {
+        return false;
+    };
+    at = hour;
+    for _ in 0..2 {
+        if bytes.get(at) != Some(&b':') || !fixed(at + 1, 2) {
+            return false;
+        }
+        at += 3;
+    }
+    if bytes.get(at) == Some(&b'.') {
+        at = run(bytes, at + 1, digit);
+    }
+    if at == bytes.len() {
+        return true;
+    }
+    at = run(bytes, at, |byte| byte == b' ' || byte == b'\t');
+    match bytes.get(at) {
+        Some(b'Z') => at + 1 == bytes.len(),
+        Some(b'-' | b'+') => {
+            let Some(zone) = one_or_two(at + 1) else {
+                return false;
+            };
+            zone == bytes.len()
+                || (bytes.get(zone) == Some(&b':') && fixed(zone + 1, 2) && zone + 3 == bytes.len())
+        }
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+
+    // Python: recordstream/flow/yamltext.py::spell — PyYAML's own dump decides; each pair is what
+    // it answered, alone (block) and as a member of a list (flow).
+    #[test]
+    fn a_text_is_spelled_bare_when_it_reads_back_as_itself() {
+        for (text, spelled) in [
+            ("other", "other"),
+            ("1.0", "'1.0'"),
+            ("1", "'1'"),
+            ("yes", "'yes'"),
+            ("No", "'No'"),
+            ("on", "'on'"),
+            ("null", "'null'"),
+            ("~", "'~'"),
+            ("", "''"),
+            ("a b", "a b"),
+            (" a", "' a'"),
+            ("a ", "'a '"),
+            ("$DATA_ROOT/x", "$DATA_ROOT/x"),
+            ("a: b", "'a: b'"),
+            ("a:b", "a:b"),
+            ("a #b", "'a #b'"),
+            ("a#b", "a#b"),
+            ("#a", "'#a'"),
+            ("-a", "-a"),
+            ("- a", "'- a'"),
+            ("?a", "?a"),
+            ("? a", "'? a'"),
+            ("[x]", "'[x]'"),
+            ("x,y", "x,y"),
+            ("{x}", "'{x}'"),
+            ("x}", "x}"),
+            ("'q'", "'''q'''"),
+            ("\"q\"", "'\"q\"'"),
+            ("it's", "it's"),
+            ("é", "\"\\xE9\""),
+            ("tab\tin", "\"tab\\tin\""),
+            ("---", "'---'"),
+            ("...x", "'...x'"),
+            ("a...", "a..."),
+            ("@x", "'@x'"),
+            ("!x", "'!x'"),
+            ("2026-12-05", "'2026-12-05'"),
+            ("0x1F", "'0x1F'"),
+            ("1e3", "1e3"),
+            ("1_000", "'1_000'"),
+            (".inf", "'.inf'"),
+            (".nan", "'.nan'"),
+            ("<<", "'<<'"),
+            ("=", "'='"),
+            ("List[str]", "List[str]"),
+            ("y", "y"),
+            ("true", "'true'"),
+            ("-1", "'-1'"),
+            ("+1", "'+1'"),
+            ("0o7", "0o7"),
+            ("1:20", "'1:20'"),
+            ("x:", "'x:'"),
+            ("x?", "x?"),
+            ("\\x", "\\x"),
+            ("☃", "\"\\u2603\""),
+            ("ab", "\"a\\Nb\""),
+            ("\u{7}", "\"\\a\""),
+        ] {
+            assert_eq!(super::spell_text(text, false), spelled, "{text:?}");
+        }
+        for (text, spelled) in [
+            ("x,y", "'x,y'"),
+            ("x}", "'x}'"),
+            ("a:b", "'a:b'"),
+            ("x?", "'x?'"),
+            ("?a", "'?a'"),
+            ("-a", "-a"),
+            ("a#b", "a#b"),
+            ("a b", "a b"),
+            ("a:", "'a:'"),
+            ("1e3", "1e3"),
+            ("it's", "it's"),
+            ("x]", "'x]'"),
+            ("List[str]", "'List[str]'"),
+            ("str", "str"),
+        ] {
+            assert_eq!(
+                super::spell_text(text, true),
+                spelled,
+                "{text:?} in a flow collection"
+            );
+        }
+    }
+
+    // A line break is written double-quoted on one line, where PyYAML folds it over lines.
+    #[test]
+    fn a_text_with_a_line_break_stays_on_one_line() {
+        assert_eq!(super::spell_text("line\nbreak", false), "\"line\\nbreak\"");
+    }
     use super::{compose, pair, rename, set_kwarg};
 
     // Python: tests/test_flow_document_subgraph_edits.py::

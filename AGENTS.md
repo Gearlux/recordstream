@@ -36,8 +36,8 @@ by topic: the record — `record-model`, `algorithm`, `kinds`, `image`, `augment
 `architecture`.
 
 `rust/Cargo.toml` joins `rust/recordstream` (`src/`: `value`, `resolve`, `flow`, `error`, `graph`, `settings`,
-`yamltext`, `trace`, `session`, `document`, `mcp`; `examples/`; integration suites in `tests/`, the Python server's
-answers in `tests/references/`).
+`yamltext`, `trace`, `contract`, `session`, `document`, `mcp`; `examples/`; integration suites in `tests/`, the
+Python server's answers in `tests/references/`).
 
 ## Architecture decisions
 
@@ -411,7 +411,8 @@ Usage: [`docs/views.md`](docs/views.md). Say which "view" is meant: a view SOURC
   `flow/settings.py`'s and its refusals `flow/session.py`'s, word for word; a change to either is a change to both.
   Each step's op is built by confluid's registry under the Python class's dotted name (`#[configurable(name = …,
   implements(recordstream::Op))]` in the op's crate) — never a name table in this crate. An object beside the flow
-  (`contract:`) is read, never built.
+  (`contract:`) is read, never built; an edit checks what it declares (`contract.rs`), its kinds against the item
+  types a domain crate registers (`register_item`).
 - **The graph tools are `mcp.rs` (§56):** their answers are the Python server's, held to
   `rust/recordstream/tests/references/mcp_answers.json`, which `tests/mcp_rust_references.py` writes
   (`python tests/mcp_rust_references.py`) and `tests/test_mcp_rust_references.py` keeps current. A change to

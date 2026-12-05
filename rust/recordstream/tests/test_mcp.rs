@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use confluid::configurable;
 use recordstream::mcp::{serve_on, Server, INSTRUCTIONS, RUNS_KEPT};
-use recordstream::{Entries, Error, Op, Record, Value};
+use recordstream::{register_item, Entries, Error, Item, Op, Record, Value};
 use serde_json::{json, Value as Json};
 
 /// Multiply the number.
@@ -353,6 +353,23 @@ fn a_run_checks_what_each_node_reads_before_it_runs() {
 #[test]
 fn an_edit_that_breaks_a_contracts_chain_is_refused() {
     replay("chain_rooted");
+}
+
+/// The item type the contract case declares a slot of.
+#[derive(Debug)]
+struct Image;
+
+impl Item for Image {
+    const NAME: &'static str = "Image";
+}
+
+// Python: case "contract_declared" (test_graph_contract.py::TestDeclaration, TestAnOptionalSlot,
+// TestARecordEntryWiredIntoTheRoot, TestAnOptionalRecordEntry; test_flow_document_document.py's
+// cards — a top-level object is a node, the root is not removed)
+#[test]
+fn an_edit_that_breaks_a_contracts_declaration_is_refused() {
+    register_item::<Image>();
+    replay("contract_declared");
 }
 
 // Python: case "refusals" (test_a_run_needs_a_record_or_a_file_and_not_both)
