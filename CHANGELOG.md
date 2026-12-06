@@ -83,6 +83,11 @@ All notable changes to this project are documented here. The format follows
   where it took 245 µs with five. The names kept under are the same. Needs a confluid that has `dump_key`.
 
 ### Fixed
+- **`ConfigStreamSource` reads a config whose top is a class**: a training run writes `config/final.yaml` as the
+  class it ran (`_target_:` at the top), so the whole file built that trainer and `val_set` was refused ("holds no
+  'val_set' — it holds: nothing"). The config is now loaded without being built, the key is looked up among the
+  class's settings when its top is a class, and only the stream under the key is built — never the trainer, its
+  model or another set.
 - **`DatasetProcessor`'s workers build side by side again**: its loop waited on every record handed out, and a wait
   returns at once when any of them is done, so records built ahead of the first made it spin and hold the pool's own
   thread off the workers' results. Measured on 123 SigMF recordings at 8 workers: 48.3 s before (1.2 records

@@ -17,7 +17,9 @@ class ConfigStreamSource:
 
     A training config already says what its data is: ``train_set: !class:recordstream.Stream`` with a source and its
     ops. This source reads that stream from the config file, so another graph (an analysis, a comparison) walks the
-    same records without copying the dataset's definition. The config is loaded on first use, never at construction.
+    same records without copying the dataset's definition. The config is loaded on first use, never at construction,
+    and only the stream under ``key`` is built: in a config whose top is a class (a training run's
+    ``config/final.yaml``), ``key`` is one of that class's settings.
 
     A training stream usually ends in preprocessing a model needs — resizing, normalising, ``ToTensor`` — which a
     reader of the pictures does not want: by default only the stream's source is read (the records as stored);
@@ -55,11 +57,14 @@ class ConfigStreamSource:
 
             if not self.config:
                 raise ValueError("ConfigStreamSource: name the config file the stream is read from (config)")
-            document = confluid.load(self.config, scopes=self.scopes or None)
-            if not isinstance(document, dict) or self.key not in document:
-                held = ", ".join(str(k) for k in document) if isinstance(document, dict) else "nothing"
-                raise ValueError(f"ConfigStreamSource: {self.config} holds no {self.key!r} — it holds: {held}")
-            stream = document[self.key]
+            # Settled, not built: only the stream is built — never a class at the config's top (a training run's
+            # config/final.yaml is its trainer), whose settings are then what the config holds.
+            document = confluid.load(self.config, until="settled", scopes=self.scopes or None)
+            held = document if isinstance(document, dict) else getattr(document, "kwargs", None)
+            if not isinstance(held, dict) or self.key not in held:
+                names = ", ".join(str(k) for k in held) if isinstance(held, dict) else "nothing"
+                raise ValueError(f"ConfigStreamSource: {self.config} holds no {self.key!r} — it holds: {names}")
+            stream = confluid.load(held[self.key])
             if not self.apply_ops:
                 source = getattr(stream, "source", None)
                 if source is None:
@@ -108,7 +113,7 @@ class ConfigStreamSource:
     @property
     def produces(self) -> Dict[str, str]:
         """The entries the config's stream declares (its own ``produces``), ``{}`` when it declares none or the config
-        cannot be read — loading the config builds its classes and reads no record."""
+        cannot be read — loading the config builds the stream's classes and reads no record."""
         try:
             declared = getattr(self.records, "produces", None)
         except Exception:  # noqa: BLE001 - a config that cannot be read declares nothing; iterating says why

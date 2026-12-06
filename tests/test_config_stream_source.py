@@ -80,6 +80,56 @@ def test_a_key_or_setting_it_cannot_read_is_refused_by_name(config: Path, settin
         list(ConfigStreamSource(config=str(config), **settings))
 
 
+#: A config whose top is a class, as a training run writes it (``config/final.yaml``): its streams are the class's
+#: settings, beside a model.
+RUN = """
+_target_: {built}
+name: trainer
+model:
+  _target_: {built}
+  name: model
+train_set: !class:recordstream.core.stream.Stream
+  source: !class:recordstream.sources.files.FilesSource
+    files: [a.png, b.png]
+val_set:
+  _target_: recordstream.core.stream.Stream
+  source:
+    _target_: recordstream.sources.files.FilesSource
+    files: [v.png]
+"""
+
+BUILT: List[str] = []
+
+
+@configurable
+class _Built:
+    """A class of a training run's config — its trainer, its model: says when it is built."""
+
+    def __init__(self, name: str = "", model: Any = None, train_set: Any = None, val_set: Any = None) -> None:
+        BUILT.append(name)
+
+
+class TestAConfigWhoseTopIsAClass:
+    """The stream is read among the class's settings, and nothing but the stream is built — not the trainer, not
+    its model."""
+
+    @pytest.fixture
+    def run(self, tmp_path: Path) -> Path:
+        file = tmp_path / "final.yaml"
+        file.write_text(RUN.format(built=f"{_Built.__module__}._Built"))
+        BUILT.clear()
+        return file
+
+    def test_its_stream_is_read_and_nothing_else_is_built(self, run: Path) -> None:
+        assert [r["file"] for r in ConfigStreamSource(config=str(run), key="val_set")] == ["v.png"]
+        assert [r["file"] for r in ConfigStreamSource(config=str(run))] == ["a.png", "b.png"]
+        assert BUILT == []
+
+    def test_a_key_it_does_not_hold_is_refused_naming_the_classes_settings(self, run: Path) -> None:
+        with pytest.raises(ValueError, match="holds no 'test_set' — it holds: name, model, train_set, val_set"):
+            list(ConfigStreamSource(config=str(run), key="test_set"))
+
+
 def test_a_config_it_cannot_read_declares_nothing(tmp_path: Path) -> None:
     assert ConfigStreamSource(config=str(tmp_path / "missing.yaml")).produces == {}
 

@@ -548,6 +548,10 @@ By default it reads the stream's source alone — a training stream usually ends
 config is loaded on first use, never when the source is built; `len`, `source[i]` and `dataset_uri` answer what the
 config's stream answers. A key the config does not hold is refused naming the keys it does.
 
+Only the stream under `key` is built. A config whose top is a class — a training run's `config/final.yaml` is the
+trainer it ran, `_target_:` at the top — is read the same way: `key` is one of that class's settings, and neither the
+trainer nor its model is built.
+
 Its records have the ids the dataset it reads gives them ([*Identifying a record*](#identifying-a-record)): with the config's
 `train_set` reading `$DATA_ROOT/train`, the first record is `$DATA_ROOT#train/a.png`, whichever config or graph reads
 it. With `apply_ops: true` a record keeps the id of the record its ops were run on. Ops that make several records of
