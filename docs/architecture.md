@@ -34,7 +34,7 @@ Maintenance rules:
 | Runnables & workflows | `runnable.py`, `workflow.py`, `processing.py`, `resources.py`, `cli.py` | `run()` objects, entry-point markers, combinators, the one `recordstream run` runner | [§7](#7-the-entrypoint-markers-are-the-dispatch-table-run_entrypoint), [§8a](#8a-the-autograd-marker-is-named-for-the-framework-its-flag-for-what-it-decides), §28, §32 + [runnable.md](runnable.md), [workflow.md](workflow.md) |
 | Model boundary | `outputs.py`, `predictions.py`, `ops/predict.py`, `core.ensure_record_dataset`, `labels.py` | Dataset normalization in, prediction contracts and sinks out, class-balance statistics, the model's step | [§8b](#8b-the-model-boundary-belongs-to-the-package-that-reads-it), [§9](#9-torch-is-an-extra-the-engine-is-numpy), §30, §39, §51 + [predictions.md](predictions.md) |
 | Describing and drawing | `describe.py`, `payloads.py`, `views.py`, `summaries.py`, `frames.py` | A record is drawn as a payload, coloured afterwards; a dataset is described from one record | §38, §42, §44, §46 + [views.md](views.md) |
-| Rust crate | `rust/recordstream` | The record model and the step kernel, following the Python kernel name by name; a graph file loaded with its settings, its ops built through confluid's registry; the trace and the graph tools over MCP | §54, §55, §56, §57 + [rust.md](rust.md) |
+| Rust crate | `rust/recordstream` | The record model and the step kernel, following the Python kernel name by name; a graph file loaded with its settings, its ops built through confluid's registry; the trace and the graph tools over MCP; subgraphs | §54, §55, §56, §57, §60 + [rust.md](rust.md) |
 
 ## 1. The record data model and the type-dispatched op engine
 
@@ -3217,7 +3217,7 @@ refused, where Python runs an empty `ops:` list as the identity graph.
 
 **Consequences.** A graph means the same on both sides, and a message reads the same whichever side ran it. The
 crate grows by what a graph needs next: reading a `flow:` document is §55; the
-tracer, subgraphs, expanding steps, workers, compute tracks, sources and storage are not there. Two kernels hold one
+tracer is §56, subgraphs §60; expanding steps, workers, compute tracks, sources and storage are not there. Two kernels hold one
 grammar, so a change to the grammar is a change to both, and only the tests of each side hold them together.
 
 **Example.** `rust/recordstream/examples/flow.rs` (`cargo run --example flow`, from `rust/`): one record through a
@@ -3260,7 +3260,7 @@ shipped file needs no Rust spelling. confluid's registry is filled when a progra
 crate's registrations only with code of that crate the program uses: a host names the op crates it builds graphs
 with. Measured on a domain package's shipped two-step pane: its file, filled with seven windows and bands, answers in
 Rust what the Python graph answers, every note letter for letter and every number to 1e-9. The differences are rows
-of `docs/rust.md`: a `flow:` document or a `Stream` is read (no subgraph, no `compute:` track), and a flow step is one
+of `docs/rust.md`: a `flow:` document or a `Stream` is read (subgraphs since §60, no `compute:` track), and a flow step is one
 node, its op's markers none.
 
 **Example.** `Graph`'s documentation (`cargo test --doc`, from `rust/`): an op registered, a graph file loaded,
@@ -3458,3 +3458,36 @@ left out is built with its default (confluid), and a `Stream` is a `Source`, so 
 **What you may change.** Moving several members at once. Not: a wire written without checking that the edited model draws it, a card key that a constructor parameter of another card
 takes, an answer that differs from Python's without a row in `docs/rust.md`. Pins:
 `rust/recordstream/tests/test_mcp.rs`, `tests/test_mcp_rust_references.py`.
+
+## 60. A subgraph runs in Rust on the graph's own kernel (`rust/recordstream/src/subgraph.rs`)
+
+**Context.** A shipped graph may hold a subgraph (§23): a `flow:` used as ONE op, written in the step that uses it.
+The Rust crate refused nothing about one and could not build it, so such a graph did not load in Rust.
+
+**Decision.** `Subgraph` is a Rust op registered as `recordstream.flow.subgraph.Subgraph`, with Python's slots
+`steps` and `result`.
+
+- confluid holds the markers under `steps:` unbuilt (the slot is `partial`), so the inner steps are built and
+  checked by `parse_steps`, the function that builds a graph's own steps, and run by `Flow`. There is no second
+  parser and no second executor. An included steps file works as it does for a flow.
+- A graph opens each subgraph right after building its step, and a `Stream` opens each of its ops before its
+  first record, so a mistake inside is refused before the first record: an empty `steps:`, steps that are no
+  mapping, a `result` naming no inner step, an inner reference to a step outside, a step key written inside an
+  inner op's `!class:` marker, a `/` in an inner step name. The refusal is Python's, word for word:
+  `flow step 'prep' (a subgraph): …` or `Stream.ops[1] (a subgraph): …`, with `(at file:line:col)` pointing at
+  the marker of the subgraph that refuses, nested ones included.
+- A step outside a subgraph cannot read a step inside it: `from: prep/a`, `bind: value=measure.level` reading an
+  inner step, are refused naming the inner step. `bind: value=measure.result` reads the subgraph's own output.
+- `consumes` / `produces` are derived from the inner ops: what an inner op needs that no earlier inner step makes,
+  and what the steps on the lineage of `result` write. The trace's check reads them as it reads any op's.
+
+**Consequences.** A graph with a subgraph loads, runs and is checked in Rust as in Python. The trace still sees a
+subgraph as one node, and a graph's model and settings do not reach inside it: those are the next steps. The
+differences are rows of `docs/rust.md`: declarations are names, never types or flags.
+
+**Example.** `rust/recordstream/tests/test_subgraph.rs::a_subgraph_runs_its_steps_on_the_record_it_receives`.
+Usage: [`rust.md`](rust.md).
+
+**What you may change.** What a subgraph's inside shows in a trace and a model. Not: a second step parser or
+executor for the inside, a refusal that differs from Python's without a row in `docs/rust.md`. Pins:
+`rust/recordstream/tests/test_subgraph.rs`, its Python twin `tests/test_subgraph.py`.

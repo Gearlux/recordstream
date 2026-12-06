@@ -347,6 +347,11 @@ impl Flow {
         }
     }
 
+    /// The step whose record comes back.
+    pub(crate) fn outputs(&self) -> usize {
+        self.outputs
+    }
+
     /// The step `index`'s op, when it has one.
     pub(crate) fn has_op(&self, index: usize) -> bool {
         self.steps[index].op.is_some()

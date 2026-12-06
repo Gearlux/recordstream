@@ -56,6 +56,9 @@ impl Stream {
                 "the stream has no source to read records from".to_owned(),
             ));
         };
+        for (index, op) in self.ops.iter().enumerate() {
+            crate::subgraph::open_member(op, index)?;
+        }
         let read = source
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

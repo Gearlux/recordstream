@@ -240,68 +240,10 @@ impl Graph {
             Some(confluid::Value::Str(name)) if !name.is_empty() => Some(name.as_str()),
             _ => None,
         };
-
-        let mut steps = Vec::with_capacity(flow.len());
-        let mut built: Vec<Step> = Vec::with_capacity(flow.len());
-        for (key, value) in flow {
-            let name = key.to_key_string();
-            let (marker, reserved) = step_parts(&name, value)?;
-            let mut step = FlowStep::new(&name);
-            let mut object = None;
-            if let Some(marker) = &marker {
-                let (op, built_object) = build_op(marker.clone())?;
-                object = Some(built_object);
-                step = FlowStep::op(&name, op);
-            }
-            for (grammar, reference) in &reserved {
-                step = match (grammar.as_str(), reference) {
-                    ("from", confluid::Value::Str(from)) => step.from(from),
-                    ("merge_from", confluid::Value::Seq(names)) => step.merge_from(
-                        names
-                            .iter()
-                            .map(|n| n.as_str().unwrap_or_default().to_owned()),
-                    ),
-                    ("merge_from", confluid::Value::Str(one)) => step.merge_from([one]),
-                    ("bind", confluid::Value::Map(binds)) => {
-                        for (param, reference) in binds {
-                            step = step.bind(
-                                &param.to_key_string(),
-                                reference.as_str().unwrap_or_default(),
-                            );
-                        }
-                        step
-                    }
-                    ("compute", _) => {
-                        return Err(Error::Value(format!(
-                            "flow step {}: compute: a compute track is not run by the Rust crate",
-                            repr(&name)
-                        )))
-                    }
-                    (grammar, other) => {
-                        return Err(Error::Type(format!(
-                            "flow step {}: {grammar}: {} is not a step reference",
-                            repr(&name),
-                            other.short_display()
-                        )))
-                    }
-                };
-            }
-            steps.push(step);
-            let params = marker
-                .as_ref()
-                .and_then(|marker| global_registry().input_specs(&marker.target).ok())
-                .map(|specs| specs.into_iter().map(|spec| spec.name).collect())
-                .unwrap_or_default();
-            built.push(Step {
-                name,
-                marker,
-                object,
-                params,
-            });
-        }
+        let (flow, steps) = parse_steps(flow, outputs)?;
         Ok(Self {
-            flow: Flow::new(steps, outputs)?,
-            steps: built,
+            flow,
+            steps,
             prefix: String::new(),
         })
     }
@@ -388,6 +330,9 @@ impl Graph {
             .clone();
         let mut steps = Vec::with_capacity(stream.len());
         let mut built = Vec::with_capacity(stream.len());
+        for (index, op) in stream.iter().enumerate() {
+            crate::subgraph::open_member(op, index)?;
+        }
         for (index, op) in stream.into_iter().enumerate() {
             let name = format!("ops[{index}]");
             let marker = markers.get(index).cloned();
@@ -511,26 +456,235 @@ pub(crate) struct Rebuilt {
     object: Option<SharedObject>,
 }
 
+/// The steps of a `flow:` mapping (or a subgraph's `steps:`), each op built and each subgraph
+/// among them opened (`parse_flow`): the flow, and what each step was built from. A step
+/// reading a step inside a subgraph from outside it is refused naming the fix.
+pub(crate) fn parse_steps(
+    flow: &confluid::ValueMap,
+    outputs: Option<&str>,
+) -> Result<(Flow, Vec<Step>), Refused> {
+    let mut steps = Vec::with_capacity(flow.len());
+    let mut built: Vec<Step> = Vec::with_capacity(flow.len());
+    for (key, value) in flow {
+        let name = key.to_key_string();
+        let (marker, reserved, live) = step_parts(&name, value)?;
+        let where_ = marker
+            .as_ref()
+            .and_then(|marker| marker.yaml_loc.as_ref())
+            .map(|loc| confluid::format_yaml_loc(Some(loc)))
+            .unwrap_or_default();
+        let mut step = FlowStep::new(&name);
+        let mut object = None;
+        if let Some(marker) = &marker {
+            let (op, built_object) = build_op(marker.clone())?;
+            crate::subgraph::open_step(&built_object, &name, &where_)?;
+            object = Some(built_object);
+            step = FlowStep::op(&name, op);
+        } else if let Some(live) = live {
+            let op =
+                SharedTrait::<dyn Op>::from_object(live.clone(), None).map_err(confluid_error)?;
+            crate::subgraph::open_step(&live, &name, "")?;
+            object = Some(live);
+            step = FlowStep::op(&name, SharedOp(op));
+        }
+        for (grammar, reference) in &reserved {
+            for read in step_reads(grammar, reference) {
+                refuse_reaching_in(&name, grammar, &read, &built, &where_)?;
+            }
+            step = match (grammar.as_str(), reference) {
+                ("from", confluid::Value::Str(from)) => step.from(from),
+                ("merge_from", confluid::Value::Seq(names)) => step.merge_from(
+                    names
+                        .iter()
+                        .map(|n| n.as_str().unwrap_or_default().to_owned()),
+                ),
+                ("merge_from", confluid::Value::Str(one)) => step.merge_from([one]),
+                ("bind", confluid::Value::Map(binds)) => {
+                    for (param, reference) in binds {
+                        step = step.bind(
+                            &param.to_key_string(),
+                            reference.as_str().unwrap_or_default(),
+                        );
+                    }
+                    step
+                }
+                ("compute", _) => {
+                    return Err(Error::Value(format!(
+                        "flow step {}: compute: a compute track is not run by the Rust crate",
+                        repr(&name)
+                    ))
+                    .into())
+                }
+                (grammar, other) => {
+                    return Err(Error::Type(format!(
+                        "flow step {}: {grammar}: {} is not a step reference",
+                        repr(&name),
+                        other.short_display()
+                    ))
+                    .into())
+                }
+            };
+        }
+        steps.push(step);
+        let params = marker
+            .as_ref()
+            .and_then(|marker| global_registry().input_specs(&marker.target).ok())
+            .map(|specs| specs.into_iter().map(|spec| spec.name).collect())
+            .unwrap_or_default();
+        built.push(Step {
+            name,
+            marker,
+            object,
+            params,
+        });
+    }
+    Ok((Flow::new(steps, outputs)?, built))
+}
+
+/// The references one step key writes: `(the bound parameter or "", the reference)`.
+fn step_reads(grammar: &str, reference: &confluid::Value) -> Vec<(String, String)> {
+    match (grammar, reference) {
+        ("from" | "merge_from", confluid::Value::Str(one)) => vec![(String::new(), one.clone())],
+        ("merge_from", confluid::Value::Seq(names)) => names
+            .iter()
+            .filter_map(|name| Some((String::new(), name.as_str()?.to_owned())))
+            .collect(),
+        ("bind", confluid::Value::Map(binds)) => binds
+            .iter()
+            .filter_map(|(param, reference)| {
+                Some((param.to_key_string(), reference.as_str()?.to_owned()))
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Refuse a step outside a subgraph reading a step or a value inside it
+/// (`_refuse_read_into_subgraph`, `_refuse_bind_into_subgraph`): `prep/grey` by `from:` or
+/// `merge_from:`, and by `bind:` `measure/level.level` or `measure.level` when `level` is no
+/// value of the subgraph itself.
+fn refuse_reaching_in(
+    step: &str,
+    grammar: &str,
+    (param, reference): &(String, String),
+    built: &[Step],
+    where_: &str,
+) -> Result<(), Error> {
+    let at = if where_.is_empty() {
+        String::new()
+    } else {
+        format!(" (at {where_})")
+    };
+    let subgraph = |head: &str| {
+        built
+            .iter()
+            .rev()
+            .find(|earlier| earlier.name == head)
+            .and_then(|earlier| earlier.object.as_ref())
+            .and_then(crate::subgraph::Subgraph::of)
+    };
+    if grammar != "bind" {
+        let Some((head, inner)) = reference.split_once('/') else {
+            return Ok(());
+        };
+        if subgraph(head).is_none() {
+            return Ok(());
+        }
+        return Err(Error::Value(format!(
+            "flow step {}: {grammar}: {} reads the inner step {} of {}, which is a subgraph — a step \
+             outside a subgraph cannot read a step inside it; move that step out of the subgraph{at}",
+            repr(step),
+            repr(reference),
+            repr(inner),
+            repr(head)
+        )));
+    }
+    let (target, attr) = match reference
+        .strip_suffix(']')
+        .and_then(|body| body.split_once('['))
+    {
+        Some((head, _)) if !head.contains('.') => (head, None),
+        _ => match reference.split_once('.') {
+            Some((head, attr)) => (head, Some(attr)),
+            None => (reference.as_str(), None),
+        },
+    };
+    let (head, inner) = match target.split_once('/') {
+        Some((head, inner)) => (head, Some(inner)),
+        None => (target, None),
+    };
+    let Some(held) = subgraph(head) else {
+        return Ok(());
+    };
+    let what = match (inner, attr) {
+        (Some(inner), _) => format!("reads the inner step {} of {}", repr(inner), repr(head)),
+        (None, Some(attr))
+            if held
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .output(attr)
+                .is_none() =>
+        {
+            format!("reads {} of {}", repr(attr), repr(head))
+        }
+        _ => return Ok(()),
+    };
+    Err(Error::Value(format!(
+        "flow step {}: bind {param}={} {what}, which is a subgraph — a step outside a subgraph \
+         cannot read a value of a step inside it; move that step out of the subgraph{at}",
+        repr(step),
+        repr(reference)
+    )))
+}
+
+/// A refusal on its way out of a subgraph, and where it was located: an outer level that wraps
+/// it adds its step's name, and its own `(at …)` only when none is said yet (`_open_subgraph`).
+#[derive(Debug)]
+pub(crate) struct Refused {
+    pub(crate) error: Error,
+    pub(crate) located: String,
+}
+
+impl From<Error> for Refused {
+    fn from(error: Error) -> Self {
+        Self {
+            error,
+            located: String::new(),
+        }
+    }
+}
+
+impl From<Refused> for Error {
+    fn from(refused: Refused) -> Self {
+        refused.error
+    }
+}
+
 /// A step's op marker and its step-grammar keys: a plain mapping (`op:` beside `from:`…), a
 /// bare marker carrying the keys, or nothing.
+///
+/// A marker held unbuilt in a subgraph's `steps:` is built as the step's op; an op already
+/// built (`Value::Object`) is the op itself, the third part.
 fn step_parts(
     name: &str,
     value: &confluid::Value,
-) -> Result<(Option<TargetMarker>, StepGrammar), Error> {
+) -> Result<(Option<TargetMarker>, StepGrammar, Option<SharedObject>), Error> {
     let split = |pairs: Vec<(String, confluid::Value)>| {
         pairs
             .into_iter()
             .partition::<Vec<_>, _>(|(key, _)| RESERVED_STEP_KEYS.contains(&key.as_str()))
     };
     match value {
-        confluid::Value::Null => Ok((None, Vec::new())),
+        confluid::Value::Null => Ok((None, Vec::new(), None)),
+        confluid::Value::Object(object) => Ok((None, Vec::new(), Some(object.clone()))),
         confluid::Value::Target(marker) => {
             let marker = marker.read().unwrap_or_else(|e| e.into_inner()).clone();
             let pairs = marker.kwargs.iter().map(|(k, v)| (k.clone(), v.clone()));
             let (reserved, own) = split(pairs.collect());
             let mut stripped = marker;
             stripped.kwargs = own.into_iter().collect();
-            Ok((Some(stripped), reserved))
+            stripped.partial = false;
+            Ok((Some(stripped), reserved, None))
         }
         confluid::Value::Map(mapping) => {
             let pairs: Vec<(String, confluid::Value)> = mapping
@@ -551,9 +705,16 @@ fn step_parts(
                     quoted.join(", ")
                 )));
             }
+            let mut live = None;
             let op = match mapping.get_str("op") {
                 Some(confluid::Value::Target(marker)) => {
-                    Some(marker.read().unwrap_or_else(|e| e.into_inner()).clone())
+                    let mut marker = marker.read().unwrap_or_else(|e| e.into_inner()).clone();
+                    marker.partial = false;
+                    Some(marker)
+                }
+                Some(confluid::Value::Object(object)) => {
+                    live = Some(object.clone());
+                    None
                 }
                 Some(confluid::Value::Null) | None => None,
                 Some(other) => {
@@ -565,7 +726,7 @@ fn step_parts(
                 }
             };
             let (reserved, _) = split(pairs);
-            Ok((op, reserved))
+            Ok((op, reserved, live))
         }
         other => Err(Error::Type(format!(
             "flow step {}: expected an op, a marker, or a mapping — got {}",
@@ -692,7 +853,7 @@ pub(crate) fn setting_nodes_in(
     let mut nodes = Vec::new();
     for (key, value) in flow {
         let name = key.to_key_string();
-        let Ok((Some(marker), _)) = step_parts(&name, value) else {
+        let Ok((Some(marker), _, _)) = step_parts(&name, value) else {
             continue;
         };
         let params = global_registry()

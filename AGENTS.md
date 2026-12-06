@@ -36,7 +36,7 @@ by topic: the record — `record-model`, `algorithm`, `kinds`, `image`, `augment
 `architecture`.
 
 `rust/Cargo.toml` joins `rust/recordstream` (`src/`: `value`, `resolve`, `flow`, `error`, `graph`, `settings`,
-`yamltext`, `trace`, `contract`, `stream`, `session`, `document`, `wiring`, `model`, `mcp`; `examples/`; integration suites in `tests/`, the
+`yamltext`, `trace`, `contract`, `stream`, `subgraph`, `session`, `document`, `wiring`, `model`, `mcp`; `examples/`; integration suites in `tests/`, the
 Python server's answers in `tests/references/`).
 
 ## Architecture decisions
@@ -61,7 +61,7 @@ Each is a record of `docs/architecture.md`, by number.
 - Rust: §54 the crate follows the Python kernel, name by name and word by word · §55 a graph file, its ops built by
   confluid's registry · §56 the graph tools serve from Rust, the program a domain crate's · §57 a node is drawn
   from what its class declares · §58 a graph's model in Rust, kinds from categories and sockets from Rust types ·
-  §59 cards, wires and op-list members edited in Rust.
+  §59 cards, wires and op-list members edited in Rust · §60 a subgraph runs in Rust.
 - Drawing: §38 a payload, then its colours · §42 `describe`, a view is a role · §44 a part of a picture, a mask's
   cells · §46 `Series` / `Scatter` / `Table`, summaries.
 

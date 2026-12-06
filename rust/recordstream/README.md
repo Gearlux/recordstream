@@ -40,6 +40,7 @@ fn main() -> Result<(), Error> {
 | `Op` | one operation on a record; a function `Record -> Result<Option<Record>, Error>` is one; `consumes` / `produces` declare the entries it reads and writes |
 | `FlowStep`, `Flow` | named steps with `from`, `merge_from` and `bind`, checked once and run record after record |
 | `Graph` | a `flow:` or `Stream` file with its settings file over it, each op built by confluid's registry under its Python class name |
+| `Subgraph` | a `flow:` used as one op, written in the step that uses it: its `steps:` run on the same kernel, `result` names the inner step it returns |
 | `Source`, `Stream` | what yields records, and a source's records run through ops: `Stream::records()`; a stream is a source too |
 | `Tracer` | one record's run through a `Graph`, each node's visit kept; one node run again with new parameters |
 | `session` | `describe_graph`, `run_graph`, `rerun_node`, `set_setting`, `set_param`, `add_step`, `remove_step`, `add_node`, `add_wire`, `remove_wire`, `move_member`, `rename_node`: a graph file described, run, set and edited |
@@ -81,8 +82,7 @@ then serves the graph tools to an AI client over stdio.
 
 ## What is not here yet
 
-Subgraphs, steps that make several
-records of one, workers, compute tracks, the sources a dataset is read from, and storage.
+A trace inside a subgraph, steps that make several records of one, workers, compute tracks, the sources a dataset is read from, and storage.
 
 ## Checks
 

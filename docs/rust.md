@@ -24,7 +24,8 @@ It is the first part of a Rust implementation. What it holds today:
 | `StepReferenceError` | `Error::StepReference` |
 | `run_graph` on a `flow:` document, `load_graph` with its settings | `Graph::load_with`, `Graph::run` |
 | `Tracer`: `run`, `rerun_from`, `to_dict` | `Tracer`: `run`, `rerun_from`, `to_json` |
-| `flow/session.py`: `describe_graph`, `run_graph`, `rerun_node`, `set_setting`, `set_param`, `add_step`, `remove_step`, `add_node`, `add_wire`, `remove_wire`, `rename_node` | `session::` the same names |
+| `flow/session.py`: `describe_graph`, `run_graph`, `rerun_node`, `set_setting`, `set_param`, `add_step`, `remove_step`, `add_node`, `add_wire`, `remove_wire`, `move_member`, `rename_node` | `session::` the same names |
+| `Subgraph`: a `flow:` used as one op | `Subgraph`, registered as `recordstream.flow.subgraph.Subgraph` |
 | `recordstream-mcp`, its tools | `mcp::serve`, started by a domain crate's program |
 
 ## A graph of steps
@@ -240,7 +241,9 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | a `bind` to a parameter the op does not have | sets the attribute | refused, naming the step and the bind |
 | a `bind` to an entry the step's record lacks | a bare `KeyError` | refused, naming the step and the record's keys |
 | a branch reading a step a second time | a deep copy of the record | a copy that shares the arrays and the items |
-| a graph file | a `flow:` document, a `Stream`, subgraphs, `compute:` tracks | a `flow:` document or a `Stream`; a `compute:` key is refused |
+| a graph file | a `flow:` document, a `Stream`, subgraphs, `compute:` tracks | a `flow:` document or a `Stream`, subgraphs in either; a `compute:` key is refused |
+| a subgraph's `consumes` / `produces` | names, or types when an inner op declares types; `flags` the inner flags on the result's lineage | names: an op declares names, and the kernel has no flags |
+| a subgraph in a trace | a child trace, its inner nodes named `prep/grey` | one node: its inside is not traced yet |
 | a graph's nodes (`describe_graph`, the edits) | every `!class:` marker, nested ones and the included files' too | every `!class:` marker of the file, nested ones too, but a flow step is one node, its op's markers none |
 | an object at the top of the document | built | built beside a `Stream`, a contract apart; beside a `flow:` read, never built |
 | a stream without a source, iterated | Python's `TypeError` | refused: `the stream has no source to read records from` |
@@ -266,8 +269,8 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 
 ## What is not there yet
 
-A trace of a subgraph, subgraphs, steps that make several records of one, workers, compute tracks, sources and
-storage.
+A trace inside a subgraph, a subgraph's inner nodes in a graph's model and its settings, steps that make several
+records of one, workers, compute tracks, sources and storage.
 
 ## Checks
 
