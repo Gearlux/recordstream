@@ -13,8 +13,10 @@
 //! top-level key named after its class, directly above the key it was written under; removing
 //! such a wire moves it out too, and drops the slot.
 //!
-//! Not here, refused naming why: a wire into a record entry of the contract, and a card added
-//! with a wire or into a runnable's slot.
+//! A wire into a record entry of the contract is `delivered: {<entry>: <key>}`, the key the
+//! card writes into the stream the contract delivers.
+//!
+//! Not here: a card added with a wire or into a runnable's slot.
 
 use std::path::{Path, PathBuf};
 
@@ -27,6 +29,7 @@ use crate::document::{
 use crate::error::{repr, repr_list, Error};
 use crate::model::{accepted_types, choose_output, derive, kind_of, meets, unwired, Model};
 use crate::session::read_text;
+use crate::settings::spell;
 use crate::value::Value;
 use crate::yamltext::{
     apply, cut_entry_edit, cut_pair_edit, dash_line, drop_item_edit, first_line, flow_style,
@@ -390,17 +393,7 @@ pub(crate) fn add_wire(
     if let Some(socket) =
         socket.filter(|socket| taker.kind == "contract" && !socket.entry.is_empty())
     {
-        if output.entry.is_empty() {
-            return Err(Error::Value(format!(
-                "Only a record entry — like a source's image — can be wired into {}.",
-                socket.name
-            )));
-        }
-        return Err(Error::Value(format!(
-            "The editor can't save the wire into {target}.{target_socket} yet: a record entry of \
-             the graph's root is read from the stream it delivers — the Rust server does not \
-             write that wire"
-        )));
+        return wire_record_entry(graph, &text, &model, source, output, target, &socket.name);
     }
     if !output.entry.is_empty() {
         return Err(Error::Value(format!(
@@ -479,6 +472,71 @@ pub(crate) fn add_wire(
         return Err(Error::Value(WIRE_NOT_YET.to_owned()));
     }
     Ok((name, written(graph, &patched)?.into_iter().collect()))
+}
+
+/// `add_wire` into a record entry of the root (`_wire_record_entry`): `delivered: {<entry>:
+/// <key>}`, the key `output` writes — a plain word, never a `!ref:`. Only an entry output can
+/// feed it, and only the card that writes that key last into the stream the root delivers.
+fn wire_record_entry(
+    graph: &Path,
+    text: &str,
+    model: &Model,
+    source: &str,
+    output: &crate::model::Socket,
+    root: &str,
+    entry: &str,
+) -> Result<(String, Vec<PathBuf>), Error> {
+    if output.entry.is_empty() {
+        return Err(Error::Value(format!(
+            "Only a record entry — like a source's image — can be wired into {entry}."
+        )));
+    }
+    let Some((slot, stream)) = model.delivered_stream(root) else {
+        return Err(Error::Value(format!(
+            "{root} delivers no stream, and {root}.{entry} is read from a stream's records."
+        )));
+    };
+    let Some(stream) = stream else {
+        return Err(Error::Value(format!(
+            "Wire a stream into {root}.{slot} first — {root}.{entry} is read from the records it \
+             delivers."
+        )));
+    };
+    if !model
+        .stream_cards(&stream)
+        .iter()
+        .any(|card| card == source)
+    {
+        return Err(Error::Value(format!(
+            "{source} does not feed the stream {root} delivers ({stream}) — {root}.{entry} is read \
+             from that stream's records."
+        )));
+    }
+    if let Some((writer, written_by)) = model.record_writer(root, &output.entry) {
+        if writer != source {
+            return Err(Error::Value(format!(
+                "{root}.{entry} would be read from {writer}.{}, which writes '{}' after {source} \
+                 does.",
+                written_by.name, output.entry
+            )));
+        }
+    }
+    let tree = composed(graph, text)?;
+    let marker = marker_of(tree.as_ref(), graph, root)?;
+    let key = spell(&Value::from(output.entry.as_str()))?;
+    let edits = set_entry_edits(text, marker, "delivered", entry, &key).map_err(Error::Value)?;
+    let patched = apply(text, &edits);
+    let loc = model_node(model, root)?.loc.clone();
+    let what = format!("the wire {source}.{} → {root}.{entry}", output.name);
+    check(graph, Some(&patched), None, &what, &loc, &[])?;
+    let after = derive(graph, Some(&patched))?;
+    if !drawn(&after, (source, &output.name, root, entry)) {
+        return Err(Error::Value(WIRE_NOT_YET.to_owned()));
+    }
+    Ok((
+        source.to_owned(),
+        written(graph, &patched)?.into_iter().collect(),
+    ))
 }
 
 /// The edits moving the card `source`, written in the slot `slot` of the card `owner`, out to

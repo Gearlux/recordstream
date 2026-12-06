@@ -200,6 +200,59 @@ impl Model {
             .collect()
     }
 
+    /// `(the root's Stream output slot, the card wired into it)` (`_delivered_stream`): `None`
+    /// when the root declares no `Stream` output, `(slot, None)` when nothing is wired into it.
+    pub(crate) fn delivered_stream(&self, root: &str) -> Option<(String, Option<String>)> {
+        let node = self.node(root)?;
+        let slot = node
+            .inputs
+            .iter()
+            .find(|socket| socket.entry.is_empty() && socket.type_ == STREAM)?
+            .name
+            .clone();
+        let wired = self
+            .wires
+            .iter()
+            .find(|wire| wire.target == root && wire.target_socket == slot)
+            .map(|wire| wire.source.clone());
+        Some((slot, wired))
+    }
+
+    /// The cards of a Stream in the order they write into its records (`_stream_cards`): its
+    /// source, then its `ops` members.
+    pub(crate) fn stream_cards(&self, stream: &str) -> Vec<String> {
+        let mut cards: Vec<String> = self
+            .wires
+            .iter()
+            .find(|wire| wire.target == stream && wire.target_socket == "source")
+            .map(|wire| wire.source.clone())
+            .into_iter()
+            .collect();
+        let mut members: Vec<(usize, String)> = self
+            .wires
+            .iter()
+            .filter(|wire| wire.target == stream && wire.kind == "list")
+            .filter_map(|wire| {
+                let at = wire.target_socket.strip_prefix("ops[")?.strip_suffix(']')?;
+                Some((at.parse().ok()?, wire.source.clone()))
+            })
+            .collect();
+        members.sort();
+        cards.extend(members.into_iter().map(|(_, name)| name));
+        cards
+    }
+
+    /// The card — and its output — that writes the record key `key` into the stream the root
+    /// delivers (`_record_writer`): the last of its cards that produces `key`.
+    pub(crate) fn record_writer(&self, root: &str, key: &str) -> Option<(String, Socket)> {
+        let (_, stream) = self.delivered_stream(root)?;
+        self.stream_cards(&stream?).iter().rev().find_map(|name| {
+            let node = self.node(name)?;
+            let output = node.outputs.iter().find(|socket| socket.entry == key)?;
+            Some((node.name.clone(), output.clone()))
+        })
+    }
+
     /// Every problem of the document (`check`, its chain aside): what deriving found, the
     /// required inputs nothing is wired into, then the contract's declaration.
     pub fn check(&self) -> Vec<String> {
@@ -469,6 +522,7 @@ impl Builder {
             _ => {}
         }
         self.resolve_references();
+        self.record_entry_wires();
         if let Some(host) = self.host.take() {
             self.model.nodes.push(host);
         }
@@ -891,6 +945,37 @@ impl Builder {
                 continue;
             }
             self.wire_into(&wanted, &target, &socket, kind);
+        }
+    }
+
+    /// A root's record entry read from a KEY (`delivered: {input: image}`) is drawn from the card
+    /// that writes that key into the stream the root delivers (`record_entry_wires`); a key no
+    /// card declares draws no wire.
+    fn record_entry_wires(&mut self) {
+        let Some(root) = self.contract.clone() else {
+            return;
+        };
+        let Some(node) = self.model.node(&root) else {
+            return;
+        };
+        let read: Vec<(String, String, String)> = node
+            .inputs
+            .iter()
+            .filter(|socket| !socket.entry.is_empty())
+            .filter_map(|socket| {
+                let param = node.param(&socket.name).filter(|param| param.literal)?;
+                match &param.value {
+                    Some(confluid::Value::Str(key)) => {
+                        Some((socket.name.clone(), socket.type_.clone(), key.clone()))
+                    }
+                    _ => None,
+                }
+            })
+            .collect();
+        for (socket, type_, key) in read {
+            if let Some((writer, output)) = self.model.record_writer(&root, &key) {
+                self.wire(&writer, &output, &root, &socket, "delivered", &[type_]);
+            }
         }
     }
 

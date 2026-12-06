@@ -259,15 +259,14 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | a node's sockets | the engine grammar's slots, the class's `sockets`, else its annotations | the engine grammar's slots, else the slot's Rust type: a shared trait object (`SharedTrait<dyn Source>`) is a socket of the trait's name |
 | an `@output`'s socket type | the class's `sockets`, else its annotation | its Rust type: a float a number, an integer an integer, a string a string, a bool a boolean, anything else an object |
 | an item type into its base | meets (`issubclass`) | meets its own name only: Rust items name no base |
-| what the model draws | every wire | no stream box's feed wires, no `values` card of a top-level mapping, no gates or outcome sockets, no record entry delivered by key, no host wire into a source's parameter, no alias of an object written twice, no subgraph |
+| what the model draws | every wire | no stream box's feed wires, no `values` card of a top-level mapping, no gates or outcome sockets, no host wire into a source's parameter, no alias of an object written twice, no subgraph |
 | a parameter confluid hands a top-level key by its name (`set_param`) | refused, naming the key | not checked |
 | `run_graph` with `file` | the file read by a registered format | refused: the crate reads no format |
-| a wire into a record entry of the graph's contract (`add_wire`) | `delivered: {<entry>: <key>}`, the key read off the stream it delivers | refused: `… a record entry of the graph's root is read from the stream it delivers — the Rust server does not write that wire` |
 | the MCP protocol | the SDK's: the `initialize` handshake and the stateless one | the `initialize` handshake (2024-11-05 to 2025-11-25) |
 
 ## What is not there yet
 
-A wire into a record entry of the contract, moving a member of an op list,
+Moving a member of an op list,
 a trace of a subgraph, subgraphs, steps that make several records of one, workers, compute tracks, sources and
 storage.
 

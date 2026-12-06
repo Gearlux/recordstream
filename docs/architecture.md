@@ -3393,7 +3393,7 @@ and the `<host>` last.
 `tests/mcp_rust_references.py` writes each document of its `models` with Python's nodes, sockets, wires and
 problems, and `rust/recordstream/tests/test_mcp.rs::a_documents_model_is_pythons_nodes_wires_and_problems` finds
 Rust's equal. What it does not draw is a row of `docs/rust.md`: a stream box's feed wires, a `values` card, gates,
-a record entry delivered by key, host wires, an object written twice, subgraphs. A Rust class registered without a
+host wires, an object written twice, subgraphs. A Rust class registered without a
 category is drawn by where it stands, never by its shape.
 
 **Example.** `rust/recordstream/tests/test_mcp.rs::a_card_is_removed_with_the_references_to_it`. Usage:
@@ -3421,10 +3421,10 @@ can be checked as Python checks them: the edited model must not gain a problem, 
   `add_step` with a class that declares another kind adds it as a card.
 - `add_wire` is refused in Python's order and words: an output or input the nodes do not have, a wire already
   there, a record wire or a wire into an op list (they are the order of the steps), types that do not meet, a
-  record entry, a wire of a flow, a file that is one object. It then writes `<slot>: !ref:<source>` on the card the
-  wire enters, or `delivered: {<slot>: !ref:<source>}` on the contract (`delivered:` made when there is none). A
-  bare `!ref:` is drawn from the source's first output that fits, so only that output can be wired; the edited
-  model must draw exactly the wire asked for.
+  record entry wired anywhere but a contract's entry, a wire of a flow, a file that is one object. It then writes
+  `<slot>: !ref:<source>` on the card the wire enters, or `delivered: {<slot>: !ref:<source>}` on the contract
+  (`delivered:` made when there is none). A bare `!ref:` is drawn from the source's first output that fits, so
+  only that output can be wired; the edited model must draw exactly the wire asked for.
 - `remove_wire` drops the `!ref:` pair, or the `delivered:` entry and `delivered:` with its last one. The required
   input it leaves open is allowed; any other problem refuses it.
 - A member of an op list is added after a member in the list's own style — a `- !class:…` line in a block list,
@@ -3434,18 +3434,22 @@ can be checked as Python checks them: the edited model must not gain a problem, 
   its class (`count`, `count_2` …, the rule of `add_node`), inserted directly above the key it was written under,
   its text kept whole and dedented, comments included; the slot then reads `!ref:<key>`. Removing such a wire moves
   the card out the same way and drops the slot (and `delivered:` with its last entry), so both cards stay. A card
-  inside a list or a plain mapping is refused in Python's words. A wire into a record entry of the contract is
-  refused.
+  inside a list or a plain mapping is refused in Python's words.
+- A record entry of the contract is wired by key: `delivered: {<entry>: <key>}`, the key the source's output
+  writes. The model draws it from the last card of the delivered stream (its source, then its ops) that writes the
+  key, so the wire is refused when the contract delivers no stream, when no stream is wired into it yet, when the
+  source is not in that stream, and when a later card writes the same key. A contract's `delivered:` value written
+  in place is one of its parameters, as `setting_nodes` lists it.
 
 **Consequences.** The Rust server serves every tool `recordstream-mcp` serves, held to the Python answers by the
-cases `add_node`, `add_wire`, `remove_wire`, `moved_out` and `members` of `tests/mcp_rust_references.py`. Two of
+cases `add_node`, `add_wire`, `remove_wire`, `moved_out`, `members` and `record_entry` of `tests/mcp_rust_references.py`. Two of
 those answers needed the crates to build as Python builds: a mandatory slot left out is built with its default
 (confluid), and a `Stream` is a `Source`, so one stream feeds another's `source:`.
 
 **Example.** `rust/recordstream/tests/test_mcp.rs::a_wire_is_saved_as_a_reference_in_the_slot_it_enters`. Usage:
 [`rust.md`](rust.md).
 
-**What you may change.** A wire into a record entry, moving a member. Not: a wire
+**What you may change.** Moving a member. Not: a wire
 written without checking that the edited model draws it, a card key that a constructor parameter of another card
 takes, an answer that differs from Python's without a row in `docs/rust.md`. Pins:
 `rust/recordstream/tests/test_mcp.rs`, `tests/test_mcp_rust_references.py`.

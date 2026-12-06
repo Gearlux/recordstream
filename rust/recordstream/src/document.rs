@@ -354,7 +354,7 @@ pub(crate) fn card_nodes(graph: &Path) -> Result<Vec<SettingNode>, Error> {
         .filter_map(|(name, found)| {
             let class_path = class_of(found.value)?;
             let contract = is_contract(found.value);
-            let params = global_registry()
+            let mut params: Vec<String> = global_registry()
                 .input_specs(&class_path)
                 .map(|specs| {
                     specs
@@ -364,6 +364,9 @@ pub(crate) fn card_nodes(graph: &Path) -> Result<Vec<SettingNode>, Error> {
                         .collect()
                 })
                 .unwrap_or_default();
+            if contract {
+                params.extend(delivered_literally(found.value, &params));
+            }
             Some(SettingNode {
                 name,
                 class_path,
@@ -371,6 +374,35 @@ pub(crate) fn card_nodes(graph: &Path) -> Result<Vec<SettingNode>, Error> {
             })
         })
         .collect())
+}
+
+/// The slots a contract's `delivered:` sets by a value written in place (`classes: [cat, dog]`,
+/// `label: label`), as `setting_nodes` adds them: neither null nor holding a marker or a
+/// reference, and not already among `params`.
+fn delivered_literally(contract: &Node, params: &[String]) -> Vec<String> {
+    fn holds_fluid(value: &Node) -> bool {
+        value
+            .tag
+            .as_deref()
+            .is_some_and(|tag| !tag.starts_with("!!"))
+            || match &value.yaml {
+                Yaml::Seq(members) => members.iter().any(holds_fluid),
+                Yaml::Map(pairs) => pairs.iter().any(|(_, held)| holds_fluid(held)),
+                Yaml::Scalar(_) => false,
+            }
+    }
+    let null = |value: &Node| {
+        value.tag.is_none() && matches!(value.scalar(), Some("" | "~" | "null" | "Null" | "NULL"))
+    };
+    contract
+        .get("delivered")
+        .and_then(Node::pairs)
+        .unwrap_or_default()
+        .iter()
+        .filter(|(_, value)| !null(value) && !holds_fluid(value))
+        .filter_map(|(slot, _)| slot.scalar().map(str::to_owned))
+        .filter(|slot| !params.contains(slot))
+        .collect()
 }
 
 /// Whether a value is typed into the parameter `param` of the marker `value` (`_typed_params`):

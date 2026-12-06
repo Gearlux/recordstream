@@ -512,32 +512,6 @@ fn a_parameter_the_class_does_not_have_keeps_the_run() {
     assert_eq!(again["result"][0]["number"]["value"], json!(10.0));
 }
 
-// no Python twin: Python saves a wire into a record entry of the root (docs/rust.md, "Where it
-// differs")
-#[test]
-fn a_wire_into_a_record_entry_of_the_root_is_refused_and_nothing_is_written() {
-    let made = folder();
-    let rooted = made.join("rooted.yaml");
-    let root = "stream: !class:recordstream.core.stream.Stream\n  ops: [!class:twins.Label {}]\n\
-                contract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n\
-                \x20 outputs: {stream: Stream}\n  records: {label: Any}\n  delivered:\n\
-                \x20   stream: !ref:stream\n";
-    std::fs::write(&rooted, root).unwrap();
-    let answer = Server::new()
-        .call_tool(
-            "add_wire",
-            &json!({"graph": rooted.to_string_lossy(), "source": "stream.ops[0]", "source_socket": "label",
-                    "target": "contract", "target_socket": "label"}),
-        )
-        .unwrap();
-    assert_eq!(
-        answer["error"],
-        "The editor can't save the wire into contract.label yet: a record entry of the graph's \
-         root is read from the stream it delivers — the Rust server does not write that wire"
-    );
-    assert_eq!(std::fs::read_to_string(&rooted).unwrap(), root);
-}
-
 // no Python twin: the words are Rust confluid's own
 #[test]
 fn a_value_the_class_refuses_is_not_written() {
@@ -671,4 +645,11 @@ fn a_member_of_an_op_list_is_added_and_removed_in_the_lists_own_style() {
 #[test]
 fn a_card_inside_a_slot_moves_out_when_a_wire_leaves_it() {
     replay("moved_out");
+}
+
+// Python: mcp_rust_references.py case "record_entry" (test_flow_document_wires.py::TestARecordEntry,
+// TestTheSockets::test_the_last_step_writing_the_key_is_the_card_it_is_read_from)
+#[test]
+fn a_record_entry_of_the_root_is_wired_by_the_key_its_writer_writes() {
+    replay("record_entry");
 }

@@ -342,6 +342,25 @@ contract: !class:recordstream.ops.contract.GraphContract
     stream: !class:recordstream.core.stream.Stream
       source: !ref:counting
 """
+#: A stream whose records carry ``label``, delivered by a contract that declares the record entry ``label``.
+RECORDS = """\
+counting: !class:twins.Count {}
+stream: !class:recordstream.core.stream.Stream
+  source: !ref:counting
+  ops:
+    - !class:twins.Label {}
+    - !class:twins.Times {}
+    - !class:twins.Label {text: y}
+other: !class:recordstream.core.stream.Stream
+  source: !ref:counting
+  ops: [!class:twins.Label {}]
+contract: !class:recordstream.ops.contract.GraphContract
+  name: labelled
+  outputs: {stream: Stream}
+  records: {label: Any}
+  delivered:
+    stream: !ref:stream
+"""
 #: The documents whose model is kept, by name: the cases' graphs, and one for each problem a model finds.
 MODELS = {
     "numbers": NUMBERS,
@@ -355,6 +374,7 @@ MODELS = {
     "unwired": "total: !class:twins.Total {}\n",
     "wired": "counting: !class:twins.Count {}\ntotal: !class:twins.Total\n  source: !ref:counting\n",
     "nested": "total: !class:twins.Total\n  source: !class:twins.Count {stop: 4}\n",
+    "entry_by_key": RECORDS + "    label: label\n",
     "shared_name": "counting: !class:twins.Count {}\ncontract: !class:recordstream.ops.contract.GraphContract\n"
     "  name: counted\n  outputs: {stop: Source}\n  delivered:\n    stop: !ref:counting\n",
 }
@@ -646,6 +666,27 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
                     _wire(f"{FOLDER}/delivered.yaml", "contract.delivered.stream", "stream", "contract", "stream"),
                 ),
                 ("describe_graph", {"graph": f"{FOLDER}/nested.yaml"}),
+            ],
+        ),
+        (
+            "record_entry",
+            {
+                "records.yaml": RECORDS,
+                "undelivered.yaml": RECORDS.replace("  delivered:\n    stream: !ref:stream\n", ""),
+                "streamless.yaml": RECORDS.replace("  outputs: {stream: Stream}\n", "  outputs: {}\n").replace(
+                    "  delivered:\n    stream: !ref:stream\n", ""
+                ),
+            },
+            [
+                ("add_wire", _wire(f"{FOLDER}/records.yaml", "stream.ops[0]", "label", "contract", "label")),
+                ("add_wire", _wire(f"{FOLDER}/records.yaml", "other.ops[0]", "label", "contract", "label")),
+                ("add_wire", _wire(f"{FOLDER}/records.yaml", "counting", "stream", "contract", "label")),
+                ("add_wire", _wire(f"{FOLDER}/records.yaml", "stream.ops[2]", "label", "contract", "label")),
+                ("add_wire", _wire(f"{FOLDER}/records.yaml", "stream.ops[2]", "label", "contract", "label")),
+                ("describe_graph", {"graph": f"{FOLDER}/records.yaml"}),
+                ("remove_wire", _wire(f"{FOLDER}/records.yaml", "stream.ops[2]", "label", "contract", "label")),
+                ("add_wire", _wire(f"{FOLDER}/undelivered.yaml", "stream.ops[2]", "label", "contract", "label")),
+                ("add_wire", _wire(f"{FOLDER}/streamless.yaml", "stream.ops[2]", "label", "contract", "label")),
             ],
         ),
         (

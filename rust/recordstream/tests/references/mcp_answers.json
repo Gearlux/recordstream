@@ -4769,6 +4769,211 @@
    }
   },
   {
+   "name": "record_entry",
+   "files": {
+    "records.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {stream: Stream}\n  records: {label: Any}\n  delivered:\n    stream: !ref:stream\n",
+    "undelivered.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {stream: Stream}\n  records: {label: Any}\n",
+    "streamless.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {}\n  records: {label: Any}\n"
+   },
+   "calls": [
+    [
+     "add_wire",
+     {
+      "graph": "{folder}/records.yaml",
+      "source": "stream.ops[0]",
+      "source_socket": "label",
+      "target": "contract",
+      "target_socket": "label"
+     },
+     {
+      "error": "contract.label would be read from stream.ops[2].label, which writes 'label' after stream.ops[0] does."
+     }
+    ],
+    [
+     "add_wire",
+     {
+      "graph": "{folder}/records.yaml",
+      "source": "other.ops[0]",
+      "source_socket": "label",
+      "target": "contract",
+      "target_socket": "label"
+     },
+     {
+      "error": "other.ops[0] does not feed the stream contract delivers (stream) — contract.label is read from that stream's records."
+     }
+    ],
+    [
+     "add_wire",
+     {
+      "graph": "{folder}/records.yaml",
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "contract",
+      "target_socket": "label"
+     },
+     {
+      "error": "counting.stream (Source) cannot be wired into contract.label (Any): the types do not meet."
+     }
+    ],
+    [
+     "add_wire",
+     {
+      "graph": "{folder}/records.yaml",
+      "source": "stream.ops[2]",
+      "source_socket": "label",
+      "target": "contract",
+      "target_socket": "label"
+     },
+     {
+      "node": "stream.ops[2]",
+      "files": [
+       "{folder}/records.yaml"
+      ]
+     }
+    ],
+    [
+     "add_wire",
+     {
+      "graph": "{folder}/records.yaml",
+      "source": "stream.ops[2]",
+      "source_socket": "label",
+      "target": "contract",
+      "target_socket": "label"
+     },
+     {
+      "error": "stream.ops[2].label is already wired into contract.label."
+     }
+    ],
+    [
+     "describe_graph",
+     {
+      "graph": "{folder}/records.yaml"
+     },
+     {
+      "graph": "records",
+      "file": "{folder}/records.yaml",
+      "settings_file": "{folder}/records.settings.yaml",
+      "mode": "editable",
+      "nodes": [
+       {
+        "node": "counting",
+        "class": "twins.Count",
+        "params": [
+         "stop"
+        ]
+       },
+       {
+        "node": "stream",
+        "class": "recordstream.core.stream.Stream",
+        "params": [
+         "chunk_size",
+         "class_names"
+        ]
+       },
+       {
+        "node": "stream.ops[0]",
+        "class": "twins.Label",
+        "params": [
+         "text"
+        ]
+       },
+       {
+        "node": "stream.ops[1]",
+        "class": "twins.Times",
+        "params": [
+         "factor"
+        ]
+       },
+       {
+        "node": "stream.ops[2]",
+        "class": "twins.Label",
+        "params": [
+         "text"
+        ]
+       },
+       {
+        "node": "other",
+        "class": "recordstream.core.stream.Stream",
+        "params": [
+         "chunk_size",
+         "class_names"
+        ]
+       },
+       {
+        "node": "other.ops[0]",
+        "class": "twins.Label",
+        "params": [
+         "text"
+        ]
+       },
+       {
+        "node": "contract",
+        "class": "recordstream.ops.contract.GraphContract",
+        "params": [
+         "name",
+         "inputs",
+         "outputs",
+         "records",
+         "optional",
+         "optional_records",
+         "label"
+        ]
+       }
+      ],
+      "settings": [],
+      "set": {},
+      "problems": []
+     }
+    ],
+    [
+     "remove_wire",
+     {
+      "graph": "{folder}/records.yaml",
+      "source": "stream.ops[2]",
+      "source_socket": "label",
+      "target": "contract",
+      "target_socket": "label"
+     },
+     {
+      "files": [
+       "{folder}/records.yaml"
+      ]
+     }
+    ],
+    [
+     "add_wire",
+     {
+      "graph": "{folder}/undelivered.yaml",
+      "source": "stream.ops[2]",
+      "source_socket": "label",
+      "target": "contract",
+      "target_socket": "label"
+     },
+     {
+      "error": "Wire a stream into contract.stream first — contract.label is read from the records it delivers."
+     }
+    ],
+    [
+     "add_wire",
+     {
+      "graph": "{folder}/streamless.yaml",
+      "source": "stream.ops[2]",
+      "source_socket": "label",
+      "target": "contract",
+      "target_socket": "label"
+     },
+     {
+      "error": "contract delivers no stream, and contract.label is read from a stream's records."
+     }
+    ]
+   ],
+   "after": {
+    "records.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {stream: Stream}\n  records: {label: Any}\n  delivered:\n    stream: !ref:stream\n",
+    "streamless.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {}\n  records: {label: Any}\n",
+    "undelivered.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {stream: Stream}\n  records: {label: Any}\n"
+   }
+  },
+  {
    "name": "members",
    "files": {
     "streamed.yaml": "counting: !class:twins.Count {stop: 2}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Times {}\n    - !class:twins.Plus {amount: 0.5}\n",
@@ -8369,6 +8574,349 @@
       "target_socket": "source",
       "kind": "ref",
       "type": "Source"
+     }
+    ],
+    "problems": []
+   }
+  },
+  {
+   "name": "entry_by_key",
+   "text": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {stream: Stream}\n  records: {label: Any}\n  delivered:\n    stream: !ref:stream\n    label: label\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "counting",
+      "class": "twins.Count",
+      "kind": "source",
+      "loc": "{folder}/entry_by_key.yaml:1:11",
+      "params": [
+       "stop"
+      ],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Source",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream",
+      "class": "recordstream.core.stream.Stream",
+      "kind": "engine",
+      "loc": "{folder}/entry_by_key.yaml:2:9",
+      "params": [
+       "chunk_size",
+       "class_names"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[0]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[1]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[2]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[0]",
+      "class": "twins.Label",
+      "kind": "op",
+      "loc": "{folder}/entry_by_key.yaml:5:7",
+      "params": [
+       "text"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       },
+       {
+        "name": "label",
+        "type": "Any",
+        "entry": "label"
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[1]",
+      "class": "twins.Times",
+      "kind": "op",
+      "loc": "{folder}/entry_by_key.yaml:6:7",
+      "params": [
+       "factor"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[2]",
+      "class": "twins.Label",
+      "kind": "op",
+      "loc": "{folder}/entry_by_key.yaml:7:7",
+      "params": [
+       "text"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       },
+       {
+        "name": "label",
+        "type": "Any",
+        "entry": "label"
+       }
+      ]
+     },
+     {
+      "node": "other",
+      "class": "recordstream.core.stream.Stream",
+      "kind": "engine",
+      "loc": "{folder}/entry_by_key.yaml:8:8",
+      "params": [
+       "chunk_size",
+       "class_names"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[0]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "other.ops[0]",
+      "class": "twins.Label",
+      "kind": "op",
+      "loc": "{folder}/entry_by_key.yaml:10:9",
+      "params": [
+       "text"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       },
+       {
+        "name": "label",
+        "type": "Any",
+        "entry": "label"
+       }
+      ]
+     },
+     {
+      "node": "contract",
+      "class": "recordstream.ops.contract.GraphContract",
+      "kind": "contract",
+      "loc": "{folder}/entry_by_key.yaml:11:11",
+      "params": [
+       "name",
+       "inputs",
+       "outputs",
+       "records",
+       "optional",
+       "optional_records",
+       "label"
+      ],
+      "inputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "required": true,
+        "entry": ""
+       },
+       {
+        "name": "label",
+        "type": "Any",
+        "required": false,
+        "entry": "label"
+       }
+      ],
+      "outputs": []
+     }
+    ],
+    "wires": [
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[0]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "stream.ops[1]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[1]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "stream.ops[2]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[2]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "record",
+      "target": "stream.ops[1]",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     },
+     {
+      "source": "stream.ops[1]",
+      "source_socket": "record",
+      "target": "stream.ops[2]",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     },
+     {
+      "source": "other.ops[0]",
+      "source_socket": "op",
+      "target": "other",
+      "target_socket": "ops[0]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "stream",
+      "target_socket": "source",
+      "kind": "ref",
+      "type": "Source"
+     },
+     {
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "other",
+      "target_socket": "source",
+      "kind": "ref",
+      "type": "Source"
+     },
+     {
+      "source": "stream",
+      "source_socket": "stream",
+      "target": "contract",
+      "target_socket": "stream",
+      "kind": "delivered",
+      "type": "Stream"
+     },
+     {
+      "source": "stream.ops[2]",
+      "source_socket": "label",
+      "target": "contract",
+      "target_socket": "label",
+      "kind": "delivered",
+      "type": "Any"
      }
     ],
     "problems": []
