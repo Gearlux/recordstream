@@ -514,17 +514,24 @@ impl Flow {
             if watch.enter(index, &record, &set) {
                 return Ok(Watched::Paused);
             }
-            if let Some(op) = self.steps[index].op.as_mut() {
-                match op.call(record) {
-                    Ok(Some(result)) => record = result,
-                    Ok(None) => {
-                        watch.leave(index, Ok(None));
-                        return Ok(Watched::Done(None));
-                    }
-                    Err(error) => {
-                        watch.leave(index, Err(&error));
-                        return Err(error);
-                    }
+            let called = match watch.descend(index, record) {
+                Ok(Descent::Declined(record)) => match self.steps[index].op.as_mut() {
+                    Some(op) => op.call(record),
+                    None => Ok(Some(record)),
+                },
+                Ok(Descent::Ran(result)) => Ok(result),
+                Ok(Descent::Paused) => return Ok(Watched::Paused),
+                Err(error) => Err(error),
+            };
+            match called {
+                Ok(Some(result)) => record = result,
+                Ok(None) => {
+                    watch.leave(index, Ok(None));
+                    return Ok(Watched::Done(None));
+                }
+                Err(error) => {
+                    watch.leave(index, Err(&error));
+                    return Err(error);
                 }
             }
             watch.leave(index, Ok(Some(&record)));
@@ -549,6 +556,21 @@ pub(crate) trait Watch {
     fn enter(&mut self, index: usize, record: &Record, bound: &[(String, Value)]) -> bool;
     /// The step `index` ran: the record it made (`None`: it dropped the record), or its refusal.
     fn leave(&mut self, index: usize, outcome: Result<Option<&Record>, &Error>);
+    /// Run the step `index` on `record` in place of the kernel — a trace runs a subgraph's inside
+    /// itself, node by node. [`Descent::Declined`] hands the record back to the kernel.
+    fn descend(&mut self, _index: usize, record: Record) -> Result<Descent, Error> {
+        Ok(Descent::Declined(record))
+    }
+}
+
+/// What a watch made of a step it was offered to run ([`Watch::descend`]).
+pub(crate) enum Descent {
+    /// Not the watch's to run: the kernel calls the step's op on the record.
+    Declined(Record),
+    /// The watch ran it: the record it made, `None` when it dropped the record.
+    Ran(Option<Record>),
+    /// The watch paused inside it.
+    Paused,
 }
 
 /// The watch of a run nobody traces.

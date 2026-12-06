@@ -43,7 +43,7 @@ impl GraphRun {
     /// The tracer's name of the node the graph calls `node`; refused naming the nodes there are.
     fn engine_name<'a>(&self, node: &'a str) -> Result<&'a str, Error> {
         match node.strip_prefix(self.prefix.as_str()) {
-            Some(local) if self.tracer.names().contains(&local) => Ok(local),
+            Some(local) if self.tracer.names().iter().any(|name| name == local) => Ok(local),
             _ => Err(Error::Key(format!(
                 "{}: no node {} — the nodes are: {}",
                 self.graph.display(),

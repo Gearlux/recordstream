@@ -15,7 +15,9 @@ use confluid::{configurable, SharedObject, SharedTrait};
 
 use crate::error::{repr, repr_list, Error};
 use crate::flow::{Entries, Flow, Op};
-use crate::graph::{parse_steps, Refused, Step, RESERVED_STEP_KEYS};
+use crate::graph::{
+    parse_steps, rebuild_step, restore_step, Rebuilt, Refused, Step, RESERVED_STEP_KEYS,
+};
 use crate::value::{Record, Value};
 
 /// A flow used as ONE op: its inner steps run on the engine's kernel against the record it
@@ -147,6 +149,56 @@ impl Subgraph {
         })
     }
 
+    /// Build the inner step `index` again with `params` written over its current values
+    /// ([`rebuild_step`]), and write its new marker into `steps`: a later rebuild of the subgraph
+    /// keeps the edit.
+    pub(crate) fn rebuild_inner(
+        &mut self,
+        index: usize,
+        params: &[(&str, Value)],
+    ) -> Result<Rebuilt, Error> {
+        self.ensure().map_err(Error::from)?;
+        let parsed = self.parsed.as_mut().expect("ensured above");
+        let before = rebuild_step(&mut parsed.built, &mut parsed.flow, index, params)?;
+        self.write_back(index);
+        Ok(before)
+    }
+
+    /// Write the current values of the inner step `index` into its marker and into `steps`: an
+    /// inner subgraph whose own inside was edited keeps the edit when this one is built again.
+    pub(crate) fn refresh_inner(&mut self, index: usize) {
+        if self.ensure().is_err() {
+            return;
+        }
+        if let Some(parsed) = self.parsed.as_mut() {
+            parsed.built[index].refresh_marker();
+        }
+        self.write_back(index);
+    }
+
+    /// Put back what the inner step `index` ran before [`Subgraph::rebuild_inner`].
+    pub(crate) fn restore_inner(&mut self, index: usize, before: Rebuilt) {
+        let Some(parsed) = self.parsed.as_mut() else {
+            return;
+        };
+        restore_step(&mut parsed.built, &mut parsed.flow, index, before);
+        self.write_back(index);
+    }
+
+    /// Write the marker the inner step `index` was last built from into `steps`, and into the
+    /// copy the inside was parsed from, so the inside is not parsed again for it.
+    fn write_back(&mut self, index: usize) {
+        let Some(parsed) = self.parsed.as_mut() else {
+            return;
+        };
+        let step = &parsed.built[index];
+        let Some(marker) = step.marker().cloned() else {
+            return;
+        };
+        replace_marker(&mut self.steps, &step.name, &marker);
+        replace_marker(&mut parsed.steps, &step.name, &marker);
+    }
+
     /// What the inside needs from the record it receives and what it adds, read off the inner
     /// ops by name (`_boundary`): `consumes` is what an inner op needs that no earlier inner step
     /// produces, `produces` what the steps on the result's lineage write.
@@ -205,6 +257,27 @@ impl Op for Subgraph {
 
     fn produces(&self) -> Option<Entries> {
         self.boundary().map(|(_, produces)| produces)
+    }
+}
+
+/// Put `marker` in the place of the op marker of the step `name` of `steps`: the step itself, or
+/// its `op:`.
+fn replace_marker(steps: &mut confluid::Value, name: &str, marker: &confluid::TargetMarker) {
+    let confluid::Value::Map(steps) = steps else {
+        return;
+    };
+    let Some(step) = steps.get_mut(&confluid::MapKey::from(name)) else {
+        return;
+    };
+    let slot = match step {
+        confluid::Value::Map(step) => match step.get_mut(&confluid::MapKey::from("op")) {
+            Some(op) => op,
+            None => return,
+        },
+        step => step,
+    };
+    if matches!(slot, confluid::Value::Target(_)) {
+        *slot = confluid::Value::Target(Arc::new(RwLock::new(marker.clone())));
     }
 }
 
@@ -289,6 +362,11 @@ pub(crate) fn open_step(object: &SharedObject, name: &str, where_: &str) -> Resu
 /// [`open_step`] for the member `index` of a stream's ops: `Stream.ops[1] (a subgraph): …`.
 pub(crate) fn open_member(op: &SharedTrait<dyn Op>, index: usize) -> Result<(), Error> {
     open(op.object(), &format!("Stream.ops[{index}]"), "").map_err(Error::from)
+}
+
+/// [`open_step`] for a node a trace built again: `prep (a subgraph): …`.
+pub(crate) fn open_node(object: &SharedObject, node: &str) -> Result<(), Error> {
+    open(object, node, "").map_err(Error::from)
 }
 
 fn open(object: &SharedObject, label: &str, where_: &str) -> Result<(), Refused> {

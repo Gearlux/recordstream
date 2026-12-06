@@ -3480,14 +3480,23 @@ The Rust crate refused nothing about one and could not build it, so such a graph
   inner step, are refused naming the inner step. `bind: value=measure.result` reads the subgraph's own output.
 - `consumes` / `produces` are derived from the inner ops: what an inner op needs that no earlier inner step makes,
   and what the steps on the lineage of `result` write. The trace's check reads them as it reads any op's.
+- The trace looks inside. The kernel offers each step to the trace before it calls the op (`Watch::descend`); the
+  trace runs a subgraph node's inside itself, on the same kernel, and keeps the inner nodes' visits under that
+  node's own. Inner nodes are named `prep/grey` (`ops[1]/grey` in a stream, `prep/inner/x` nested) and addressed
+  by the positions of their steps, level by level. `until` pauses inside; a rerun of an inner node runs the rest of
+  the inside from the recorded outputs before it, then the nodes after the subgraph. The check descends too: an
+  inside is checked with what reaches its subgraph, and a refusal inside is the one answered, naming the inner node.
+- An inner node built again writes its new marker into its subgraph's `steps`, and each enclosing subgraph's
+  marker is refreshed from its current values, so a later rebuild of a subgraph keeps the edits made inside it.
 
-**Consequences.** A graph with a subgraph loads, runs and is checked in Rust as in Python. The trace still sees a
-subgraph as one node, and a graph's model and settings do not reach inside it: those are the next steps. The
+**Consequences.** A graph with a subgraph loads, runs, is checked and is traced in Rust as in Python. A graph's
+model and settings do not reach inside it yet. The
 differences are rows of `docs/rust.md`: declarations are names, never types or flags.
 
 **Example.** `rust/recordstream/tests/test_subgraph.rs::a_subgraph_runs_its_steps_on_the_record_it_receives`.
 Usage: [`rust.md`](rust.md).
 
-**What you may change.** What a subgraph's inside shows in a trace and a model. Not: a second step parser or
-executor for the inside, a refusal that differs from Python's without a row in `docs/rust.md`. Pins:
-`rust/recordstream/tests/test_subgraph.rs`, its Python twin `tests/test_subgraph.py`.
+**What you may change.** What a subgraph's inside shows in a model. Not: a second step parser or executor for the
+inside, a rebuild of a subgraph that drops an edit made inside it, a refusal that differs from Python's without a
+row in `docs/rust.md`. Pins: `rust/recordstream/tests/test_subgraph.rs`, `test_trace_subgraph.rs`, their Python
+twins `tests/test_subgraph.py`, `tests/test_trace_subgraph.py`.

@@ -90,6 +90,20 @@ pub(crate) struct Step {
 }
 
 impl Step {
+    /// Its op's marker, as it was last built.
+    pub(crate) fn marker(&self) -> Option<&TargetMarker> {
+        self.marker.as_ref()
+    }
+
+    /// Write the op's current parameter values into its marker, so the marker builds the op as
+    /// it is now.
+    pub(crate) fn refresh_marker(&mut self) {
+        let values = self.values();
+        if let Some(marker) = self.marker.as_mut() {
+            marker.kwargs = values.into_iter().collect();
+        }
+    }
+
     /// The class the file names (its registered name).
     pub(crate) fn class(&self) -> Option<&str> {
         self.marker.as_ref().map(|marker| marker.target.as_str())
@@ -405,48 +419,64 @@ impl Graph {
         self.flow.run(record)
     }
 
-    /// Build the op of the step `index` again, its current values with `params` written over
-    /// them, and run it from now on; what it ran before, for [`Graph::restore`]. A value the
-    /// class refuses changes nothing.
+    /// Build the step `index`'s op again with `params` written over its current values and run
+    /// it from now on: [`rebuild_step`] on the graph's steps.
     pub(crate) fn rebuild(
         &mut self,
         index: usize,
         params: &[(&str, Value)],
     ) -> Result<Rebuilt, Error> {
-        let step = &self.steps[index];
-        let Some(mut marker) = step.marker.clone() else {
-            return Err(Error::Type(format!(
-                "flow step {} has no op to build",
-                repr(&step.name)
-            )));
-        };
-        let mut kwargs = indexmap::IndexMap::new();
-        for (name, value) in step.values() {
-            kwargs.insert(name, value);
-        }
-        for (name, value) in params {
-            kwargs.insert((*name).to_owned(), to_confluid(value)?);
-        }
-        marker.kwargs = kwargs.into_iter().collect();
-        let (op, object) = build_op(marker.clone())?;
-        let op = self.flow.replace_op(index, Box::new(op));
-        let step = &mut self.steps[index];
-        Ok(Rebuilt {
-            op,
-            marker: step.marker.replace(marker),
-            object: step.object.replace(object),
-        })
+        rebuild_step(&mut self.steps, &mut self.flow, index, params)
     }
 
     /// Put back what the step `index` ran before [`Graph::rebuild`].
     pub(crate) fn restore(&mut self, index: usize, before: Rebuilt) {
-        if let Some(op) = before.op {
-            self.flow.replace_op(index, op);
-        }
-        let step = &mut self.steps[index];
-        step.marker = before.marker;
-        step.object = before.object;
+        restore_step(&mut self.steps, &mut self.flow, index, before);
     }
+}
+
+/// Build the op of `steps[index]` again with `params` written over its current values, and run
+/// it in `flow` from now on; what it ran before, for [`restore_step`]. A value the class refuses
+/// is refused and nothing changes.
+pub(crate) fn rebuild_step(
+    steps: &mut [Step],
+    flow: &mut Flow,
+    index: usize,
+    params: &[(&str, Value)],
+) -> Result<Rebuilt, Error> {
+    let step = &steps[index];
+    let Some(mut marker) = step.marker.clone() else {
+        return Err(Error::Type(format!(
+            "flow step {} has no op to build",
+            repr(&step.name)
+        )));
+    };
+    let mut kwargs = indexmap::IndexMap::new();
+    for (name, value) in step.values() {
+        kwargs.insert(name, value);
+    }
+    for (name, value) in params {
+        kwargs.insert((*name).to_owned(), to_confluid(value)?);
+    }
+    marker.kwargs = kwargs.into_iter().collect();
+    let (op, object) = build_op(marker.clone())?;
+    let op = flow.replace_op(index, Box::new(op));
+    let step = &mut steps[index];
+    Ok(Rebuilt {
+        op,
+        marker: step.marker.replace(marker),
+        object: step.object.replace(object),
+    })
+}
+
+/// Put back what `steps[index]` ran before [`rebuild_step`].
+pub(crate) fn restore_step(steps: &mut [Step], flow: &mut Flow, index: usize, before: Rebuilt) {
+    if let Some(op) = before.op {
+        flow.replace_op(index, op);
+    }
+    let step = &mut steps[index];
+    step.marker = before.marker;
+    step.object = before.object;
 }
 
 /// What a step ran before it was built again.

@@ -243,7 +243,7 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | a branch reading a step a second time | a deep copy of the record | a copy that shares the arrays and the items |
 | a graph file | a `flow:` document, a `Stream`, subgraphs, `compute:` tracks | a `flow:` document or a `Stream`, subgraphs in either; a `compute:` key is refused |
 | a subgraph's `consumes` / `produces` | names, or types when an inner op declares types; `flags` the inner flags on the result's lineage | names: an op declares names, and the kernel has no flags |
-| a subgraph in a trace | a child trace, its inner nodes named `prep/grey` | one node: its inside is not traced yet |
+| a subgraph in a trace | a child tracer per subgraph node | one tracer: a subgraph node keeps its inner nodes' visits, run by the same kernel; there is no `step` or `resume` to go on from a pause |
 | a graph's nodes (`describe_graph`, the edits) | every `!class:` marker, nested ones and the included files' too | every `!class:` marker of the file, nested ones too, but a flow step is one node, its op's markers none |
 | an object at the top of the document | built | built beside a `Stream`, a contract apart; beside a `flow:` read, never built |
 | a stream without a source, iterated | Python's `TypeError` | refused: `the stream has no source to read records from` |
@@ -269,7 +269,7 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 
 ## What is not there yet
 
-A trace inside a subgraph, a subgraph's inner nodes in a graph's model and its settings, steps that make several
+A subgraph's inner nodes in a graph's model and its settings, steps that make several
 records of one, workers, compute tracks, sources and storage.
 
 ## Checks

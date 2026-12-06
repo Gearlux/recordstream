@@ -8,8 +8,9 @@ use indexmap::IndexMap;
 use serde_json::{json, Map, Value as Json};
 
 use crate::error::{repr, Error};
-use crate::flow::{Entries, Watch, Watched};
-use crate::graph::{Graph, Step};
+use crate::flow::{Descent, Entries, Flow, Watch, Watched};
+use crate::graph::{Graph, Rebuilt, Step};
+use crate::subgraph::{self, Subgraph};
 use crate::value::{Array, Record, Value};
 
 /// How many values an array lists in its summary, at most.
@@ -52,6 +53,101 @@ struct NodeTrace {
     changed: Vec<String>,
     removed: Vec<String>,
     error: Option<String>,
+    /// A subgraph node's inner nodes, as its inside ran; empty for any other node.
+    inner: Vec<Option<NodeTrace>>,
+}
+
+/// The separator of a subgraph node's name and its inner node's: `prep/grey`.
+const SEPARATOR: &str = "/";
+
+/// One node as the trace lists it: its name (`prep/grey` inside a subgraph), its place — the
+/// position of its step at each level, outermost first — and the names of its inner nodes when
+/// its op is a subgraph.
+struct Listed {
+    name: String,
+    path: Vec<usize>,
+    inner: Option<Vec<String>>,
+}
+
+/// The inside of the subgraph `step` holds, when it holds one: its steps and its flow, under the
+/// subgraph's lock for as long as `inside` runs.
+fn with_inside<R>(step: &Step, inside: impl FnOnce(&[Step], &mut Flow) -> R) -> Option<R> {
+    let subgraph = step.object.as_ref().and_then(Subgraph::of)?;
+    let mut subgraph = subgraph
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let parsed = subgraph.ensure().ok()?;
+    Some(inside(&parsed.built, &mut parsed.flow))
+}
+
+/// Every node of `steps` in pre-order, a subgraph's inner nodes right after it.
+fn listing(steps: &[Step], prefix: &str, path: &[usize], listed: &mut Vec<Listed>) {
+    for (index, step) in steps.iter().enumerate() {
+        let name = format!("{prefix}{}", step.name);
+        let mut at = path.to_vec();
+        at.push(index);
+        let row = listed.len();
+        listed.push(Listed {
+            name: name.clone(),
+            path: at.clone(),
+            inner: None,
+        });
+        with_inside(step, |inner, _| {
+            let head = format!("{name}{SEPARATOR}");
+            listed[row].inner = Some(
+                inner
+                    .iter()
+                    .map(|step| format!("{head}{}", step.name))
+                    .collect(),
+            );
+            listing(inner, &head, &at, listed);
+        });
+    }
+}
+
+/// The rest of `path` when it leads inside the node `index`.
+fn inside(path: &[usize], index: usize) -> Option<&[usize]> {
+    path.strip_prefix(&[index][..])
+        .filter(|rest| !rest.is_empty())
+}
+
+/// The trace kept at `path` among `nodes`.
+fn trace_at<'a>(nodes: &'a [Option<NodeTrace>], path: &[usize]) -> Option<&'a NodeTrace> {
+    let (first, rest) = path.split_first()?;
+    let trace = nodes.get(*first)?.as_ref()?;
+    if rest.is_empty() {
+        Some(trace)
+    } else {
+        trace_at(&trace.inner, rest)
+    }
+}
+
+/// The recorded outputs of the steps of `flow` that a run from `start` reads, by step; refused
+/// naming a step whose output is missing.
+fn held_before(
+    flow: &Flow,
+    steps: &[Step],
+    nodes: &[Option<NodeTrace>],
+    start: usize,
+    locate: impl Fn(&str) -> String,
+) -> Result<Vec<Option<Record>>, Error> {
+    let mut held: Vec<Option<Record>> = steps.iter().map(|_| None).collect();
+    for earlier in flow.read_before(start) {
+        let recorded = nodes
+            .get(earlier)
+            .and_then(Option::as_ref)
+            .and_then(|trace| trace.output.clone());
+        let Some(recorded) = recorded else {
+            let name = &steps[earlier].name;
+            return Err(Error::Value(format!(
+                "{}: {} has no recorded output to continue from",
+                locate(name),
+                repr(name)
+            )));
+        };
+        held[earlier] = Some(recorded);
+    }
+    Ok(held)
 }
 
 /// One record's run through a [`Graph`], every node's visit kept.
@@ -98,13 +194,17 @@ impl Tracer {
         }
     }
 
-    /// The names of the nodes, in the order they run.
-    pub fn names(&self) -> Vec<&str> {
-        self.graph.step_names()
+    /// The names of the nodes, in the order they run: a subgraph's inner nodes right after it,
+    /// named `<subgraph>/<inner>` (`prep/grey`).
+    pub fn names(&self) -> Vec<String> {
+        self.listing()
+            .into_iter()
+            .map(|listed| listed.name)
+            .collect()
     }
 
-    /// Run `seed` through every node; `until` pauses BEFORE the node it names. A node that
-    /// refuses is kept with its error, and the error is answered.
+    /// Run `seed` through every node; `until` pauses BEFORE the node it names, inside a subgraph
+    /// too. A node that refuses is kept with its error, and the error is answered.
     pub fn run(&mut self, seed: Record, until: Option<&str>) -> Result<(), Error> {
         let until = until.map(|node| self.position(node)).transpose()?;
         let (rows, refusal) = self.checked(&seed);
@@ -116,16 +216,18 @@ impl Tracer {
         self.seed = seed.clone();
         self.generation = 0;
         let held = self.nodes.iter().map(|_| None).collect();
-        self.drive(0, Some(seed), held, until)
+        self.drive(0, Some(seed), held, until.as_deref(), None)
     }
 
     /// Build `node` again with `params` written over its current values and run from it on.
     ///
     /// A value its class refuses is refused and the trace stays as it was. The nodes before it
-    /// do not run again: their recorded outputs feed it. A node never reached is refused.
+    /// do not run again: their recorded outputs feed it. A node inside a subgraph runs again with
+    /// the rest of the inside, then the nodes after the subgraph. A node never reached is
+    /// refused.
     pub fn rerun_from(&mut self, node: &str, params: &[(&str, Value)]) -> Result<(), Error> {
-        let index = self.position(node)?;
-        if self.nodes[index].is_none() {
+        let path = self.position(node)?;
+        if trace_at(&self.nodes, &path).is_none() {
             return Err(Error::Value(format!(
                 "{}: {} was never reached (its status is 'not reached') — run() first",
                 self.locate(node),
@@ -133,70 +235,49 @@ impl Tracer {
             )));
         }
         if !params.is_empty() {
-            if !self.graph.flow.has_op(index) {
-                return Err(Error::Type(format!(
-                    "{}: {} is a fan-in step without an op — no parameters to set",
-                    self.locate(node),
-                    repr(node)
-                )));
+            self.check_params(node, &path, params)?;
+            let before = self.rebuild_at(&path, params)?;
+            if let Some(refusal) = self.open_at(&path, node) {
+                self.restore_at(&path, before);
+                return Err(refusal);
             }
-            let step = &self.graph.steps[index];
-            if let Some((name, _)) = params
-                .iter()
-                .find(|(name, _)| !step.params.iter().any(|param| param == name))
-            {
-                return Err(Error::Type(format!(
-                    "{}: {} takes no parameter {} (its parameters are: {})",
-                    self.locate(node),
-                    step.op_name().unwrap_or_default(),
-                    repr(name),
-                    step.params.join(", ")
-                )));
-            }
-            let before = self.graph.rebuild(index, params)?;
             let (rows, refusal) = self.checked(&self.seed);
             if let Some(refusal) = refusal {
-                self.graph.restore(index, before);
+                self.restore_at(&path, before);
                 return Err(refusal);
             }
             self.check = rows;
         }
-        let mut held: Vec<Option<Record>> = self.nodes.iter().map(|_| None).collect();
-        for earlier in self.graph.flow.read_before(index) {
-            let recorded = self.nodes[earlier]
-                .as_ref()
-                .and_then(|trace| trace.output.clone());
-            let Some(recorded) = recorded else {
-                let name = &self.graph.steps[earlier].name;
-                return Err(Error::Value(format!(
-                    "{}: {} has no recorded output to continue from",
-                    self.locate(name),
-                    repr(name)
-                )));
-            };
-            held[earlier] = Some(recorded);
-        }
+        let index = path[0];
+        let place = self.place.clone();
+        let held = held_before(
+            &self.graph.flow,
+            &self.graph.steps,
+            &self.nodes,
+            index,
+            |name| format!("{place}:{name}"),
+        )?;
         self.generation += 1;
-        for later in &mut self.nodes[index..] {
+        // a subgraph node run again from inside keeps the inner nodes before the one rerun
+        let kept = if path.len() > 1 { index + 1 } else { index };
+        for later in &mut self.nodes[kept..] {
             *later = None;
         }
         let seed = (index == 0).then(|| self.seed.clone());
-        self.drive(index, seed, held, None)
+        let resume = (path.len() > 1).then_some(path.as_slice());
+        self.drive(index, seed, held, None, resume)
     }
 
     /// The trace as JSON: `{where, check, nodes, paused_at, result, total_ms}`.
     ///
     /// Each node is `{node, op, status, generation, ms, params, bound, input, output, changed,
     /// removed, in_place, error}`; a node never reached carries only `node`, `op`, `status` and
-    /// `generation: null`, a paused node has its `input` and no `output` yet.
+    /// `generation: null`, a paused node has its `input` and no `output` yet. A subgraph node
+    /// carries `inner` (its inner nodes) and is followed by their entries, each with `parent`
+    /// (the subgraph node).
     pub fn to_json(&self) -> Json {
-        let nodes: Vec<Json> = self
-            .graph
-            .steps
-            .iter()
-            .zip(&self.nodes)
-            .map(|(step, trace)| node_entry(step, trace.as_ref()))
-            .collect();
+        let mut nodes = Vec::new();
+        entries(&self.graph.steps, &self.nodes, "", None, &mut nodes);
         json!({
             "where": self.place,
             "check": self.check,
@@ -209,23 +290,143 @@ impl Tracer {
         })
     }
 
-    fn position(&self, node: &str) -> Result<usize, Error> {
-        self.graph
-            .steps
+    fn listing(&self) -> Vec<Listed> {
+        let mut listed = Vec::new();
+        listing(&self.graph.steps, "", &[], &mut listed);
+        listed
+    }
+
+    fn position(&self, node: &str) -> Result<Vec<usize>, Error> {
+        let listed = self.listing();
+        listed
             .iter()
-            .position(|step| step.name == node)
+            .find(|listed| listed.name == node)
+            .map(|listed| listed.path.clone())
             .ok_or_else(|| {
                 Error::Key(format!(
                     "{}: no node {} — the nodes are: {}",
                     self.place,
                     repr(node),
-                    self.names().join(", ")
+                    listed
+                        .iter()
+                        .map(|listed| listed.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ))
             })
     }
 
     fn locate(&self, node: &str) -> String {
         format!("{}:{node}", self.place)
+    }
+
+    /// The subgraph whose inside holds the steps at `outer` (the path of its node).
+    fn subgraph_at(&self, outer: &[usize]) -> Option<std::sync::Arc<std::sync::RwLock<Subgraph>>> {
+        let (first, rest) = outer.split_first()?;
+        let mut subgraph = self.graph.steps[*first]
+            .object
+            .as_ref()
+            .and_then(Subgraph::of)?;
+        for &index in rest {
+            let next = {
+                let mut held = subgraph
+                    .write()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let parsed = held.ensure().ok()?;
+                parsed.built[index].object.as_ref().and_then(Subgraph::of)?
+            };
+            subgraph = next;
+        }
+        Some(subgraph)
+    }
+
+    /// Run `inside` on the steps and flow of the level that holds the node at `path`.
+    fn at_level<R>(&mut self, path: &[usize], inside: impl FnOnce(&mut Level<'_>) -> R) -> R {
+        let (outer, _) = path.split_at(path.len() - 1);
+        if outer.is_empty() {
+            return inside(&mut Level::Graph(&mut self.graph));
+        }
+        let subgraph = self.subgraph_at(outer).expect("a listed node's subgraph");
+        let mut held = subgraph
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        inside(&mut Level::Subgraph(&mut held))
+    }
+
+    /// Refuse `params` for the node at `path` when its step has no op or its class lacks one.
+    fn check_params(
+        &mut self,
+        node: &str,
+        path: &[usize],
+        params: &[(&str, Value)],
+    ) -> Result<(), Error> {
+        let index = path[path.len() - 1];
+        let at = self.locate(node);
+        self.at_level(path, |level| {
+            let (steps, flow) = level.parts()?;
+            if !flow.has_op(index) {
+                return Err(Error::Type(format!(
+                    "{at}: {} is a fan-in step without an op — no parameters to set",
+                    repr(node)
+                )));
+            }
+            let step = &steps[index];
+            if let Some((name, _)) = params
+                .iter()
+                .find(|(name, _)| !step.params.iter().any(|param| param == name))
+            {
+                return Err(Error::Type(format!(
+                    "{at}: {} takes no parameter {} (its parameters are: {})",
+                    step.op_name().unwrap_or_default(),
+                    repr(name),
+                    step.params.join(", ")
+                )));
+            }
+            Ok(())
+        })
+    }
+
+    fn rebuild_at(&mut self, path: &[usize], params: &[(&str, Value)]) -> Result<Rebuilt, Error> {
+        let index = path[path.len() - 1];
+        let before = self.at_level(path, |level| match level {
+            Level::Graph(graph) => graph.rebuild(index, params),
+            Level::Subgraph(subgraph) => subgraph.rebuild_inner(index, params),
+        })?;
+        self.refresh_enclosing(path);
+        Ok(before)
+    }
+
+    fn restore_at(&mut self, path: &[usize], before: Rebuilt) {
+        let index = path[path.len() - 1];
+        self.at_level(path, |level| match level {
+            Level::Graph(graph) => graph.restore(index, before),
+            Level::Subgraph(subgraph) => subgraph.restore_inner(index, before),
+        });
+        self.refresh_enclosing(path);
+    }
+
+    /// After a node inside nested subgraphs was built again, write each enclosing subgraph's
+    /// current inside into the marker its own subgraph holds it by, innermost first.
+    fn refresh_enclosing(&self, path: &[usize]) {
+        for depth in (2..path.len()).rev() {
+            if let Some(subgraph) = self.subgraph_at(&path[..depth - 1]) {
+                subgraph
+                    .write()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .refresh_inner(path[depth - 1]);
+            }
+        }
+    }
+
+    /// The refusal of the subgraph the node at `path` was built again as, when it is one and its
+    /// inside is refused: `prep (a subgraph): …`.
+    fn open_at(&mut self, path: &[usize], node: &str) -> Option<Error> {
+        let index = path[path.len() - 1];
+        self.at_level(path, |level| {
+            let (steps, _) = level.parts().ok()?;
+            let object = steps[index].object.clone()?;
+            subgraph::open_node(&object, node).err()
+        })
     }
 
     /// The check's rows for `seed` and the refusal of the first node whose need is unmet:
@@ -241,7 +442,8 @@ impl Tracer {
         start: usize,
         seed: Option<Record>,
         held: Vec<Option<Record>>,
-        until: Option<usize>,
+        until: Option<&[usize]>,
+        resume: Option<&[usize]>,
     ) -> Result<(), Error> {
         self.result = None;
         self.paused_at = None;
@@ -250,6 +452,7 @@ impl Tracer {
             graph,
             nodes,
             generation,
+            place,
             ..
         } = self;
         let mut recorder = Recorder {
@@ -257,6 +460,9 @@ impl Tracer {
             nodes,
             generation: *generation,
             until,
+            resume,
+            prefix: String::new(),
+            place,
             started: None,
             paused: None,
         };
@@ -266,10 +472,33 @@ impl Tracer {
         match ran? {
             Watched::Done(result) => self.result = Some(result.into_iter().collect()),
             Watched::Paused => {
-                self.paused_at = paused.map(|index| self.graph.steps[index].name.clone());
+                self.paused_at = paused.and_then(|path| {
+                    self.listing()
+                        .into_iter()
+                        .find(|listed| listed.path == path)
+                        .map(|listed| listed.name)
+                });
             }
         }
         Ok(())
+    }
+}
+
+/// The level of the graph a node's step sits in: the graph's own steps, or a subgraph's inside.
+enum Level<'a> {
+    Graph(&'a mut Graph),
+    Subgraph(&'a mut Subgraph),
+}
+
+impl Level<'_> {
+    fn parts(&mut self) -> Result<(&[Step], &mut Flow), Error> {
+        match self {
+            Level::Graph(graph) => Ok((&graph.steps, &mut graph.flow)),
+            Level::Subgraph(subgraph) => {
+                let parsed = subgraph.ensure().map_err(Error::from)?;
+                Ok((&parsed.built, &mut parsed.flow))
+            }
+        }
     }
 }
 
@@ -278,9 +507,15 @@ struct Recorder<'a> {
     steps: &'a [Step],
     nodes: &'a mut [Option<NodeTrace>],
     generation: u64,
-    until: Option<usize>,
+    /// The node to pause before, by its path from this level.
+    until: Option<&'a [usize]>,
+    /// The node a rerun starts from inside a subgraph, by its path from this level.
+    resume: Option<&'a [usize]>,
+    /// What this level's node names start with: `prep/` inside the subgraph `prep`.
+    prefix: String,
+    place: &'a str,
     started: Option<Instant>,
-    paused: Option<usize>,
+    paused: Option<Vec<usize>>,
 }
 
 impl Watch for Recorder<'_> {
@@ -291,6 +526,13 @@ impl Watch for Recorder<'_> {
             .iter()
             .map(|(name, value)| (name.clone(), confluid_json(value)))
             .collect();
+        let resumed = self
+            .resume
+            .is_some_and(|path| path.len() > 1 && path[0] == index);
+        let inner = match self.nodes[index].take() {
+            Some(trace) if resumed => trace.inner,
+            _ => Vec::new(),
+        };
         self.nodes[index] = Some(NodeTrace {
             op: step.op_name().map(str::to_owned),
             generation: self.generation,
@@ -303,9 +545,10 @@ impl Watch for Recorder<'_> {
             changed: Vec::new(),
             removed: Vec::new(),
             error: None,
+            inner,
         });
-        if self.until == Some(index) {
-            self.paused = Some(index);
+        if self.until == Some(&[index][..]) {
+            self.paused = Some(vec![index]);
             return true;
         }
         self.started = Some(Instant::now());
@@ -346,6 +589,69 @@ impl Watch for Recorder<'_> {
                     .cloned()
                     .collect();
                 trace.output = Some(result.clone());
+            }
+        }
+    }
+
+    /// A subgraph node's inside runs here, node by node, on the same kernel: each inner node is
+    /// kept under the subgraph node's trace.
+    fn descend(&mut self, index: usize, record: Record) -> Result<Descent, Error> {
+        let step = &self.steps[index];
+        let Some(subgraph) = step.object.as_ref().and_then(Subgraph::of) else {
+            return Ok(Descent::Declined(record));
+        };
+        let mut subgraph = subgraph
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let parsed = subgraph.ensure().map_err(Error::from)?;
+        let (built, flow) = (&parsed.built, &mut parsed.flow);
+        let prefix = format!("{}{}{SEPARATOR}", self.prefix, step.name);
+        let until = self.until.and_then(|path| inside(path, index));
+        let resume = self.resume.and_then(|path| inside(path, index));
+        let trace = self.nodes[index]
+            .as_mut()
+            .expect("a node is entered before it runs");
+        if trace.inner.len() != built.len() {
+            trace.inner = built.iter().map(|_| None).collect();
+        }
+        let (start, seed, held, resume) = match resume {
+            Some(path) => {
+                let start = path[0];
+                let place = self.place;
+                let held = held_before(flow, built, &trace.inner, start, |name| {
+                    format!("{place}:{prefix}{name}")
+                })?;
+                let kept = if path.len() > 1 { start + 1 } else { start };
+                for later in &mut trace.inner[kept..] {
+                    *later = None;
+                }
+                let seed = (start == 0).then_some(record);
+                (start, seed, held, (path.len() > 1).then_some(path))
+            }
+            None => {
+                trace.inner.iter_mut().for_each(|node| *node = None);
+                (0, Some(record), built.iter().map(|_| None).collect(), None)
+            }
+        };
+        let mut child = Recorder {
+            steps: built,
+            nodes: &mut trace.inner,
+            generation: self.generation,
+            until,
+            resume,
+            prefix,
+            place: self.place,
+            started: None,
+            paused: None,
+        };
+        let ran = flow.run_watched(start, seed, held, &mut child)?;
+        match ran {
+            Watched::Done(result) => Ok(Descent::Ran(result)),
+            Watched::Paused => {
+                let mut path = vec![index];
+                path.extend(child.paused.unwrap_or_default());
+                self.paused = Some(path);
+                Ok(Descent::Paused)
             }
         }
     }
@@ -404,17 +710,46 @@ fn data_ptr(array: &Array) -> *const u8 {
     }
 }
 
-fn node_entry(step: &Step, trace: Option<&NodeTrace>) -> Json {
+/// The entries of the nodes of `steps` in pre-order, a subgraph's inner nodes right after it.
+fn entries(
+    steps: &[Step],
+    traces: &[Option<NodeTrace>],
+    prefix: &str,
+    parent: Option<&str>,
+    out: &mut Vec<Json>,
+) {
+    for (index, step) in steps.iter().enumerate() {
+        let name = format!("{prefix}{}", step.name);
+        let trace = traces.get(index).and_then(Option::as_ref);
+        let mut entry = node_entry(&name, step, trace);
+        if let Some(parent) = parent {
+            entry["parent"] = json!(parent);
+        }
+        let row = out.len();
+        out.push(entry);
+        with_inside(step, |inner, _| {
+            let head = format!("{name}{SEPARATOR}");
+            out[row]["inner"] = json!(inner
+                .iter()
+                .map(|step| format!("{head}{}", step.name))
+                .collect::<Vec<_>>());
+            let traces = trace.map_or(&[][..], |trace| &trace.inner);
+            entries(inner, traces, &head, Some(&name), out);
+        });
+    }
+}
+
+fn node_entry(name: &str, step: &Step, trace: Option<&NodeTrace>) -> Json {
     let Some(trace) = trace else {
         return json!({
-            "node": step.name,
+            "node": name,
             "op": step.op_name(),
             "status": "not reached",
             "generation": null,
         });
     };
     let mut node = Map::new();
-    node.insert("node".into(), json!(step.name));
+    node.insert("node".into(), json!(name));
     node.insert("op".into(), json!(trace.op));
     node.insert("status".into(), json!(trace.status.word()));
     node.insert("generation".into(), json!(trace.generation));
@@ -598,32 +933,59 @@ pub(crate) fn check_rows(
     provided: &[&str],
     place: &str,
 ) -> (Vec<Json>, Option<String>) {
-    let flow = &graph.flow;
-    let declared: Vec<Declared> = (0..graph.steps.len())
+    let mut rows = Vec::new();
+    let provided: Vec<String> = provided.iter().map(|entry| (*entry).to_owned()).collect();
+    let refusal = check_level(
+        &graph.flow,
+        &graph.steps,
+        &provided,
+        place,
+        "",
+        None,
+        &mut rows,
+    )
+    .err();
+    (rows, refusal)
+}
+
+/// [`check_rows`] for one level: the steps of a flow, or a subgraph's inside, whose node names
+/// start with `prefix`. A subgraph's inner rows follow its own, checked with what reaches the
+/// subgraph; a refusal inside is the one answered, since it names the node that needs the entry.
+fn check_level(
+    flow: &Flow,
+    steps: &[Step],
+    provided: &[String],
+    place: &str,
+    prefix: &str,
+    parent: Option<&str>,
+    rows: &mut Vec<Json>,
+) -> Result<(), String> {
+    let provided: Vec<&str> = provided.iter().map(String::as_str).collect();
+    let declared: Vec<Declared> = (0..steps.len())
         .map(|index| {
             let op = flow.op(index);
             (
-                graph.steps[index].op_name().unwrap_or_default().to_owned(),
+                steps[index].op_name().unwrap_or_default().to_owned(),
                 op.and_then(|op| op.consumes()),
                 op.and_then(|op| op.produces()),
             )
         })
         .collect();
-    let mut rows = Vec::new();
     for (index, lineage) in flow.lineages().into_iter().enumerate() {
-        let step = &graph.steps[index];
+        let step = &steps[index];
+        let name = format!("{prefix}{}", step.name);
         let with_op: Vec<usize> = lineage
             .into_iter()
             .filter(|&earlier| flow.op(earlier).is_some())
             .collect();
-        let mut available: Vec<&str> = provided.to_vec();
+        let mut available: Vec<String> = provided.iter().map(|entry| (*entry).to_owned()).collect();
         for &earlier in &with_op {
             for entry in declared[earlier]
                 .2
                 .iter()
                 .flat_map(|produces| produces.keys())
             {
-                available.push(entry);
+                available.push(entry.clone());
             }
         }
         available.sort_unstable();
@@ -634,7 +996,7 @@ pub(crate) fn check_rows(
                 .map_or(Json::Null, |entries| json!(entries))
         };
         let mut row = json!({
-            "node": step.name,
+            "node": name,
             "op": step.op_name(),
             "available": available,
             "consumes": entries(&declared[index].1),
@@ -642,23 +1004,52 @@ pub(crate) fn check_rows(
             "complete": true,
             "verdict": "ok",
         });
+        if let Some(parent) = parent {
+            row["parent"] = json!(parent);
+        }
+        let mut refusal = None;
         if flow.op(index).is_some() {
             let chain: Vec<&Declared> = with_op
                 .iter()
                 .chain([&index])
                 .map(|&at| &declared[at])
                 .collect();
-            let at = format!("{place}:{}", step.name);
-            if let Err(refusal) = check_chain(&chain, provided, &at) {
+            if let Err(refused) = check_chain(&chain, &provided, &format!("{place}:{name}")) {
                 row["verdict"] = json!("refused");
-                row["error"] = json!(refusal);
-                rows.push(row);
-                return (rows, Some(refusal));
+                row["error"] = json!(refused);
+                refusal = Some(refused);
             }
         }
+        let head = format!("{name}{SEPARATOR}");
+        let names = with_inside(step, |inner, _| {
+            inner
+                .iter()
+                .map(|step| format!("{head}{}", step.name))
+                .collect::<Vec<_>>()
+        });
+        if let Some(names) = names {
+            row["inner"] = json!(names);
+        }
         rows.push(row);
+        let inside = with_inside(step, |inner, inner_flow| {
+            check_level(
+                inner_flow,
+                inner,
+                &available,
+                place,
+                &head,
+                Some(&name),
+                rows,
+            )
+        });
+        if let Some(Err(refused)) = inside {
+            return Err(refused);
+        }
+        if let Some(refused) = refusal {
+            return Err(refused);
+        }
     }
-    (rows, None)
+    Ok(())
 }
 
 /// One op as the chain check reads it: its name, and the entries it consumes and produces.

@@ -630,7 +630,7 @@ fn what_an_inner_step_produces_is_not_needed_from_outside() {
     ))
     .unwrap_err();
     assert!(
-        refused.starts_with("b.yaml:sub: Subgraph needs the record entry 'fraction'"),
+        refused.starts_with("b.yaml:sub/twice: SgDoubled needs the record entry 'fraction'"),
         "{refused}"
     );
     checked(&format!(
