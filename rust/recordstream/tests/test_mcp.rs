@@ -660,3 +660,18 @@ fn a_record_entry_of_the_root_is_wired_by_the_key_its_writer_writes() {
 fn a_member_of_an_op_list_moves_with_the_comment_above_it() {
     replay("moved");
 }
+
+// Python: mcp_rust_references.py case "subgraph" (test_trace_subgraph.py: a run, a rerun and a pause
+// inside a subgraph; test_flow_settings.py: a class line reaching the node its class is alone;
+// test_flow_session_edits.py: set_param on an inner node)
+#[test]
+fn a_subgraphs_inner_nodes_are_described_run_rerun_and_set() {
+    replay("subgraph");
+}
+
+// Python: mcp_rust_references.py case "stream_subgraph" (test_trace_subgraph.py: a subgraph as an
+// op list member, its inner nodes named after the member)
+#[test]
+fn a_subgraph_in_a_streams_op_list_is_run_rerun_and_set() {
+    replay("stream_subgraph");
+}

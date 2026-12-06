@@ -3505,4 +3505,5 @@ Usage: [`rust.md`](rust.md).
 inside, a rebuild of a subgraph that drops an edit made inside it, a refusal that differs from Python's without a
 row in `docs/rust.md`. Pins: `rust/recordstream/tests/test_subgraph.rs`, `test_trace_subgraph.rs`, `test_document_subgraph.rs`, their
 Python twins `tests/test_subgraph.py`, `tests/test_trace_subgraph.py`, `tests/test_flow_document_subgraph_model.py`,
-`tests/test_flow_document_subgraph_edits.py`.
+`tests/test_flow_document_subgraph_edits.py`, and the Python server's answers in the cases `subgraph` and
+`stream_subgraph` of `rust/recordstream/tests/references/mcp_answers.json`.

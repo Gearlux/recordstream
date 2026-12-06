@@ -258,6 +258,7 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | a node's `changed` entries | an entry whose object is not the one before (`is`) | an entry whose value differs, or whose array or item is another |
 | a node's `in_place` | whether the op edited the record it got | always `false`: an op takes its record by value |
 | a typed item in a trace | its declared attributes and its array summarised | its type and its `Debug` text, clipped |
+| an op held in a parameter, in a trace (a subgraph's `steps`) | its `repr`: `<twins.Times object at 0x…>` | `<twins.Times object>`: the address is the process's own |
 | a rerun with a parameter the class lacks | the constructor's refusal | `<graph>:<node>: <Op> takes no parameter '<name>' (its parameters are: …)` |
 | a value the class refuses (`set_setting`, `set_param`, `rerun_node`) | pydantic's words | Rust confluid's words |
 | a class that cannot be found (`add_step`) | the derived model's problem | Rust confluid's words |

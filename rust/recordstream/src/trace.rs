@@ -839,6 +839,21 @@ pub(crate) fn confluid_json(value: &confluid::Value) -> Json {
                 .map(|(key, member)| (key.to_key_string(), confluid_json(member)))
                 .collect(),
         ),
+        // an op held in a parameter (a subgraph's steps): Python's repr of the object, without the
+        // address, which is the process's own
+        confluid::Value::Target(marker) => {
+            let target = marker
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .target
+                .clone();
+            let name = confluid::global_registry()
+                .get_entry(&target, None, None)
+                .ok()
+                .flatten()
+                .map_or(target, |entry| entry.name);
+            json!(clip(&format!("<{name} object>")))
+        }
         other => json!(clip(&other.short_display())),
     }
 }

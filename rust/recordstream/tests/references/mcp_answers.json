@@ -6932,6 +6932,3050 @@
    }
   },
   {
+   "name": "subgraph",
+   "files": {
+    "subgraphed.yaml": "flow:\n  head:\n    op: !class:twins.Plus {amount: 1.0}\n  prep:\n    op: !class:recordstream.flow.subgraph.Subgraph\n      steps:\n        double:\n          op: !class:twins.Times {factor: 2.0}\n        inner:\n          op: !class:recordstream.flow.subgraph.Subgraph\n            steps:\n              label: !class:twins.Label {text: in}\n        seen:\n          op: !class:twins.Needs {}\n          from: inner\n      result: seen\n    from: head\noutputs: prep\napp:\n  inputs:\n    - [Times, factor]\n",
+    "subgraphed.settings.yaml": "Times.factor: 3.0\n"
+   },
+   "calls": [
+    [
+     "describe_graph",
+     {
+      "graph": "{folder}/subgraphed.yaml"
+     },
+     {
+      "graph": "subgraphed",
+      "file": "{folder}/subgraphed.yaml",
+      "settings_file": "{folder}/subgraphed.settings.yaml",
+      "mode": "editable",
+      "nodes": [
+       {
+        "node": "head",
+        "class": "twins.Plus",
+        "params": [
+         "amount"
+        ]
+       },
+       {
+        "node": "prep",
+        "class": "recordstream.flow.subgraph.Subgraph",
+        "params": [
+         "result"
+        ]
+       },
+       {
+        "node": "prep/double",
+        "class": "twins.Times",
+        "params": [
+         "factor"
+        ]
+       },
+       {
+        "node": "prep/inner",
+        "class": "recordstream.flow.subgraph.Subgraph",
+        "params": [
+         "result"
+        ]
+       },
+       {
+        "node": "prep/seen",
+        "class": "twins.Needs",
+        "params": [
+         "note"
+        ]
+       },
+       {
+        "node": "prep/inner/label",
+        "class": "twins.Label",
+        "params": [
+         "text"
+        ]
+       }
+      ],
+      "settings": [
+       {
+        "key": "Times.factor",
+        "node": "prep/double",
+        "param": "factor"
+       }
+      ],
+      "set": {
+       "Times.factor": 3.0
+      },
+      "problems": []
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/subgraphed.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/subgraphed.yaml",
+      "check": [
+       {
+        "node": "head",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "prep",
+        "op": "Subgraph",
+        "available": [
+         "number"
+        ],
+        "consumes": {},
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok",
+        "inner": [
+         "prep/double",
+         "prep/inner",
+         "prep/seen"
+        ]
+       },
+       {
+        "node": "prep/double",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok",
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner",
+        "op": "Subgraph",
+        "available": [
+         "number"
+        ],
+        "consumes": {},
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok",
+        "inner": [
+         "prep/inner/label"
+        ],
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner/label",
+        "op": "Label",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok",
+        "parent": "prep/inner"
+       },
+       {
+        "node": "prep/seen",
+        "op": "Needs",
+        "available": [
+         "label",
+         "number"
+        ],
+        "consumes": {
+         "label": "Any"
+        },
+        "produces": null,
+        "complete": true,
+        "verdict": "ok",
+        "parent": "prep"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "head",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "prep",
+        "op": "Subgraph",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "steps": {
+          "double": {
+           "op": "<twins.Times object>"
+          },
+          "inner": {
+           "op": "<recordstream.flow.subgraph.Subgraph object>"
+          },
+          "seen": {
+           "op": "<twins.Needs object>",
+           "from": "inner"
+          }
+         },
+         "result": "seen"
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         },
+         "seen": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "changed": [
+         "number",
+         "label",
+         "seen"
+        ],
+        "removed": [],
+        "in_place": false,
+        "inner": [
+         "prep/double",
+         "prep/inner",
+         "prep/seen"
+        ]
+       },
+       {
+        "node": "prep/double",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 3.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner",
+        "op": "Subgraph",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "steps": {
+          "label": "<twins.Label object>"
+         },
+         "result": ""
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "changed": [
+         "label"
+        ],
+        "removed": [],
+        "in_place": false,
+        "inner": [
+         "prep/inner/label"
+        ],
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner/label",
+        "op": "Label",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "text": "in"
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "changed": [
+         "label"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "prep/inner"
+       },
+       {
+        "node": "prep/seen",
+        "op": "Needs",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "note": ""
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         },
+         "seen": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "changed": [
+         "seen"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "prep"
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 6.0
+        },
+        "label": {
+         "type": "str",
+         "value": "in"
+        },
+        "seen": {
+         "type": "str",
+         "value": "in"
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "rerun_node",
+     {
+      "run": "run-1",
+      "node": "prep/double",
+      "params": {
+       "factor": 10.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/subgraphed.yaml",
+      "check": [
+       {
+        "node": "head",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "prep",
+        "op": "Subgraph",
+        "available": [
+         "number"
+        ],
+        "consumes": {},
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok",
+        "inner": [
+         "prep/double",
+         "prep/inner",
+         "prep/seen"
+        ]
+       },
+       {
+        "node": "prep/double",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok",
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner",
+        "op": "Subgraph",
+        "available": [
+         "number"
+        ],
+        "consumes": {},
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok",
+        "inner": [
+         "prep/inner/label"
+        ],
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner/label",
+        "op": "Label",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok",
+        "parent": "prep/inner"
+       },
+       {
+        "node": "prep/seen",
+        "op": "Needs",
+        "available": [
+         "label",
+         "number"
+        ],
+        "consumes": {
+         "label": "Any"
+        },
+        "produces": null,
+        "complete": true,
+        "verdict": "ok",
+        "parent": "prep"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "head",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "prep",
+        "op": "Subgraph",
+        "status": "ok",
+        "generation": 1,
+        "ms": null,
+        "params": {
+         "steps": {
+          "double": {
+           "op": "<twins.Times object>"
+          },
+          "inner": {
+           "op": "<recordstream.flow.subgraph.Subgraph object>"
+          },
+          "seen": {
+           "op": "<twins.Needs object>",
+           "from": "inner"
+          }
+         },
+         "result": "seen"
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 20.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         },
+         "seen": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "changed": [
+         "number",
+         "label",
+         "seen"
+        ],
+        "removed": [],
+        "in_place": false,
+        "inner": [
+         "prep/double",
+         "prep/inner",
+         "prep/seen"
+        ]
+       },
+       {
+        "node": "prep/double",
+        "op": "Times",
+        "status": "ok",
+        "generation": 1,
+        "ms": null,
+        "params": {
+         "factor": 10.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 20.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner",
+        "op": "Subgraph",
+        "status": "ok",
+        "generation": 1,
+        "ms": null,
+        "params": {
+         "steps": {
+          "label": "<twins.Label object>"
+         },
+         "result": ""
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 20.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 20.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "changed": [
+         "label"
+        ],
+        "removed": [],
+        "in_place": false,
+        "inner": [
+         "prep/inner/label"
+        ],
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner/label",
+        "op": "Label",
+        "status": "ok",
+        "generation": 1,
+        "ms": null,
+        "params": {
+         "text": "in"
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 20.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 20.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "changed": [
+         "label"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "prep/inner"
+       },
+       {
+        "node": "prep/seen",
+        "op": "Needs",
+        "status": "ok",
+        "generation": 1,
+        "ms": null,
+        "params": {
+         "note": ""
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 20.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 20.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         },
+         "seen": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "changed": [
+         "seen"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "prep"
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 20.0
+        },
+        "label": {
+         "type": "str",
+         "value": "in"
+        },
+        "seen": {
+         "type": "str",
+         "value": "in"
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "rerun_node",
+     {
+      "run": "run-1",
+      "node": "prep/inner/label",
+      "params": {
+       "text": "again"
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/subgraphed.yaml",
+      "check": [
+       {
+        "node": "head",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "prep",
+        "op": "Subgraph",
+        "available": [
+         "number"
+        ],
+        "consumes": {},
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok",
+        "inner": [
+         "prep/double",
+         "prep/inner",
+         "prep/seen"
+        ]
+       },
+       {
+        "node": "prep/double",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok",
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner",
+        "op": "Subgraph",
+        "available": [
+         "number"
+        ],
+        "consumes": {},
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok",
+        "inner": [
+         "prep/inner/label"
+        ],
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner/label",
+        "op": "Label",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok",
+        "parent": "prep/inner"
+       },
+       {
+        "node": "prep/seen",
+        "op": "Needs",
+        "available": [
+         "label",
+         "number"
+        ],
+        "consumes": {
+         "label": "Any"
+        },
+        "produces": null,
+        "complete": true,
+        "verdict": "ok",
+        "parent": "prep"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "head",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "prep",
+        "op": "Subgraph",
+        "status": "ok",
+        "generation": 2,
+        "ms": null,
+        "params": {
+         "steps": {
+          "double": {
+           "op": "<twins.Times object>"
+          },
+          "inner": {
+           "op": "<recordstream.flow.subgraph.Subgraph object>"
+          },
+          "seen": {
+           "op": "<twins.Needs object>",
+           "from": "inner"
+          }
+         },
+         "result": "seen"
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 20.0
+         },
+         "label": {
+          "type": "str",
+          "value": "again"
+         },
+         "seen": {
+          "type": "str",
+          "value": "again"
+         }
+        },
+        "changed": [
+         "number",
+         "label",
+         "seen"
+        ],
+        "removed": [],
+        "in_place": false,
+        "inner": [
+         "prep/double",
+         "prep/inner",
+         "prep/seen"
+        ]
+       },
+       {
+        "node": "prep/double",
+        "op": "Times",
+        "status": "ok",
+        "generation": 1,
+        "ms": null,
+        "params": {
+         "factor": 10.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 20.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner",
+        "op": "Subgraph",
+        "status": "ok",
+        "generation": 2,
+        "ms": null,
+        "params": {
+         "steps": {
+          "label": "<twins.Label object>"
+         },
+         "result": ""
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 20.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 20.0
+         },
+         "label": {
+          "type": "str",
+          "value": "again"
+         }
+        },
+        "changed": [
+         "label"
+        ],
+        "removed": [],
+        "in_place": false,
+        "inner": [
+         "prep/inner/label"
+        ],
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner/label",
+        "op": "Label",
+        "status": "ok",
+        "generation": 2,
+        "ms": null,
+        "params": {
+         "text": "again"
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 20.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 20.0
+         },
+         "label": {
+          "type": "str",
+          "value": "again"
+         }
+        },
+        "changed": [
+         "label"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "prep/inner"
+       },
+       {
+        "node": "prep/seen",
+        "op": "Needs",
+        "status": "ok",
+        "generation": 2,
+        "ms": null,
+        "params": {
+         "note": ""
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 20.0
+         },
+         "label": {
+          "type": "str",
+          "value": "again"
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 20.0
+         },
+         "label": {
+          "type": "str",
+          "value": "again"
+         },
+         "seen": {
+          "type": "str",
+          "value": "again"
+         }
+        },
+        "changed": [
+         "seen"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "prep"
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 20.0
+        },
+        "label": {
+         "type": "str",
+         "value": "again"
+        },
+        "seen": {
+         "type": "str",
+         "value": "again"
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "rerun_node",
+     {
+      "run": "run-1",
+      "node": "prep/nosuch"
+     },
+     {
+      "error": "{folder}/subgraphed.yaml: no node 'prep/nosuch' — the nodes are: head, prep, prep/double, prep/inner, prep/inner/label, prep/seen"
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/subgraphed.yaml",
+      "record": {
+       "number": 1.0
+      },
+      "until": "prep/seen"
+     },
+     {
+      "run": "run-2",
+      "where": "{folder}/subgraphed.yaml",
+      "check": [
+       {
+        "node": "head",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "prep",
+        "op": "Subgraph",
+        "available": [
+         "number"
+        ],
+        "consumes": {},
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok",
+        "inner": [
+         "prep/double",
+         "prep/inner",
+         "prep/seen"
+        ]
+       },
+       {
+        "node": "prep/double",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok",
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner",
+        "op": "Subgraph",
+        "available": [
+         "number"
+        ],
+        "consumes": {},
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok",
+        "inner": [
+         "prep/inner/label"
+        ],
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner/label",
+        "op": "Label",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok",
+        "parent": "prep/inner"
+       },
+       {
+        "node": "prep/seen",
+        "op": "Needs",
+        "available": [
+         "label",
+         "number"
+        ],
+        "consumes": {
+         "label": "Any"
+        },
+        "produces": null,
+        "complete": true,
+        "verdict": "ok",
+        "parent": "prep"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "head",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "prep",
+        "op": "Subgraph",
+        "status": "paused",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "steps": {
+          "double": {
+           "op": "<twins.Times object>"
+          },
+          "inner": {
+           "op": "<recordstream.flow.subgraph.Subgraph object>"
+          },
+          "seen": {
+           "op": "<twins.Needs object>",
+           "from": "inner"
+          }
+         },
+         "result": "seen"
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "inner": [
+         "prep/double",
+         "prep/inner",
+         "prep/seen"
+        ]
+       },
+       {
+        "node": "prep/double",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 3.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner",
+        "op": "Subgraph",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "steps": {
+          "label": "<twins.Label object>"
+         },
+         "result": ""
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "changed": [
+         "label"
+        ],
+        "removed": [],
+        "in_place": false,
+        "inner": [
+         "prep/inner/label"
+        ],
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner/label",
+        "op": "Label",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "text": "in"
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "changed": [
+         "label"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "prep/inner"
+       },
+       {
+        "node": "prep/seen",
+        "op": "Needs",
+        "status": "paused",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "note": ""
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "parent": "prep"
+       }
+      ],
+      "paused_at": "prep/seen",
+      "result": null,
+      "total_ms": null
+     }
+    ],
+    [
+     "rerun_node",
+     {
+      "run": "run-2",
+      "node": "prep/seen"
+     },
+     {
+      "run": "run-2",
+      "where": "{folder}/subgraphed.yaml",
+      "check": [
+       {
+        "node": "head",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "prep",
+        "op": "Subgraph",
+        "available": [
+         "number"
+        ],
+        "consumes": {},
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok",
+        "inner": [
+         "prep/double",
+         "prep/inner",
+         "prep/seen"
+        ]
+       },
+       {
+        "node": "prep/double",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok",
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner",
+        "op": "Subgraph",
+        "available": [
+         "number"
+        ],
+        "consumes": {},
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok",
+        "inner": [
+         "prep/inner/label"
+        ],
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner/label",
+        "op": "Label",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok",
+        "parent": "prep/inner"
+       },
+       {
+        "node": "prep/seen",
+        "op": "Needs",
+        "available": [
+         "label",
+         "number"
+        ],
+        "consumes": {
+         "label": "Any"
+        },
+        "produces": null,
+        "complete": true,
+        "verdict": "ok",
+        "parent": "prep"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "head",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "prep",
+        "op": "Subgraph",
+        "status": "ok",
+        "generation": 1,
+        "ms": null,
+        "params": {
+         "steps": {
+          "double": {
+           "op": "<twins.Times object>"
+          },
+          "inner": {
+           "op": "<recordstream.flow.subgraph.Subgraph object>"
+          },
+          "seen": {
+           "op": "<twins.Needs object>",
+           "from": "inner"
+          }
+         },
+         "result": "seen"
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         },
+         "seen": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "changed": [
+         "number",
+         "label",
+         "seen"
+        ],
+        "removed": [],
+        "in_place": false,
+        "inner": [
+         "prep/double",
+         "prep/inner",
+         "prep/seen"
+        ]
+       },
+       {
+        "node": "prep/double",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 3.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner",
+        "op": "Subgraph",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "steps": {
+          "label": "<twins.Label object>"
+         },
+         "result": ""
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "changed": [
+         "label"
+        ],
+        "removed": [],
+        "in_place": false,
+        "inner": [
+         "prep/inner/label"
+        ],
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner/label",
+        "op": "Label",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "text": "in"
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "changed": [
+         "label"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "prep/inner"
+       },
+       {
+        "node": "prep/seen",
+        "op": "Needs",
+        "status": "ok",
+        "generation": 1,
+        "ms": null,
+        "params": {
+         "note": ""
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         },
+         "seen": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "changed": [
+         "seen"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "prep"
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 6.0
+        },
+        "label": {
+         "type": "str",
+         "value": "in"
+        },
+        "seen": {
+         "type": "str",
+         "value": "in"
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/subgraphed.yaml",
+      "record": {
+       "number": 1.0
+      },
+      "params": {
+       "Times.factor": 5.0
+      }
+     },
+     {
+      "run": "run-3",
+      "where": "{folder}/subgraphed.yaml",
+      "check": [
+       {
+        "node": "head",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "prep",
+        "op": "Subgraph",
+        "available": [
+         "number"
+        ],
+        "consumes": {},
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok",
+        "inner": [
+         "prep/double",
+         "prep/inner",
+         "prep/seen"
+        ]
+       },
+       {
+        "node": "prep/double",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok",
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner",
+        "op": "Subgraph",
+        "available": [
+         "number"
+        ],
+        "consumes": {},
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok",
+        "inner": [
+         "prep/inner/label"
+        ],
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner/label",
+        "op": "Label",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok",
+        "parent": "prep/inner"
+       },
+       {
+        "node": "prep/seen",
+        "op": "Needs",
+        "available": [
+         "label",
+         "number"
+        ],
+        "consumes": {
+         "label": "Any"
+        },
+        "produces": null,
+        "complete": true,
+        "verdict": "ok",
+        "parent": "prep"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "head",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "prep",
+        "op": "Subgraph",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "steps": {
+          "double": {
+           "op": "<twins.Times object>"
+          },
+          "inner": {
+           "op": "<recordstream.flow.subgraph.Subgraph object>"
+          },
+          "seen": {
+           "op": "<twins.Needs object>",
+           "from": "inner"
+          }
+         },
+         "result": "seen"
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 10.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         },
+         "seen": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "changed": [
+         "number",
+         "label",
+         "seen"
+        ],
+        "removed": [],
+        "in_place": false,
+        "inner": [
+         "prep/double",
+         "prep/inner",
+         "prep/seen"
+        ]
+       },
+       {
+        "node": "prep/double",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 5.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 10.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner",
+        "op": "Subgraph",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "steps": {
+          "label": "<twins.Label object>"
+         },
+         "result": ""
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 10.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 10.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "changed": [
+         "label"
+        ],
+        "removed": [],
+        "in_place": false,
+        "inner": [
+         "prep/inner/label"
+        ],
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner/label",
+        "op": "Label",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "text": "in"
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 10.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 10.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "changed": [
+         "label"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "prep/inner"
+       },
+       {
+        "node": "prep/seen",
+        "op": "Needs",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "note": ""
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 10.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 10.0
+         },
+         "label": {
+          "type": "str",
+          "value": "in"
+         },
+         "seen": {
+          "type": "str",
+          "value": "in"
+         }
+        },
+        "changed": [
+         "seen"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "prep"
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 10.0
+        },
+        "label": {
+         "type": "str",
+         "value": "in"
+        },
+        "seen": {
+         "type": "str",
+         "value": "in"
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "set_setting",
+     {
+      "graph": "{folder}/subgraphed.yaml",
+      "key": "Times.factor",
+      "value": 4.0
+     },
+     {
+      "file": "{folder}/subgraphed.settings.yaml"
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/subgraphed.yaml",
+      "node": "prep/inner/label",
+      "param": "text",
+      "value": "set"
+     },
+     {
+      "node": "prep/inner/label",
+      "files": [
+       "{folder}/subgraphed.yaml"
+      ]
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/subgraphed.yaml",
+      "node": "prep/double",
+      "param": "factr",
+      "value": 1.0
+     },
+     {
+      "error": "prep/double has no parameter 'factr' (its parameters are: ['factor'])"
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/subgraphed.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "run": "run-4",
+      "where": "{folder}/subgraphed.yaml",
+      "check": [
+       {
+        "node": "head",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "prep",
+        "op": "Subgraph",
+        "available": [
+         "number"
+        ],
+        "consumes": {},
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok",
+        "inner": [
+         "prep/double",
+         "prep/inner",
+         "prep/seen"
+        ]
+       },
+       {
+        "node": "prep/double",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok",
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner",
+        "op": "Subgraph",
+        "available": [
+         "number"
+        ],
+        "consumes": {},
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok",
+        "inner": [
+         "prep/inner/label"
+        ],
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner/label",
+        "op": "Label",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok",
+        "parent": "prep/inner"
+       },
+       {
+        "node": "prep/seen",
+        "op": "Needs",
+        "available": [
+         "label",
+         "number"
+        ],
+        "consumes": {
+         "label": "Any"
+        },
+        "produces": null,
+        "complete": true,
+        "verdict": "ok",
+        "parent": "prep"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "head",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "prep",
+        "op": "Subgraph",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "steps": {
+          "double": {
+           "op": "<twins.Times object>"
+          },
+          "inner": {
+           "op": "<recordstream.flow.subgraph.Subgraph object>"
+          },
+          "seen": {
+           "op": "<twins.Needs object>",
+           "from": "inner"
+          }
+         },
+         "result": "seen"
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 8.0
+         },
+         "label": {
+          "type": "str",
+          "value": "set"
+         },
+         "seen": {
+          "type": "str",
+          "value": "set"
+         }
+        },
+        "changed": [
+         "number",
+         "label",
+         "seen"
+        ],
+        "removed": [],
+        "in_place": false,
+        "inner": [
+         "prep/double",
+         "prep/inner",
+         "prep/seen"
+        ]
+       },
+       {
+        "node": "prep/double",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 4.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 8.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner",
+        "op": "Subgraph",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "steps": {
+          "label": "<twins.Label object>"
+         },
+         "result": ""
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 8.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 8.0
+         },
+         "label": {
+          "type": "str",
+          "value": "set"
+         }
+        },
+        "changed": [
+         "label"
+        ],
+        "removed": [],
+        "in_place": false,
+        "inner": [
+         "prep/inner/label"
+        ],
+        "parent": "prep"
+       },
+       {
+        "node": "prep/inner/label",
+        "op": "Label",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "text": "set"
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 8.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 8.0
+         },
+         "label": {
+          "type": "str",
+          "value": "set"
+         }
+        },
+        "changed": [
+         "label"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "prep/inner"
+       },
+       {
+        "node": "prep/seen",
+        "op": "Needs",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "note": ""
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 8.0
+         },
+         "label": {
+          "type": "str",
+          "value": "set"
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 8.0
+         },
+         "label": {
+          "type": "str",
+          "value": "set"
+         },
+         "seen": {
+          "type": "str",
+          "value": "set"
+         }
+        },
+        "changed": [
+         "seen"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "prep"
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 8.0
+        },
+        "label": {
+         "type": "str",
+         "value": "set"
+        },
+        "seen": {
+         "type": "str",
+         "value": "set"
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ]
+   ],
+   "after": {
+    "subgraphed.settings.yaml": "Times.factor: 4.0\n",
+    "subgraphed.yaml": "flow:\n  head:\n    op: !class:twins.Plus {amount: 1.0}\n  prep:\n    op: !class:recordstream.flow.subgraph.Subgraph\n      steps:\n        double:\n          op: !class:twins.Times {factor: 2.0}\n        inner:\n          op: !class:recordstream.flow.subgraph.Subgraph\n            steps:\n              label: !class:twins.Label {text: set}\n        seen:\n          op: !class:twins.Needs {}\n          from: inner\n      result: seen\n    from: head\noutputs: prep\napp:\n  inputs:\n    - [Times, factor]\n"
+   }
+  },
+  {
+   "name": "stream_subgraph",
+   "files": {
+    "streamed_subgraph.yaml": "stream: !class:recordstream.core.stream.Stream\n  ops:\n    - !class:twins.Plus {}\n    - !class:recordstream.flow.subgraph.Subgraph\n      steps:\n        double: !class:twins.Times {}\n      result: double\n"
+   },
+   "calls": [
+    [
+     "describe_graph",
+     {
+      "graph": "{folder}/streamed_subgraph.yaml"
+     },
+     {
+      "graph": "streamed_subgraph",
+      "file": "{folder}/streamed_subgraph.yaml",
+      "settings_file": "{folder}/streamed_subgraph.settings.yaml",
+      "mode": "editable",
+      "nodes": [
+       {
+        "node": "stream",
+        "class": "recordstream.core.stream.Stream",
+        "params": [
+         "chunk_size",
+         "class_names"
+        ]
+       },
+       {
+        "node": "stream.ops[0]",
+        "class": "twins.Plus",
+        "params": [
+         "amount"
+        ]
+       },
+       {
+        "node": "stream.ops[1]",
+        "class": "recordstream.flow.subgraph.Subgraph",
+        "params": [
+         "result"
+        ]
+       },
+       {
+        "node": "stream.ops[1]/double",
+        "class": "twins.Times",
+        "params": [
+         "factor"
+        ]
+       }
+      ],
+      "settings": [],
+      "set": {},
+      "problems": []
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/streamed_subgraph.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/streamed_subgraph.yaml:stream",
+      "check": [
+       {
+        "node": "stream.ops[0]",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "stream.ops[1]",
+        "op": "Subgraph",
+        "available": [
+         "number"
+        ],
+        "consumes": {},
+        "produces": {},
+        "complete": true,
+        "verdict": "ok",
+        "inner": [
+         "stream.ops[1]/double"
+        ]
+       },
+       {
+        "node": "stream.ops[1]/double",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok",
+        "parent": "stream.ops[1]"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "stream.ops[0]",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "stream.ops[1]",
+        "op": "Subgraph",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "steps": {
+          "double": "<twins.Times object>"
+         },
+         "result": "double"
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 4.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false,
+        "inner": [
+         "stream.ops[1]/double"
+        ]
+       },
+       {
+        "node": "stream.ops[1]/double",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 4.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "stream.ops[1]"
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 4.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "rerun_node",
+     {
+      "run": "run-1",
+      "node": "stream.ops[1]/double",
+      "params": {
+       "factor": 3.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/streamed_subgraph.yaml:stream",
+      "check": [
+       {
+        "node": "stream.ops[0]",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "stream.ops[1]",
+        "op": "Subgraph",
+        "available": [
+         "number"
+        ],
+        "consumes": {},
+        "produces": {},
+        "complete": true,
+        "verdict": "ok",
+        "inner": [
+         "stream.ops[1]/double"
+        ]
+       },
+       {
+        "node": "stream.ops[1]/double",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok",
+        "parent": "stream.ops[1]"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "stream.ops[0]",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "stream.ops[1]",
+        "op": "Subgraph",
+        "status": "ok",
+        "generation": 1,
+        "ms": null,
+        "params": {
+         "steps": {
+          "double": "<twins.Times object>"
+         },
+         "result": "double"
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false,
+        "inner": [
+         "stream.ops[1]/double"
+        ]
+       },
+       {
+        "node": "stream.ops[1]/double",
+        "op": "Times",
+        "status": "ok",
+        "generation": 1,
+        "ms": null,
+        "params": {
+         "factor": 3.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 6.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "stream.ops[1]"
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 6.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/streamed_subgraph.yaml",
+      "node": "stream.ops[1]/double",
+      "param": "factor",
+      "value": 4.0
+     },
+     {
+      "node": "stream.ops[1]/double",
+      "files": [
+       "{folder}/streamed_subgraph.yaml"
+      ]
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/streamed_subgraph.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "run": "run-2",
+      "where": "{folder}/streamed_subgraph.yaml:stream",
+      "check": [
+       {
+        "node": "stream.ops[0]",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "stream.ops[1]",
+        "op": "Subgraph",
+        "available": [
+         "number"
+        ],
+        "consumes": {},
+        "produces": {},
+        "complete": true,
+        "verdict": "ok",
+        "inner": [
+         "stream.ops[1]/double"
+        ]
+       },
+       {
+        "node": "stream.ops[1]/double",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok",
+        "parent": "stream.ops[1]"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "stream.ops[0]",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "stream.ops[1]",
+        "op": "Subgraph",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "steps": {
+          "double": "<twins.Times object>"
+         },
+         "result": "double"
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 8.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false,
+        "inner": [
+         "stream.ops[1]/double"
+        ]
+       },
+       {
+        "node": "stream.ops[1]/double",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 4.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 8.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "stream.ops[1]"
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 8.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ]
+   ],
+   "after": {
+    "streamed_subgraph.yaml": "stream: !class:recordstream.core.stream.Stream\n  ops:\n    - !class:twins.Plus {}\n    - !class:recordstream.flow.subgraph.Subgraph\n      steps:\n        double: !class:twins.Times {factor: 4.0}\n      result: double\n"
+   }
+  },
+  {
    "name": "refusals",
    "files": {
     "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n"
@@ -9453,6 +12497,862 @@
     "problems": [
      "counted: output 'stop' shares its name with a parameter of Count (delivered as 'stop'); confluid would push the slot's value into that parameter — rename the slot at {folder}/shared_name.yaml:2:11"
     ]
+   }
+  },
+  {
+   "name": "subgraphed",
+   "text": "flow:\n  head:\n    op: !class:twins.Plus {amount: 1.0}\n  prep:\n    op: !class:recordstream.flow.subgraph.Subgraph\n      steps:\n        double:\n          op: !class:twins.Times {factor: 2.0}\n        inner:\n          op: !class:recordstream.flow.subgraph.Subgraph\n            steps:\n              label: !class:twins.Label {text: in}\n        seen:\n          op: !class:twins.Needs {}\n          from: inner\n      result: seen\n    from: head\noutputs: prep\napp:\n  inputs:\n    - [Times, factor]\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "head",
+      "class": "twins.Plus",
+      "kind": "op",
+      "loc": "{folder}/subgraphed.yaml:3:9",
+      "params": [
+       "amount"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "prep",
+      "class": "recordstream.flow.subgraph.Subgraph",
+      "kind": "subgraph",
+      "loc": "{folder}/subgraphed.yaml:5:9",
+      "params": [
+       "result"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       },
+       {
+        "name": "label",
+        "type": "Any",
+        "entry": "label"
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "head",
+      "source_socket": "record",
+      "target": "prep",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     }
+    ],
+    "problems": [],
+    "inside": {
+     "prep": {
+      "nodes": [
+       {
+        "node": "prep/<in>",
+        "class": "",
+        "kind": "boundary",
+        "loc": "",
+        "params": [],
+        "inputs": [],
+        "outputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "entry": ""
+         }
+        ]
+       },
+       {
+        "node": "prep/double",
+        "class": "twins.Times",
+        "kind": "op",
+        "loc": "{folder}/subgraphed.yaml:8:15",
+        "params": [
+         "factor"
+        ],
+        "inputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "required": false,
+          "entry": ""
+         }
+        ],
+        "outputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "entry": ""
+         },
+         {
+          "name": "op",
+          "type": "Op",
+          "entry": ""
+         }
+        ]
+       },
+       {
+        "node": "prep/inner",
+        "class": "recordstream.flow.subgraph.Subgraph",
+        "kind": "subgraph",
+        "loc": "{folder}/subgraphed.yaml:10:15",
+        "params": [
+         "result"
+        ],
+        "inputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "required": false,
+          "entry": ""
+         }
+        ],
+        "outputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "entry": ""
+         },
+         {
+          "name": "op",
+          "type": "Op",
+          "entry": ""
+         },
+         {
+          "name": "label",
+          "type": "Any",
+          "entry": "label"
+         }
+        ]
+       },
+       {
+        "node": "prep/seen",
+        "class": "twins.Needs",
+        "kind": "op",
+        "loc": "{folder}/subgraphed.yaml:14:15",
+        "params": [
+         "note"
+        ],
+        "inputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "required": false,
+          "entry": ""
+         },
+         {
+          "name": "label",
+          "type": "Any",
+          "required": true,
+          "entry": "label"
+         }
+        ],
+        "outputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "entry": ""
+         },
+         {
+          "name": "op",
+          "type": "Op",
+          "entry": ""
+         }
+        ]
+       },
+       {
+        "node": "prep/<out>",
+        "class": "",
+        "kind": "boundary",
+        "loc": "",
+        "params": [],
+        "inputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "required": false,
+          "entry": ""
+         }
+        ],
+        "outputs": []
+       }
+      ],
+      "wires": [
+       {
+        "source": "prep/<in>",
+        "source_socket": "record",
+        "target": "prep/double",
+        "target_socket": "record",
+        "kind": "record",
+        "type": "Record"
+       },
+       {
+        "source": "prep/double",
+        "source_socket": "record",
+        "target": "prep/inner",
+        "target_socket": "record",
+        "kind": "record",
+        "type": "Record"
+       },
+       {
+        "source": "prep/inner",
+        "source_socket": "record",
+        "target": "prep/seen",
+        "target_socket": "record",
+        "kind": "record",
+        "type": "Record"
+       },
+       {
+        "source": "prep/inner",
+        "source_socket": "label",
+        "target": "prep/seen",
+        "target_socket": "label",
+        "kind": "entry",
+        "type": "Any"
+       },
+       {
+        "source": "prep/seen",
+        "source_socket": "record",
+        "target": "prep/<out>",
+        "target_socket": "record",
+        "kind": "record",
+        "type": "Record"
+       }
+      ],
+      "problems": [],
+      "inside": {
+       "prep/inner": {
+        "nodes": [
+         {
+          "node": "prep/inner/<in>",
+          "class": "",
+          "kind": "boundary",
+          "loc": "",
+          "params": [],
+          "inputs": [],
+          "outputs": [
+           {
+            "name": "record",
+            "type": "Record",
+            "entry": ""
+           }
+          ]
+         },
+         {
+          "node": "prep/inner/label",
+          "class": "twins.Label",
+          "kind": "op",
+          "loc": "{folder}/subgraphed.yaml:12:22",
+          "params": [
+           "text"
+          ],
+          "inputs": [
+           {
+            "name": "record",
+            "type": "Record",
+            "required": false,
+            "entry": ""
+           }
+          ],
+          "outputs": [
+           {
+            "name": "record",
+            "type": "Record",
+            "entry": ""
+           },
+           {
+            "name": "op",
+            "type": "Op",
+            "entry": ""
+           },
+           {
+            "name": "label",
+            "type": "Any",
+            "entry": "label"
+           }
+          ]
+         },
+         {
+          "node": "prep/inner/<out>",
+          "class": "",
+          "kind": "boundary",
+          "loc": "",
+          "params": [],
+          "inputs": [
+           {
+            "name": "record",
+            "type": "Record",
+            "required": false,
+            "entry": ""
+           }
+          ],
+          "outputs": []
+         }
+        ],
+        "wires": [
+         {
+          "source": "prep/inner/<in>",
+          "source_socket": "record",
+          "target": "prep/inner/label",
+          "target_socket": "record",
+          "kind": "record",
+          "type": "Record"
+         },
+         {
+          "source": "prep/inner/label",
+          "source_socket": "record",
+          "target": "prep/inner/<out>",
+          "target_socket": "record",
+          "kind": "record",
+          "type": "Record"
+         }
+        ],
+        "problems": []
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "streamed_subgraph",
+   "text": "stream: !class:recordstream.core.stream.Stream\n  ops:\n    - !class:twins.Plus {}\n    - !class:recordstream.flow.subgraph.Subgraph\n      steps:\n        double: !class:twins.Times {}\n      result: double\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "stream",
+      "class": "recordstream.core.stream.Stream",
+      "kind": "engine",
+      "loc": "{folder}/streamed_subgraph.yaml:1:9",
+      "params": [
+       "chunk_size",
+       "class_names"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[0]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[1]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[0]",
+      "class": "twins.Plus",
+      "kind": "op",
+      "loc": "{folder}/streamed_subgraph.yaml:3:7",
+      "params": [
+       "amount"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[1]",
+      "class": "recordstream.flow.subgraph.Subgraph",
+      "kind": "subgraph",
+      "loc": "{folder}/streamed_subgraph.yaml:4:7",
+      "params": [
+       "result"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[0]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "stream.ops[1]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[1]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "record",
+      "target": "stream.ops[1]",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     }
+    ],
+    "problems": [],
+    "inside": {
+     "stream.ops[1]": {
+      "nodes": [
+       {
+        "node": "stream.ops[1]/<in>",
+        "class": "",
+        "kind": "boundary",
+        "loc": "",
+        "params": [],
+        "inputs": [],
+        "outputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "entry": ""
+         }
+        ]
+       },
+       {
+        "node": "stream.ops[1]/double",
+        "class": "twins.Times",
+        "kind": "op",
+        "loc": "{folder}/streamed_subgraph.yaml:6:17",
+        "params": [
+         "factor"
+        ],
+        "inputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "required": false,
+          "entry": ""
+         }
+        ],
+        "outputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "entry": ""
+         },
+         {
+          "name": "op",
+          "type": "Op",
+          "entry": ""
+         }
+        ]
+       },
+       {
+        "node": "stream.ops[1]/<out>",
+        "class": "",
+        "kind": "boundary",
+        "loc": "",
+        "params": [],
+        "inputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "required": false,
+          "entry": ""
+         }
+        ],
+        "outputs": []
+       }
+      ],
+      "wires": [
+       {
+        "source": "stream.ops[1]/<in>",
+        "source_socket": "record",
+        "target": "stream.ops[1]/double",
+        "target_socket": "record",
+        "kind": "record",
+        "type": "Record"
+       },
+       {
+        "source": "stream.ops[1]/double",
+        "source_socket": "record",
+        "target": "stream.ops[1]/<out>",
+        "target_socket": "record",
+        "kind": "record",
+        "type": "Record"
+       }
+      ],
+      "problems": []
+     }
+    }
+   }
+  },
+  {
+   "name": "subgraph_needs",
+   "text": "flow:\n  prep:\n    op: !class:recordstream.flow.subgraph.Subgraph\n      steps:\n        seen: !class:twins.Needs {}\noutputs: prep\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "prep",
+      "class": "recordstream.flow.subgraph.Subgraph",
+      "kind": "subgraph",
+      "loc": "{folder}/subgraph_needs.yaml:3:9",
+      "params": [
+       "result"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "label",
+        "type": "Any",
+        "required": true,
+        "entry": "label"
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "<host>",
+      "class": "",
+      "kind": "host",
+      "loc": "",
+      "params": [],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "label",
+        "type": "Any",
+        "entry": "label"
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "<host>",
+      "source_socket": "label",
+      "target": "prep",
+      "target_socket": "label",
+      "kind": "entry",
+      "type": "Any"
+     }
+    ],
+    "problems": [],
+    "inside": {
+     "prep": {
+      "nodes": [
+       {
+        "node": "prep/<in>",
+        "class": "",
+        "kind": "boundary",
+        "loc": "",
+        "params": [],
+        "inputs": [],
+        "outputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "entry": ""
+         },
+         {
+          "name": "label",
+          "type": "Any",
+          "entry": "label"
+         }
+        ]
+       },
+       {
+        "node": "prep/seen",
+        "class": "twins.Needs",
+        "kind": "op",
+        "loc": "{folder}/subgraph_needs.yaml:5:15",
+        "params": [
+         "note"
+        ],
+        "inputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "required": false,
+          "entry": ""
+         },
+         {
+          "name": "label",
+          "type": "Any",
+          "required": true,
+          "entry": "label"
+         }
+        ],
+        "outputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "entry": ""
+         },
+         {
+          "name": "op",
+          "type": "Op",
+          "entry": ""
+         }
+        ]
+       },
+       {
+        "node": "prep/<out>",
+        "class": "",
+        "kind": "boundary",
+        "loc": "",
+        "params": [],
+        "inputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "required": false,
+          "entry": ""
+         }
+        ],
+        "outputs": []
+       }
+      ],
+      "wires": [
+       {
+        "source": "prep/<in>",
+        "source_socket": "record",
+        "target": "prep/seen",
+        "target_socket": "record",
+        "kind": "record",
+        "type": "Record"
+       },
+       {
+        "source": "prep/<in>",
+        "source_socket": "label",
+        "target": "prep/seen",
+        "target_socket": "label",
+        "kind": "entry",
+        "type": "Any"
+       },
+       {
+        "source": "prep/seen",
+        "source_socket": "record",
+        "target": "prep/<out>",
+        "target_socket": "record",
+        "kind": "record",
+        "type": "Record"
+       }
+      ],
+      "problems": []
+     }
+    }
+   }
+  },
+  {
+   "name": "subgraph_no_result",
+   "text": "flow:\n  prep:\n    op: !class:recordstream.flow.subgraph.Subgraph\n      steps:\n        double: !class:twins.Times {}\n      result: nosuch\noutputs: prep\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "prep",
+      "class": "recordstream.flow.subgraph.Subgraph",
+      "kind": "subgraph",
+      "loc": "{folder}/subgraph_no_result.yaml:3:9",
+      "params": [
+       "result"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     }
+    ],
+    "wires": [],
+    "problems": [
+     "prep: Subgraph: result 'nosuch' does not name an inner step (the steps are: ['double'])"
+    ],
+    "inside": {
+     "prep": {
+      "nodes": [
+       {
+        "node": "prep/<in>",
+        "class": "",
+        "kind": "boundary",
+        "loc": "",
+        "params": [],
+        "inputs": [],
+        "outputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "entry": ""
+         }
+        ]
+       },
+       {
+        "node": "prep/double",
+        "class": "twins.Times",
+        "kind": "op",
+        "loc": "{folder}/subgraph_no_result.yaml:5:17",
+        "params": [
+         "factor"
+        ],
+        "inputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "required": false,
+          "entry": ""
+         }
+        ],
+        "outputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "entry": ""
+         },
+         {
+          "name": "op",
+          "type": "Op",
+          "entry": ""
+         }
+        ]
+       },
+       {
+        "node": "prep/<out>",
+        "class": "",
+        "kind": "boundary",
+        "loc": "",
+        "params": [],
+        "inputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "required": false,
+          "entry": ""
+         }
+        ],
+        "outputs": []
+       }
+      ],
+      "wires": [
+       {
+        "source": "prep/<in>",
+        "source_socket": "record",
+        "target": "prep/double",
+        "target_socket": "record",
+        "kind": "record",
+        "type": "Record"
+       }
+      ],
+      "problems": []
+     }
+    }
    }
   }
  ]

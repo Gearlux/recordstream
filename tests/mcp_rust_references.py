@@ -10,13 +10,15 @@ writes them; ``tests/test_mcp_rust_references.py`` fails when the file on disk i
 answers. A change of the server here therefore fails there first, and is carried over by writing the file again and
 making the Rust server agree.
 
-The ops and the source are registered under ``twins.<Class>``: the Rust tests register theirs under the same names,
-declaring the same entries (``Label`` produces ``label``, ``Needs`` consumes it; the others declare none). Every path is
-written ``{folder}/<name>``, and every time is ``None``.
+The ops and the source are the classes of the module ``twins``, registered as recordstream's own ops are (no name of
+their own, so a settings line reaches one by its class, ``Times.factor``): the Rust tests register theirs under
+``twins.<Class>``, declaring the same entries (``Label`` produces ``label``, ``Needs`` consumes it; the others declare
+none). Every path is written ``{folder}/<name>``, every time is ``None``, and an object's repr has no address.
 """
 
 import asyncio
 import json
+import re
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple
@@ -25,7 +27,7 @@ from confluid import Mandatory, configurable
 from mcp.types import CallToolResult
 
 from recordstream import Record, mcp_server
-from recordstream.flow.document import Graph
+from recordstream.flow.document import Graph, Model
 
 DATA = Path(__file__).resolve().parent.parent / "rust" / "recordstream" / "tests" / "references"
 FILE = DATA / "mcp_answers.json"
@@ -45,9 +47,11 @@ RUST_TOOLS = (
     "rename_node",
 )
 FOLDER = "{folder}"
+#: The address in an object's default ``repr``.
+ADDRESS = re.compile(r" object at 0x[0-9a-f]+>")
 
 
-@configurable(name="twins.Times", category="op")
+@configurable(category="op")
 class Times:
     """Multiply the number.
 
@@ -64,7 +68,7 @@ class Times:
         return {**record, "number": record["number"] * self.factor}
 
 
-@configurable(name="twins.Plus", category="op")
+@configurable(category="op")
 class Plus:
     """Add to the number.
 
@@ -81,7 +85,7 @@ class Plus:
         return {**record, "number": record["number"] + self.amount}
 
 
-@configurable(name="twins.Keep", category="op")
+@configurable(category="op")
 class Keep:
     """Keep a record whose number is at least ``at_least``; drop the others.
 
@@ -98,7 +102,7 @@ class Keep:
         return record if record["number"] >= self.at_least else None
 
 
-@configurable(name="twins.Label", category="op")
+@configurable(category="op")
 class Label:
     """Write the entry ``label``.
 
@@ -116,7 +120,7 @@ class Label:
         return {**record, "label": self.text}
 
 
-@configurable(name="twins.Needs", category="op")
+@configurable(category="op")
 class Needs:
     """Read the entry ``label``; hand the record on.
 
@@ -134,7 +138,7 @@ class Needs:
         return {**record, "seen": record["label"]}
 
 
-@configurable(name="twins.Count", category="source")
+@configurable(category="source")
 class Count:
     """Count from zero: a record ``{number: i}`` for each ``i`` below ``stop``.
 
@@ -151,7 +155,7 @@ class Count:
         return iter([{"number": float(i)} for i in range(self.stop)])
 
 
-@configurable(name="twins.Total", category="value")
+@configurable(category="value")
 class Total:
     """Count a source's records.
 
@@ -374,6 +378,40 @@ contract: !class:recordstream.ops.contract.GraphContract
   delivered:
     stream: !ref:stream
 """
+#: A flow with a subgraph after its first step, a subgraph nested inside it, and an app input inside.
+SUBGRAPHED = """\
+flow:
+  head:
+    op: !class:twins.Plus {amount: 1.0}
+  prep:
+    op: !class:recordstream.flow.subgraph.Subgraph
+      steps:
+        double:
+          op: !class:twins.Times {factor: 2.0}
+        inner:
+          op: !class:recordstream.flow.subgraph.Subgraph
+            steps:
+              label: !class:twins.Label {text: in}
+        seen:
+          op: !class:twins.Needs {}
+          from: inner
+      result: seen
+    from: head
+outputs: prep
+app:
+  inputs:
+    - [Times, factor]
+"""
+#: A stream whose second op is a subgraph.
+STREAMED_SUBGRAPH = """\
+stream: !class:recordstream.core.stream.Stream
+  ops:
+    - !class:twins.Plus {}
+    - !class:recordstream.flow.subgraph.Subgraph
+      steps:
+        double: !class:twins.Times {}
+      result: double
+"""
 #: The documents whose model is kept, by name: the cases' graphs, and one for each problem a model finds.
 MODELS = {
     "numbers": NUMBERS,
@@ -390,6 +428,12 @@ MODELS = {
     "entry_by_key": RECORDS + "    label: label\n",
     "shared_name": "counting: !class:twins.Count {}\ncontract: !class:recordstream.ops.contract.GraphContract\n"
     "  name: counted\n  outputs: {stop: Source}\n  delivered:\n    stop: !ref:counting\n",
+    "subgraphed": SUBGRAPHED,
+    "streamed_subgraph": STREAMED_SUBGRAPH,
+    "subgraph_needs": "flow:\n  prep:\n    op: !class:recordstream.flow.subgraph.Subgraph\n      steps:\n"
+    "        seen: !class:twins.Needs {}\noutputs: prep\n",
+    "subgraph_no_result": "flow:\n  prep:\n    op: !class:recordstream.flow.subgraph.Subgraph\n      steps:\n"
+    "        double: !class:twins.Times {}\n      result: nosuch\noutputs: prep\n",
 }
 RECORD = {"number": 3.0, "label": "x", "values": [1, 2.5], "none": None, "flag": True, "count": 4}
 
@@ -434,6 +478,7 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
     contracted = f"{FOLDER}/contracted.yaml"
     streamed = f"{FOLDER}/streamed.yaml"
     wiring = f"{FOLDER}/wiring.yaml"
+    subgraphed = f"{FOLDER}/subgraphed.yaml"
     return [
         (
             "describe",
@@ -840,6 +885,43 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
             ],
         ),
         (
+            "subgraph",
+            {"subgraphed.yaml": SUBGRAPHED, "subgraphed.settings.yaml": "Times.factor: 3.0\n"},
+            [
+                ("describe_graph", {"graph": subgraphed}),
+                ("run_graph", {"graph": subgraphed, "record": {"number": 1.0}}),
+                ("rerun_node", {"run": "run-1", "node": "prep/double", "params": {"factor": 10.0}}),
+                ("rerun_node", {"run": "run-1", "node": "prep/inner/label", "params": {"text": "again"}}),
+                ("rerun_node", {"run": "run-1", "node": "prep/nosuch"}),
+                ("run_graph", {"graph": subgraphed, "record": {"number": 1.0}, "until": "prep/seen"}),
+                ("rerun_node", {"run": "run-2", "node": "prep/seen"}),
+                ("run_graph", {"graph": subgraphed, "record": {"number": 1.0}, "params": {"Times.factor": 5.0}}),
+                ("set_setting", {"graph": subgraphed, "key": "Times.factor", "value": 4.0}),
+                ("set_param", {"graph": subgraphed, "node": "prep/inner/label", "param": "text", "value": "set"}),
+                ("set_param", {"graph": subgraphed, "node": "prep/double", "param": "factr", "value": 1.0}),
+                ("run_graph", {"graph": subgraphed, "record": {"number": 1.0}}),
+            ],
+        ),
+        (
+            "stream_subgraph",
+            {"streamed_subgraph.yaml": STREAMED_SUBGRAPH},
+            [
+                ("describe_graph", {"graph": f"{FOLDER}/streamed_subgraph.yaml"}),
+                ("run_graph", {"graph": f"{FOLDER}/streamed_subgraph.yaml", "record": {"number": 1.0}}),
+                ("rerun_node", {"run": "run-1", "node": "stream.ops[1]/double", "params": {"factor": 3.0}}),
+                (
+                    "set_param",
+                    {
+                        "graph": f"{FOLDER}/streamed_subgraph.yaml",
+                        "node": "stream.ops[1]/double",
+                        "param": "factor",
+                        "value": 4.0,
+                    },
+                ),
+                ("run_graph", {"graph": f"{FOLDER}/streamed_subgraph.yaml", "record": {"number": 1.0}}),
+            ],
+        ),
+        (
             "refusals",
             {"numbers.yaml": NUMBERS},
             [
@@ -873,9 +955,10 @@ def _in(value: Any, folder: str) -> Any:  # value: a tool's arguments
 
 
 def _out(value: Any, folder: str) -> Any:  # value: a tool's answer
-    """``value`` with the real folder written ``{folder}`` and every time ``None``."""
+    """``value`` with the real folder written ``{folder}``, every time ``None`` and an object's repr without its
+    address (``<twins.Times object>``): the folder, the times and the addresses are the run's own."""
     if isinstance(value, str):
-        return value.replace(folder, FOLDER)
+        return ADDRESS.sub(" object>", value.replace(folder, FOLDER))
     if isinstance(value, dict):
         return {key: None if key in ("ms", "total_ms") else _out(inner, folder) for key, inner in value.items()}
     if isinstance(value, list):
@@ -914,38 +997,45 @@ def _models() -> List[Dict[str, Any]]:
             path = Path(folder) / f"{name}.yaml"
             path.write_text(text)
             graph = Graph.open(path)
-            model = graph.model
-            drawn = {
-                "nodes": [
-                    {
-                        "node": node.name,
-                        "class": node.class_path,
-                        "kind": node.kind,
-                        "loc": node.loc,
-                        "params": list(node.params),
-                        "inputs": [
-                            {"name": s.name, "type": s.type, "required": s.required, "entry": s.entry}
-                            for s in node.inputs
-                        ],
-                        "outputs": [{"name": s.name, "type": s.type, "entry": s.entry} for s in node.outputs],
-                    }
-                    for node in model.nodes
-                ],
-                "wires": [
-                    {
-                        "source": wire.source,
-                        "source_socket": wire.source_socket,
-                        "target": wire.target,
-                        "target_socket": wire.target_socket,
-                        "kind": wire.kind,
-                        "type": wire.type,
-                    }
-                    for wire in model.wires
-                ],
-                "problems": [problem.message for problem in graph.check()],
-            }
+            drawn = _drawn(graph.model)
+            drawn["problems"] = [problem.message for problem in graph.check()]
             models.append({"name": name, "text": text, "model": _out(drawn, folder)})
     return models
+
+
+def _drawn(model: Model) -> Dict[str, Any]:
+    """A model's nodes, wires and own problems, and — only when it has one — each subgraph's inside, drawn alike."""
+    drawn = {
+        "nodes": [
+            {
+                "node": node.name,
+                "class": node.class_path,
+                "kind": node.kind,
+                "loc": node.loc,
+                "params": list(node.params),
+                "inputs": [
+                    {"name": s.name, "type": s.type, "required": s.required, "entry": s.entry} for s in node.inputs
+                ],
+                "outputs": [{"name": s.name, "type": s.type, "entry": s.entry} for s in node.outputs],
+            }
+            for node in model.nodes
+        ],
+        "wires": [
+            {
+                "source": wire.source,
+                "source_socket": wire.source_socket,
+                "target": wire.target,
+                "target_socket": wire.target_socket,
+                "kind": wire.kind,
+                "type": wire.type,
+            }
+            for wire in model.wires
+        ],
+        "problems": [problem.message for problem in model.problems],
+    }
+    if model.inside:
+        drawn["inside"] = {name: _drawn(inner) for name, inner in model.inside.items()}
+    return drawn
 
 
 def build() -> Dict[str, Any]:

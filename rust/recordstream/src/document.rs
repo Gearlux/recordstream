@@ -361,6 +361,8 @@ pub(crate) fn card_nodes(graph: &Path) -> Result<Vec<SettingNode>, Error> {
                         .into_iter()
                         .map(|spec| spec.name)
                         .filter(|param| contract || typed(found.value, param))
+                        // a subgraph's steps are its inside, never a parameter
+                        .filter(|param| !(class_path == SUBGRAPH && param == "steps"))
                         .collect()
                 })
                 .unwrap_or_default();
