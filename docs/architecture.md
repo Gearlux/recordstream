@@ -3315,7 +3315,7 @@ sides, declaring the same entries) and writes each answer with the times left ou
 is a row of `docs/rust.md`: the check reads entries only (the kernel has no gates), `in_place` is always `false` (an
 op takes its record by value),
 `changed` compares values, not objects, and a typed item is summarised by its text. The edit tools of cards and
-wires (`add_node`, `add_wire`, `remove_wire`) are not served yet.
+wires (`add_node`, `add_wire`, `remove_wire`) are §59.
 
 **Example.** `rust/recordstream/tests/test_mcp.rs::the_server_speaks_json_rpc_over_lines`. Usage:
 [`rust.md`](rust.md).
@@ -3402,3 +3402,46 @@ category is drawn by where it stands, never by its shape.
 **What you may change.** What the model draws next (the wire edits read it). Not: a kind read from a Rust class's
 shape, a socket table by class in this crate, a model answer that differs from Python's without a row in
 `docs/rust.md`. Pins: `rust/recordstream/tests/test_mcp.rs`, `tests/test_mcp_rust_references.py`.
+
+## 59. Cards, wires and op-list members edited in Rust (`rust/recordstream/src/wiring.rs`)
+
+**Context.** The Rust server answered `describe_graph`, the runs and the step edits as Python does, but not
+`add_node`, `add_wire` or `remove_wire`, and it refused to add or remove a member of an op list
+(`stream.ops[1]`). A graph that is a `Stream` is built from those: its source is a card, wired into the stream's
+`source:` slot, and its ops are list members. The model (§58) now draws the wires these edits change, so the edits
+can be checked as Python checks them: the edited model must not gain a problem, and must draw the wire asked for.
+
+**Decision.** `wiring.rs` ports `Graph.add_node`, `add_wire`, `remove_wires` (one wire) and the op-list half of
+`add_step` / `remove_step`, each a text patch of `yamltext.rs` checked by `document::check`.
+
+- `add_node` writes `<key>: !class:<Class> {params}` directly above the graph's contract and the comment lines over
+  it, else at the end. The key is the class name in snake case (`_snake`), `_2` … when it is taken: a top-level
+  key, a loader word, a node, or a constructor parameter of any card (confluid hands a top-level key to every
+  parameter of that name). An op is refused (it is a step), so is a flow graph and a file that is one object.
+  `add_step` with a class that declares another kind adds it as a card.
+- `add_wire` is refused in Python's order and words: an output or input the nodes do not have, a wire already
+  there, a record wire or a wire into an op list (they are the order of the steps), types that do not meet, a
+  record entry, a wire of a flow, a file that is one object. It then writes `<slot>: !ref:<source>` on the card the
+  wire enters, or `delivered: {<slot>: !ref:<source>}` on the contract (`delivered:` made when there is none). A
+  bare `!ref:` is drawn from the source's first output that fits, so only that output can be wired; the edited
+  model must draw exactly the wire asked for.
+- `remove_wire` drops the `!ref:` pair, or the `delivered:` entry and `delivered:` with its last one. The required
+  input it leaves open is allowed; any other problem refuses it.
+- A member of an op list is added after a member in the list's own style — a `- !class:…` line in a block list,
+  `, !class:…` in a one-line `[…]` — and removed with its lines (a comment written above it goes with it) or its
+  text and one comma; the last member of a block list leaves `ops: []`. The members after it take the next places.
+- A wire from a card written inside another card's slot is refused: Python first moves that card out to a
+  top-level key and renames it, which this server does not do. So is a wire into a record entry of the contract.
+
+**Consequences.** The Rust server serves every tool `recordstream-mcp` serves, held to the Python answers by the
+cases `add_node`, `add_wire`, `remove_wire` and `members` of `tests/mcp_rust_references.py`. Where Rust confluid
+builds differently the edit is refused, a row of `docs/rust.md`: a card whose `Mandatory` slot is left out (Python
+builds it with the default), a `Stream` wired into a source slot (the Rust `Stream` is no `Source`).
+
+**Example.** `rust/recordstream/tests/test_mcp.rs::a_wire_is_saved_as_a_reference_in_the_slot_it_enters`. Usage:
+[`rust.md`](rust.md).
+
+**What you may change.** Moving a card out of a slot, a wire into a record entry, moving a member. Not: a wire
+written without checking that the edited model draws it, a card key that a constructor parameter of another card
+takes, an answer that differs from Python's without a row in `docs/rust.md`. Pins:
+`rust/recordstream/tests/test_mcp.rs`, `tests/test_mcp_rust_references.py`.

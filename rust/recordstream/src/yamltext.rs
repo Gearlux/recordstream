@@ -181,7 +181,7 @@ pub(crate) fn pair<'a>(node: &'a Node, key: &str) -> Option<(&'a Node, &'a Node)
 }
 
 /// The byte where the 0-based `line` starts; the text's length past its last line.
-fn line_start(text: &str, line: usize) -> usize {
+pub(crate) fn line_start(text: &str, line: usize) -> usize {
     if line == 0 {
         return 0;
     }
@@ -191,7 +191,7 @@ fn line_start(text: &str, line: usize) -> usize {
 }
 
 /// The 0-based line of the byte `at`.
-fn line_of(text: &str, at: usize) -> usize {
+pub(crate) fn line_of(text: &str, at: usize) -> usize {
     text[..at.min(text.len())].matches('\n').count()
 }
 
@@ -232,7 +232,7 @@ pub(crate) fn located(file: &str, text: &str, at: usize) -> String {
 }
 
 /// A collection written in flow style (`{…}`, `[…]`).
-fn flow_style(text: &str, node: &Node) -> bool {
+pub(crate) fn flow_style(text: &str, node: &Node) -> bool {
     matches!(node.yaml, Yaml::Map(_) | Yaml::Seq(_))
         && matches!(text.as_bytes().get(node.start), Some(b'{' | b'['))
 }
@@ -357,7 +357,7 @@ pub(crate) fn apply(text: &str, edits: &[Edit]) -> String {
 }
 
 /// The 0-based line where a node starts: at its tag when it has one.
-fn first_line(text: &str, node: &Node) -> usize {
+pub(crate) fn first_line(text: &str, node: &Node) -> usize {
     line_of(text, node.tag_at.unwrap_or(node.start))
 }
 
@@ -441,7 +441,7 @@ pub(crate) fn drop_item_edit(text: &str, sequence: &Node, index: usize) -> Optio
 
 /// The 0-based line of a block list item's `-` (`_dash_line`): the item's own line, or the line
 /// above when the `-` stands alone there.
-fn dash_line(text: &str, item: &Node) -> usize {
+pub(crate) fn dash_line(text: &str, item: &Node) -> usize {
     let line = first_line(text, item);
     let lines: Vec<&str> = text.lines().collect();
     let own = lines
@@ -452,6 +452,310 @@ fn dash_line(text: &str, item: &Node) -> usize {
     } else {
         line
     }
+}
+
+/// The byte past a node's own content: an empty scalar written as a tag alone (`!ref:card`) ends
+/// with its tag — the parser's span of it runs on to the next token.
+fn content_end(node: &Node) -> usize {
+    match (&node.yaml, node.tag_at, &node.tag) {
+        (Yaml::Scalar(held), Some(at), Some(tag)) if held.is_empty() => at + tag.len(),
+        _ => node.end,
+    }
+}
+
+/// The 0-based line of the last character a value's own content occupies (`_last_content_line`):
+/// a block collection's last child, a scalar's or a flow collection's own last line.
+pub(crate) fn last_content_line(text: &str, node: &Node) -> usize {
+    let mut node = node;
+    loop {
+        match &node.yaml {
+            Yaml::Map(pairs) if !flow_style(text, node) && !pairs.is_empty() => {
+                node = &pairs[pairs.len() - 1].1;
+            }
+            Yaml::Seq(members) if !flow_style(text, node) && !members.is_empty() => {
+                node = &members[members.len() - 1];
+            }
+            _ => break,
+        }
+    }
+    let end = content_end(node);
+    let line = line_of(text, end);
+    if line > 0 && end == line_start(text, line) {
+        line - 1
+    } else {
+        line
+    }
+}
+
+/// Where the 0-based line after `line` starts (`_after_line`).
+fn after_line(text: &str, line: usize) -> usize {
+    line_start(text, line + 1)
+}
+
+/// The line end a text inserted at `at` needs first (`_lead`).
+fn lead(text: &str, at: usize) -> &'static str {
+    if at == 0 || text.as_bytes()[at - 1] == b'\n' {
+        ""
+    } else {
+        "\n"
+    }
+}
+
+/// Whether `spelled` is a tag alone (`_BARE_TAG`: `!ref:card`).
+fn bare_tag(spelled: &str) -> bool {
+    spelled.starts_with('!')
+        && !spelled
+            .chars()
+            .any(|ch| ch.is_whitespace() || matches!(ch, '{' | '}' | '[' | ']' | ','))
+}
+
+/// `" "` when `spelled` is a bare tag and the text at `at` ends or separates a flow collection
+/// (`_gap`): `{thing: !ref:card}` would read the tag `!ref:card}`.
+fn gap(text: &str, spelled: &str, at: usize) -> &'static str {
+    if bare_tag(spelled) && matches!(text.as_bytes().get(at), Some(b',' | b']' | b'}')) {
+        " "
+    } else {
+        ""
+    }
+}
+
+/// `line:col` (1-based) where a node starts, at its tag when it has one.
+fn place(text: &str, node: &Node) -> String {
+    located("", text, node.tag_at.unwrap_or(node.start))[1..].to_owned()
+}
+
+/// The edit replacing what a mapping pair holds by `spelled` (`replace_value_edit`): an empty
+/// value gets it after the colon, a one-line value is replaced in place, a block value through
+/// its last line of content.
+pub(crate) fn replace_value_edit(text: &str, key: &Node, value: &Node, spelled: &str) -> Edit {
+    let start = value.tag_at.unwrap_or(value.start);
+    if value.tag.is_none() && value.scalar() == Some("") && value.start == value.end {
+        let colon = text[key.end..].find(':').map_or(key.end, |at| key.end + at);
+        return (
+            colon + 1,
+            colon + 1,
+            format!(" {spelled}{}", gap(text, spelled, colon + 1)),
+        );
+    }
+    let end = content_end(value);
+    if line_of(text, start) == line_of(text, end) {
+        return (start, end, format!("{spelled}{}", gap(text, spelled, end)));
+    }
+    let stop = line_start(text, last_content_line(text, value) + 1);
+    (key.end, stop, format!(": {spelled}\n"))
+}
+
+/// The edit adding `key: spelled` as the LAST pair of `mapping` (`append_pair_edit`): inside the
+/// braces of a one-line flow mapping, else on a line of its own after the last pair's content.
+pub(crate) fn append_pair_edit(
+    text: &str,
+    mapping: &Node,
+    key: &str,
+    spelled: &str,
+) -> Result<Edit, String> {
+    let pairs = mapping.pairs().unwrap_or_default();
+    if flow_style(text, mapping) {
+        let at = format!("{}:{}", line_of(text, mapping.start) + 1, mapping.col);
+        if line_of(text, mapping.start) != line_of(text, mapping.end) {
+            return Err(format!(
+                "the flow mapping at {at} spans several lines — spell it in block form"
+            ));
+        }
+        let close = mapping.end - 1;
+        if text.as_bytes()[close] != b'}' {
+            return Err(format!("the flow mapping at {at} does not end in '}}'"));
+        }
+        let insertion = if pairs.is_empty() {
+            format!("{key}: {spelled}")
+        } else {
+            format!(", {key}: {spelled}")
+        };
+        let space = if bare_tag(spelled) { " " } else { "" };
+        return Ok((close, close, format!("{insertion}{space}")));
+    }
+    let indent = " ".repeat(pairs[0].0.col - 1);
+    let at = after_line(text, last_content_line(text, &pairs[pairs.len() - 1].1));
+    Ok((
+        at,
+        at,
+        format!("{}{indent}{key}: {spelled}\n", lead(text, at)),
+    ))
+}
+
+/// The edit inserting `key: spelled` into a marker that does not spell `key`
+/// (`_insert_pair_edit`): inside a flow mapping's braces, under a block marker's head line, or as
+/// `{key: spelled}` after a bare tag.
+fn insert_pair_edit(text: &str, node: &Node, key: &str, spelled: &str) -> Result<Edit, String> {
+    match &node.yaml {
+        Yaml::Map(_) if flow_style(text, node) => append_pair_edit(text, node, key, spelled),
+        Yaml::Map(pairs) if !pairs.is_empty() => {
+            let (first_key, first_value) = &pairs[0];
+            let indent = " ".repeat(first_key.col - 1);
+            let line = if first_line(text, first_key) > first_line(text, node) {
+                first_line(text, first_key)
+            } else {
+                pair_stop_line(text, first_key, first_value)
+            };
+            let at = line_start(text, line);
+            Ok((at, at, format!("{indent}{key}: {spelled}\n")))
+        }
+        Yaml::Scalar(held) if node.tag.is_some() && held.is_empty() => {
+            let at = content_end(node);
+            let space = if bare_tag(spelled) { " " } else { "" };
+            Ok((at, at, format!(" {{{key}: {spelled}{space}}}")))
+        }
+        _ => {
+            let kind = match node.yaml {
+                Yaml::Scalar(_) => "ScalarNode",
+                Yaml::Seq(_) => "SequenceNode",
+                Yaml::Map(_) => "MappingNode",
+            };
+            Err(format!(
+                "the node at {} is a {kind}, not a marker mapping",
+                place(text, node)
+            ))
+        }
+    }
+}
+
+/// The edit setting `key: spelled` on the marker `marker` (`set_marker_edit`): what the key
+/// holds is replaced, a key the marker does not spell is inserted.
+pub(crate) fn set_marker_edit(
+    text: &str,
+    marker: &Node,
+    key: &str,
+    spelled: &str,
+) -> Result<Edit, String> {
+    match pair(marker, key) {
+        Some((name, held)) => Ok(replace_value_edit(text, name, held, spelled)),
+        None => insert_pair_edit(text, marker, key, spelled),
+    }
+}
+
+/// The edits setting `entry: spelled` in the mapping the marker holds under `mapping_key` (a
+/// root's `delivered:`, `set_entry_edits`): replaced when spelled, else appended; a mapping the
+/// marker does not spell yet is added as its last pair, in the marker's own form.
+pub(crate) fn set_entry_edits(
+    text: &str,
+    marker: &Node,
+    mapping_key: &str,
+    entry: &str,
+    spelled: &str,
+) -> Result<Vec<Edit>, String> {
+    if let Yaml::Map(pairs) = &marker.yaml {
+        if let Some((key, value)) = pair(marker, mapping_key) {
+            if let Yaml::Map(entries) = &value.yaml {
+                if let Some((name, held)) = pair(value, entry) {
+                    return Ok(vec![replace_value_edit(text, name, held, spelled)]);
+                }
+                if flow_style(text, value) || !entries.is_empty() {
+                    return Ok(vec![append_pair_edit(text, value, entry, spelled)?]);
+                }
+            }
+            if value.tag.is_none() && value.scalar() == Some("") && value.start == value.end {
+                if flow_style(text, marker) {
+                    return Ok(vec![replace_value_edit(
+                        text,
+                        key,
+                        value,
+                        &format!("{{{entry}: {spelled}}}"),
+                    )]);
+                }
+                let at = after_line(text, first_line(text, key));
+                let indent = " ".repeat(key.col + 1);
+                return Ok(vec![(at, at, format!("{indent}{entry}: {spelled}\n"))]);
+            }
+            let kind = match value.yaml {
+                Yaml::Scalar(_) => "ScalarNode",
+                Yaml::Seq(_) => "SequenceNode",
+                Yaml::Map(_) => "MappingNode",
+            };
+            return Err(format!(
+                "{}: {mapping_key} holds a {kind} — it must be a mapping to take '{entry}'",
+                place(text, marker)
+            ));
+        }
+        if !flow_style(text, marker) && !pairs.is_empty() {
+            let indent = " ".repeat(pairs[0].0.col - 1);
+            let at = after_line(text, last_content_line(text, &pairs[pairs.len() - 1].1));
+            return Ok(vec![(
+                at,
+                at,
+                format!(
+                    "{}{indent}{mapping_key}:\n{indent}  {entry}: {spelled}\n",
+                    lead(text, at)
+                ),
+            )]);
+        }
+    }
+    let space = if bare_tag(spelled) { " " } else { "" };
+    Ok(vec![insert_pair_edit(
+        text,
+        marker,
+        mapping_key,
+        &format!("{{{entry}: {spelled}{space}}}"),
+    )?])
+}
+
+/// The edit taking the pair `key` out of `mapping` (`cut_pair_edit`): in block form its key line
+/// through the last line of its value's content, in a one-line flow mapping its text and one
+/// separating comma.
+pub(crate) fn cut_pair_edit(text: &str, mapping: &Node, key: &str) -> Option<Edit> {
+    if flow_style(text, mapping) {
+        return drop_pair_edit(text, mapping, key);
+    }
+    let (name, value) = pair(mapping, key)?;
+    Some((
+        line_start(text, first_line(text, name)),
+        after_line(text, last_content_line(text, value)),
+        String::new(),
+    ))
+}
+
+/// The edit taking `entry` out of the mapping the marker holds under `mapping_key`
+/// (`cut_entry_edit`): the whole pair when `entry` was its only entry.
+pub(crate) fn cut_entry_edit(
+    text: &str,
+    marker: &Node,
+    mapping_key: &str,
+    entry: &str,
+) -> Result<Edit, String> {
+    let refused = || {
+        format!(
+            "{}: the marker spells no {mapping_key}.{entry}",
+            place(text, marker)
+        )
+    };
+    let (_, held) = pair(marker, mapping_key).ok_or_else(refused)?;
+    let entries = held.pairs().ok_or_else(refused)?;
+    pair(held, entry).ok_or_else(refused)?;
+    if entries.len() == 1 {
+        return cut_pair_edit(text, marker, mapping_key).ok_or_else(refused);
+    }
+    cut_pair_edit(text, held, entry).ok_or_else(refused)
+}
+
+/// The 0-based line a new top-level key goes on to stand directly ABOVE the top-level key `key`
+/// (`top_key_line`): above the comment lines at the left edge directly over it, unless it is the
+/// first key.
+pub(crate) fn top_key_line(text: &str, root: &Node, key: &str) -> Option<usize> {
+    let pairs = root.pairs()?;
+    let found = pairs
+        .iter()
+        .position(|(name, _)| name.scalar() == Some(key))?;
+    let mut line = first_line(text, &pairs[found].0);
+    if found == 0 {
+        return Some(line);
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    while line > 0
+        && lines
+            .get(line - 1)
+            .is_some_and(|above| above.starts_with('#'))
+    {
+        line -= 1;
+    }
+    Some(line)
 }
 
 /// The edit inserting `lines` BEFORE the 0-based `line`.

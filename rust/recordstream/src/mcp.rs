@@ -38,10 +38,10 @@ Tools over recordstream graph files (YAML): describe, run on one record, and cha
 Start with describe_graph: the graph's nodes (by name), its settings and its problems. run_graph sends one record
 (or one file) through the graph and answers a trace — per node its status, time and what it changed, arrays
 summarised — with a `run` id; rerun_node runs one node of that run again with new parameters, writing nothing.
-To change a graph: set_setting / set_param for a value — a setting in the settings file beside it, any other
-parameter in the graph's own file — add_step / remove_step for a flow step, rename_node. Each edit is checked
-first and written at once; it answers the files written. Every tool answers {\"error\": \"...\"} instead of
-raising: the message names the file, line and column, and what to use instead.
+To change a graph: set_setting / set_param for a value, add_step / remove_step for a step, add_node for a source or
+sink of its own, add_wire / remove_wire, rename_node. Each edit is checked first and written at once; it answers the
+files written. Every tool answers {\"error\": \"...\"} instead of raising: the message names the file, line and column,
+and what to use instead.
 ";
 
 /// The protocol revisions the `initialize` handshake agrees on, oldest first.
@@ -104,6 +104,13 @@ impl Server {
             schema.insert("type".into(), json!("string"));
             Json::Object(schema)
         };
+        let wire = json!({
+            "graph": graph,
+            "source": text("Source", "The node the wire leaves.", None),
+            "source_socket": text("Source Socket", "The output of `source` the wire leaves.", None),
+            "target": text("Target", "The node the wire enters.", None),
+            "target_socket": text("Target Socket", "The input of `target` the wire enters.", None),
+        });
         json!([
             tool(
                 "describe_graph",
@@ -212,6 +219,37 @@ impl Server {
                 &["graph", "name"],
             ),
             tool(
+                "add_node",
+                "Add an object of its own at the top level of a graph — a source, a sink, a value — and write the graph. An op\n\
+                 is refused: it is a step (add_step). Answers the name it got, after its class.",
+                json!({
+                    "graph": graph,
+                    "class_path": text(
+                        "Class Path",
+                        "The class, dotted (package.module.Class); not an op.",
+                        None,
+                    ),
+                    "params": optional_object(
+                        "Params",
+                        "Constructor parameters by name; the ones left out keep their defaults.",
+                    ),
+                }),
+                &["graph", "class_path"],
+            ),
+            tool(
+                "add_wire",
+                "Wire an output of one node into an input of another and write the graph (a reference in the slot the wire\n\
+                 enters). Answers the name the source has afterwards and the files written.",
+                wire.clone(),
+                &["graph", "source", "source_socket", "target", "target_socket"],
+            ),
+            tool(
+                "remove_wire",
+                "Remove one wire, named by its four ends, and write the graph. The nodes stay.",
+                wire,
+                &["graph", "source", "source_socket", "target", "target_socket"],
+            ),
+            tool(
                 "rename_node",
                 "Rename a node and write the graph; every step, reference and output that names it follows. Refused while a\n\
                  line of the settings file names the old node.",
@@ -280,6 +318,34 @@ impl Server {
                 let graph = text(arguments, "graph", None)?;
                 let name = text(arguments, "name", None)?;
                 session::remove_step(Path::new(&graph), &name)
+            }
+            "add_node" => {
+                let graph = text(arguments, "graph", None)?;
+                let class_path = text(arguments, "class_path", None)?;
+                let params = pairs(mapping(arguments, "params")?);
+                let params: Vec<(&str, Value)> = params
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v.clone()))
+                    .collect();
+                session::add_node(Path::new(&graph), &class_path, &params)
+            }
+            "add_wire" | "remove_wire" => {
+                let graph = text(arguments, "graph", None)?;
+                let source = text(arguments, "source", None)?;
+                let source_socket = text(arguments, "source_socket", None)?;
+                let target = text(arguments, "target", None)?;
+                let target_socket = text(arguments, "target_socket", None)?;
+                let ends = [
+                    source.as_str(),
+                    source_socket.as_str(),
+                    target.as_str(),
+                    target_socket.as_str(),
+                ];
+                if name == "add_wire" {
+                    session::add_wire(Path::new(&graph), ends)
+                } else {
+                    session::remove_wire(Path::new(&graph), ends)
+                }
             }
             "rename_node" => {
                 let graph = text(arguments, "graph", None)?;

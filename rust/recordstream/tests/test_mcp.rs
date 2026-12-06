@@ -449,13 +449,9 @@ fn the_tools_are_offered_as_python_offers_them() {
 
 // Python: test_the_instructions_tell_a_model_where_to_start
 #[test]
-fn the_instructions_are_pythons_for_the_tools_there_are() {
+fn the_instructions_are_pythons() {
     let python = references()["instructions"].as_str().unwrap().to_owned();
-    let first: Vec<&str> = python.lines().take(4).collect();
-    assert_eq!(INSTRUCTIONS.lines().take(4).collect::<Vec<_>>(), first);
-    for tool in ["add_node", "add_wire", "remove_wire"] {
-        assert!(!INSTRUCTIONS.contains(tool), "{tool} is not a tool here");
-    }
+    assert_eq!(INSTRUCTIONS, python);
 }
 
 // no Python twin: Python reads a file through its formats, the Rust crate has none
@@ -516,33 +512,61 @@ fn a_parameter_the_class_does_not_have_keeps_the_run() {
     assert_eq!(again["result"][0]["number"]["value"], json!(10.0));
 }
 
-// no Python twin: Python adds and removes a member of an op list (docs/rust.md, "Where it differs")
+// no Python twin: Python moves a card written inside a slot out to a top-level key first, and
+// saves a wire into a record entry of the root (docs/rust.md, "Where it differs")
 #[test]
-fn a_member_of_an_op_list_is_neither_added_nor_removed() {
+fn a_wire_the_rust_server_cannot_spell_is_refused_and_nothing_is_written() {
     let made = folder();
-    let graph = made.join("streamed.yaml");
-    let text =
-        "stream: !class:recordstream.core.stream.Stream\n  ops:\n    - !class:twins.Times {}\n";
-    std::fs::write(&graph, text).unwrap();
-    let path = graph.to_string_lossy();
+    let nested = made.join("nested.yaml");
+    let text = "total: !class:twins.Total\n  source: !class:twins.Count {stop: 4}\n\
+                other: !class:twins.Total {}\n";
+    std::fs::write(&nested, text).unwrap();
+    let rooted = made.join("rooted.yaml");
+    let root = "stream: !class:recordstream.core.stream.Stream\n  ops: [!class:twins.Label {}]\n\
+                contract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n\
+                \x20 outputs: {stream: Stream}\n  records: {label: Any}\n  delivered:\n\
+                \x20   stream: !ref:stream\n";
+    std::fs::write(&rooted, root).unwrap();
     let mut server = Server::new();
-    let removed = server
-        .call_tool(
-            "remove_step",
-            &json!({"graph": path, "name": "stream.ops[0]"}),
-        )
-        .unwrap();
-    let added = server
-        .call_tool(
-            "add_step",
-            &json!({"graph": path, "name": "", "after": "stream.ops[0]", "class_path": "twins.Plus"}),
-        )
-        .unwrap();
-    let refusal = "stream.ops[0] is a member of an object, not a flow step — the Rust server does \
-                   not add or remove one";
-    assert_eq!(removed["error"], json!(refusal));
-    assert_eq!(added["error"], json!(refusal));
-    assert_eq!(std::fs::read_to_string(&graph).unwrap(), text);
+    let mut call = |tool: &str, graph: &Path, ends: [&str; 4]| {
+        let answer = server
+            .call_tool(
+                tool,
+                &json!({"graph": graph.to_string_lossy(), "source": ends[0], "source_socket": ends[1],
+                        "target": ends[2], "target_socket": ends[3]}),
+            )
+            .unwrap();
+        answer["error"].as_str().unwrap_or_default().to_owned()
+    };
+    assert_eq!(
+        call(
+            "add_wire",
+            &nested,
+            ["total.source", "stream", "other", "source"]
+        ),
+        "The editor can't save a wire from total.source yet: it is written inside total — the \
+         Rust server does not move a card out of a slot"
+    );
+    assert_eq!(
+        call(
+            "remove_wire",
+            &nested,
+            ["total.source", "stream", "total", "source"]
+        ),
+        "The editor can't save this yet: total.source is written inside total — the Rust server \
+         does not move a card out of a slot"
+    );
+    assert_eq!(
+        call(
+            "add_wire",
+            &rooted,
+            ["stream.ops[0]", "label", "contract", "label"]
+        ),
+        "The editor can't save the wire into contract.label yet: a record entry of the graph's \
+         root is read from the stream it delivers — the Rust server does not write that wire"
+    );
+    assert_eq!(std::fs::read_to_string(&nested).unwrap(), text);
+    assert_eq!(std::fs::read_to_string(&rooted).unwrap(), root);
 }
 
 // no Python twin: the words are Rust confluid's own
@@ -580,7 +604,7 @@ fn the_server_speaks_json_rpc_over_lines() {
         json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
         json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
         call,
-        json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "add_wire", "arguments": {}}}),
+        json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "move_member", "arguments": {}}}),
         json!({"jsonrpc": "2.0", "id": 5, "method": "resources/list"}),
     ]
     .iter()
@@ -610,7 +634,7 @@ fn the_server_speaks_json_rpc_over_lines() {
     assert_eq!(answers[3]["result"]["isError"], true);
     assert_eq!(
         answers[3]["result"]["content"][0]["text"],
-        "Unknown tool: add_wire"
+        "Unknown tool: move_member"
     );
     assert_eq!(answers[4]["error"]["code"], -32601);
     assert_eq!(answers[5]["error"]["code"], -32700);
@@ -643,4 +667,67 @@ fn a_documents_model_is_pythons_nodes_wires_and_problems() {
 #[test]
 fn a_card_is_removed_with_the_references_to_it() {
     replay("card_removed");
+}
+
+// Python: mcp_rust_references.py case "add_node" (test_flow_document_add_node.py::TestWhereTheCardGoes,
+// TestTheName::test_a_second_and_a_third_card_of_one_class_are_numbered)
+#[test]
+fn a_card_is_added_above_the_contract_named_after_its_class() {
+    replay("add_node");
+}
+
+// Python: mcp_rust_references.py case "add_wire" (test_flow_document_wires.py::TestIntoACardsSlot,
+// TestIntoARootsOutputSlot::test_delivered_is_made_when_the_root_has_none)
+#[test]
+fn a_wire_is_saved_as_a_reference_in_the_slot_it_enters() {
+    replay("add_wire");
+}
+
+// Python: mcp_rust_references.py case "remove_wire" (test_flow_document_wires.py::TestRemoving)
+#[test]
+fn a_wire_is_removed_by_its_four_ends() {
+    replay("remove_wire");
+}
+
+// Python: mcp_rust_references.py case "members" (test_flow_document_op_lists.py::TestAddAMember,
+// TestRemoveMembers)
+#[test]
+fn a_member_of_an_op_list_is_added_and_removed_in_the_lists_own_style() {
+    replay("members");
+}
+
+// no Python twin: Python builds a card whose `Mandatory` slot is left out (with its default) and
+// takes a Stream as a source; Rust confluid refuses both when the edit is checked (docs/rust.md,
+// "Where it differs")
+#[test]
+fn a_card_rust_confluid_does_not_build_refuses_the_wire_edit() {
+    let made = folder();
+    let graph = made.join("wired.yaml");
+    let text =
+        "counting: !class:twins.Count {}\ntotal: !class:twins.Total\n  source: !ref:counting\n\
+                stream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n";
+    std::fs::write(&graph, text).unwrap();
+    let mut server = Server::new();
+    let mut call = |tool: &str, ends: [&str; 4]| {
+        let answer = server
+            .call_tool(
+                tool,
+                &json!({"graph": graph.to_string_lossy(), "source": ends[0], "source_socket": ends[1],
+                        "target": ends[2], "target_socket": ends[3]}),
+            )
+            .unwrap();
+        answer["error"].as_str().unwrap_or_default().to_owned()
+    };
+    let removed = call("remove_wire", ["counting", "stream", "total", "source"]);
+    assert!(
+        removed
+            .contains("mandatory parameter 'source' must be explicitly supplied for 'twins.Total'"),
+        "{removed}"
+    );
+    let added = call("add_wire", ["stream", "stream", "total", "source"]);
+    assert!(
+        added.contains("does not implement 'dyn recordstream::stream::Source'"),
+        "{added}"
+    );
+    assert_eq!(std::fs::read_to_string(&graph).unwrap(), text);
 }

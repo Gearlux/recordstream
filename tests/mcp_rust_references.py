@@ -38,6 +38,9 @@ RUST_TOOLS = (
     "set_param",
     "add_step",
     "remove_step",
+    "add_node",
+    "add_wire",
+    "remove_wire",
     "rename_node",
 )
 FOLDER = "{folder}"
@@ -293,6 +296,28 @@ stream: !class:recordstream.core.stream.Stream
 other: !class:recordstream.core.stream.Stream
   ops: [!class:twins.Plus {}]
 """
+#: Two sources, a value reading one, and a stream reading it: what the wire tools rewire.
+WIRING = """\
+counting: !class:twins.Count {stop: 2}
+other: !class:twins.Count {stop: 4}
+total: !class:twins.Total
+  source: !ref:counting
+stream: !class:recordstream.core.stream.Stream
+  source: !ref:counting
+  ops:
+    - !class:twins.Label {}
+    - !class:twins.Needs {}
+"""
+#: A stream with a contract that takes it, nothing delivered yet.
+DELIVERING = """\
+counting: !class:twins.Count {}
+stream: !class:recordstream.core.stream.Stream
+  source: !ref:counting
+  ops: [!class:twins.Times {}]
+contract: !class:recordstream.ops.contract.GraphContract
+  name: counted
+  outputs: {stream: Stream}
+"""
 #: The documents whose model is kept, by name: the cases' graphs, and one for each problem a model finds.
 MODELS = {
     "numbers": NUMBERS,
@@ -325,6 +350,25 @@ flow:
 """
 
 
+def _wire(graph: str, source: str, source_socket: str, target: str, target_socket: str) -> Dict[str, Any]:
+    """The arguments of a wire tool."""
+    return {
+        "graph": graph,
+        "source": source,
+        "source_socket": source_socket,
+        "target": target,
+        "target_socket": target_socket,
+    }
+
+
+def _step(graph: str, after: str, class_path: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """The arguments of ``add_step`` adding a list member, named ``member`` (a member takes its place's name)."""
+    found: Dict[str, Any] = {"graph": graph, "name": "member", "after": after, "class_path": class_path}
+    if params is not None:
+        found["params"] = params
+    return found
+
+
 def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
     """Each case: its name, the files written into the empty folder, the calls made there."""
     numbers = f"{FOLDER}/numbers.yaml"
@@ -332,6 +376,7 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
     described = f"{FOLDER}/described.yaml"
     contracted = f"{FOLDER}/contracted.yaml"
     streamed = f"{FOLDER}/streamed.yaml"
+    wiring = f"{FOLDER}/wiring.yaml"
     return [
         (
             "describe",
@@ -505,6 +550,87 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
                 ("remove_step", {"graph": f"{FOLDER}/carded.yaml", "name": "counting"}),
                 ("remove_step", {"graph": f"{FOLDER}/carded.yaml", "name": "total"}),
                 ("remove_step", {"graph": f"{FOLDER}/carded.yaml", "name": "counting"}),
+            ],
+        ),
+        (
+            "add_node",
+            {
+                "streamed.yaml": STREAMED,
+                "delivering.yaml": DELIVERING,
+                "numbers.yaml": NUMBERS,
+                "whole.yaml": WHOLE,
+            },
+            [
+                ("add_node", {"graph": streamed, "class_path": "twins.Count", "params": {"stop": 5}}),
+                ("add_node", {"graph": streamed, "class_path": "twins.Count"}),
+                ("add_node", {"graph": streamed, "class_path": "twins.Times"}),
+                ("add_node", {"graph": streamed, "class_path": "twins.Nowhere"}),
+                ("add_node", {"graph": f"{FOLDER}/delivering.yaml", "class_path": "twins.Count"}),
+                ("add_node", {"graph": numbers, "class_path": "twins.Count"}),
+                ("add_node", {"graph": f"{FOLDER}/whole.yaml", "class_path": "twins.Count"}),
+                ("run_graph", {"graph": streamed, "record": {"number": 1.0}}),
+            ],
+        ),
+        (
+            "add_wire",
+            {"wiring.yaml": WIRING, "delivering.yaml": DELIVERING, "numbers.yaml": NUMBERS, "whole.yaml": WHOLE},
+            [
+                ("add_wire", _wire(wiring, "other", "stream", "stream", "source")),
+                ("add_wire", _wire(wiring, "other", "stream", "stream", "source")),
+                ("add_wire", _wire(wiring, "other", "nope", "stream", "source")),
+                ("add_wire", _wire(wiring, "other", "stream", "stream", "nope")),
+                ("add_wire", _wire(wiring, "other", "stream", "stream", "ops[0]")),
+                ("add_wire", _wire(wiring, "stream.ops[0]", "record", "stream.ops[1]", "record")),
+                ("add_wire", _wire(wiring, "stream.ops[0]", "op", "total", "source")),
+                ("add_wire", _wire(wiring, "stream.ops[0]", "label", "total", "source")),
+                ("add_wire", _wire(wiring, "other", "stream", "total", "source")),
+                ("add_wire", _wire(f"{FOLDER}/delivering.yaml", "stream", "stream", "contract", "stream")),
+                ("add_wire", _wire(f"{FOLDER}/delivering.yaml", "counting", "stream", "contract", "name")),
+                ("add_wire", _wire(numbers, "first", "record", "then", "record")),
+                ("add_wire", _wire(f"{FOLDER}/whole.yaml", "whole.ops[0]", "op", "whole", "source")),
+                ("describe_graph", {"graph": wiring}),
+            ],
+        ),
+        (
+            "remove_wire",
+            {
+                "wiring.yaml": WIRING,
+                "delivering.yaml": DELIVERING.replace(
+                    "  outputs: {stream: Stream}\n",
+                    ("  outputs: {stream: Stream}\n  delivered:\n    stream: !ref:stream\n"),
+                ),
+            },
+            [
+                ("remove_wire", _wire(wiring, "counting", "stream", "stream", "source")),
+                ("remove_wire", _wire(wiring, "counting", "stream", "stream", "source")),
+                ("remove_wire", _wire(wiring, "stream.ops[0]", "record", "stream.ops[1]", "record")),
+                ("remove_wire", _wire(wiring, "stream.ops[0]", "op", "stream", "ops[0]")),
+                ("remove_wire", _wire(wiring, "stream.ops[0]", "label", "stream.ops[1]", "label")),
+                ("remove_wire", _wire(f"{FOLDER}/delivering.yaml", "stream", "stream", "contract", "stream")),
+            ],
+        ),
+        (
+            "members",
+            {
+                "streamed.yaml": STREAMED,
+                "inline.yaml": "stream: !class:recordstream.core.stream.Stream\n  source: !class:twins.Count {}\n"
+                "  ops: [!class:twins.Times {}]\n",
+                "whole.yaml": WHOLE,
+            },
+            [
+                ("describe_graph", {"graph": streamed}),
+                ("add_step", _step(streamed, "stream.ops[0]", "twins.Keep", {"at_least": 1.0})),
+                ("add_step", _step(streamed, "stream.ops[2]", "twins.Times")),
+                ("remove_step", {"graph": streamed, "name": "stream.ops[1]"}),
+                ("run_graph", {"graph": streamed, "record": {"number": 1.0}}),
+                ("add_step", _step(streamed, "counting", "twins.Times")),
+                ("add_step", _step(streamed, "stream.ops[0]", "twins.Count")),
+                ("add_step", _step(f"{FOLDER}/inline.yaml", "stream.ops[0]", "twins.Plus")),
+                ("remove_step", {"graph": f"{FOLDER}/inline.yaml", "name": "stream.ops[0]"}),
+                ("remove_step", {"graph": f"{FOLDER}/inline.yaml", "name": "stream.ops[0]"}),
+                ("remove_step", {"graph": f"{FOLDER}/inline.yaml", "name": "stream.ops[0]"}),
+                ("add_step", _step(f"{FOLDER}/whole.yaml", "whole.ops[0]", "twins.Plus")),
+                ("remove_step", {"graph": f"{FOLDER}/whole.yaml", "name": "whole.ops[0]"}),
             ],
         ),
         (

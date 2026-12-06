@@ -136,15 +136,15 @@ pub struct ModelNode {
 }
 
 impl ModelNode {
-    fn input(&self, name: &str) -> Option<&Socket> {
+    pub(crate) fn input(&self, name: &str) -> Option<&Socket> {
         self.inputs.iter().find(|socket| socket.name == name)
     }
 
-    fn output(&self, name: &str) -> Option<&Socket> {
+    pub(crate) fn output(&self, name: &str) -> Option<&Socket> {
         self.outputs.iter().find(|socket| socket.name == name)
     }
 
-    fn param(&self, name: &str) -> Option<&Param> {
+    pub(crate) fn param(&self, name: &str) -> Option<&Param> {
         self.params.iter().find(|param| param.name == name)
     }
 }
@@ -172,7 +172,7 @@ pub struct Model {
 }
 
 impl Model {
-    fn node(&self, name: &str) -> Option<&ModelNode> {
+    pub(crate) fn node(&self, name: &str) -> Option<&ModelNode> {
         self.nodes.iter().find(|node| node.name == name)
     }
 
@@ -180,7 +180,7 @@ impl Model {
         self.nodes.iter_mut().find(|node| node.name == name)
     }
 
-    fn names(&self) -> Vec<&str> {
+    pub(crate) fn names(&self) -> Vec<&str> {
         self.nodes.iter().map(|node| node.name.as_str()).collect()
     }
 
@@ -332,7 +332,7 @@ impl Model {
 }
 
 /// The problem of a required input nothing is wired into (`_unwired`).
-fn unwired(node: &ModelNode, socket: &Socket) -> String {
+pub(crate) fn unwired(node: &ModelNode, socket: &Socket) -> String {
     format!(
         "{}.{} ({}) is required and nothing is wired into it at {}",
         node.name, socket.name, socket.type_, node.loc
@@ -778,16 +778,10 @@ impl Builder {
 
     /// What a target socket takes: the input's type, a parameter's schema types, or anything.
     fn accepted_types(&self, node: &str, socket: &str) -> Vec<String> {
-        let Some(node) = self.model.node(node) else {
-            return vec![ANY.to_owned()];
-        };
-        if let Some(input) = node.input(socket) {
-            return vec![input.type_.clone()];
+        match self.model.node(node) {
+            Some(node) => accepted_types(node, socket),
+            None => vec![ANY.to_owned()],
         }
-        if let Some(param) = node.param(socket) {
-            return param.types.clone();
-        }
-        vec![ANY.to_owned()]
     }
 
     /// Wire a node's chosen output into `socket` of `target`, creating the socket when the class
@@ -1125,6 +1119,18 @@ fn host_node(outputs: Vec<Socket>) -> ModelNode {
     }
 }
 
+/// What the socket `socket` of `node` takes (`accepted_types`): the input's type, a parameter's
+/// schema types, or anything.
+pub(crate) fn accepted_types(node: &ModelNode, socket: &str) -> Vec<String> {
+    if let Some(input) = node.input(socket) {
+        return vec![input.type_.clone()];
+    }
+    if let Some(param) = node.param(socket) {
+        return param.types.clone();
+    }
+    vec![ANY.to_owned()]
+}
+
 /// A bind reference → `(step, attr, key)` (`_split_bind`).
 fn split_bind(reference: &str) -> (&str, &str, &str) {
     if let Some(open) = reference.strip_suffix(']') {
@@ -1175,7 +1181,7 @@ fn holds_fluid(value: &confluid::Value) -> bool {
 
 /// The node kind a class declares by its confluid category or role (`_declared_kind`); a class
 /// that declares none is an op where a record runs through it, else a value.
-fn kind_of(marks: &confluid::EntryMarks, in_flow: bool) -> &'static str {
+pub(crate) fn kind_of(marks: &confluid::EntryMarks, in_flow: bool) -> &'static str {
     match marks.category.as_deref() {
         Some("op") => "op",
         Some("source") => "source",
@@ -1222,7 +1228,7 @@ fn output_type(type_label: &str) -> &'static str {
 }
 
 /// Do two socket types meet — identical, a wildcard, a declared subtype (`_meets`).
-fn meets(source: &str, target: &str) -> bool {
+pub(crate) fn meets(source: &str, target: &str) -> bool {
     source == target
         || source == ANY
         || target == ANY
@@ -1232,7 +1238,7 @@ fn meets(source: &str, target: &str) -> bool {
 
 /// The output a bare reference to `node` means (`choose_output`): the first that is not an
 /// entry and meets the target, else the node's primary output.
-fn choose_output(node: &ModelNode, accepted: &[String]) -> Option<Socket> {
+pub(crate) fn choose_output(node: &ModelNode, accepted: &[String]) -> Option<Socket> {
     let met = node.outputs.iter().find(|output| {
         output.entry.is_empty() && accepted.iter().any(|type_| meets(&output.type_, type_))
     });

@@ -24,8 +24,8 @@ It is the first part of a Rust implementation. What it holds today:
 | `StepReferenceError` | `Error::StepReference` |
 | `run_graph` on a `flow:` document, `load_graph` with its settings | `Graph::load_with`, `Graph::run` |
 | `Tracer`: `run`, `rerun_from`, `to_dict` | `Tracer`: `run`, `rerun_from`, `to_json` |
-| `flow/session.py`: `describe_graph`, `run_graph`, `rerun_node`, `set_setting`, `set_param`, `add_step`, `remove_step`, `rename_node` | `session::` the same names |
-| `recordstream-mcp`, those eight of its tools | `mcp::serve`, started by a domain crate's program |
+| `flow/session.py`: `describe_graph`, `run_graph`, `rerun_node`, `set_setting`, `set_param`, `add_step`, `remove_step`, `add_node`, `add_wire`, `remove_wire`, `rename_node` | `session::` the same names |
+| `recordstream-mcp`, its tools | `mcp::serve`, started by a domain crate's program |
 
 ## A graph of steps
 
@@ -128,9 +128,9 @@ fn main() -> Result<(), Error> {
 
 ## The graph tools over MCP
 
-`mcp::serve()` serves eight of `recordstream-mcp`'s tools over stdio: `describe_graph`, `run_graph`,
-`rerun_node`, `set_setting`, `set_param`, `add_step`, `remove_step` and `rename_node`. They take the
-same arguments and give the same answers, refusals included, in-band as `{"error": "..."}`. A run is
+`mcp::serve()` serves `recordstream-mcp`'s tools over stdio: `describe_graph`, `run_graph`,
+`rerun_node`, `set_setting`, `set_param`, `add_step`, `remove_step`, `add_node`, `add_wire`,
+`remove_wire` and `rename_node`. They take the same arguments and give the same answers, refusals included, in-band as `{"error": "..."}`. A run is
 kept by its id; the last 8 are kept.
 
 The crate ships no program that serves. confluid's registry is filled when a program is linked,
@@ -253,23 +253,26 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | a rerun with a parameter the class lacks | the constructor's refusal | `<graph>:<node>: <Op> takes no parameter '<name>' (its parameters are: …)` |
 | a value the class refuses (`set_setting`, `set_param`, `rerun_node`) | pydantic's words | Rust confluid's words |
 | a class that cannot be found (`add_step`) | the derived model's problem | Rust confluid's words |
-| a step edit (`add_step`, `remove_step`, `rename_node`) | a step of any level, a member of an op list, a card | a step of the flow, an object at the top of the document; adding or removing a member of an object is refused: `<node> is a member of an object, not a flow step — the Rust server does not add or remove one` |
+| a step edit (`add_step`, `remove_step`, `rename_node`) | a step of any level, a member of an op list, a card | a step of the flow, a member of an op list, an object at the top of the document; removing a node written inside another that is no member of an op list is refused: `<node> is a member of an object, not a flow step — the Rust server does not add or remove one` |
 | an edit's check (`set_param`, the step edits) | the edited graph's model derived and checked; refused when it gains a problem | the edited graph loaded, its model derived and checked (`model.rs`) and, with a contract, its chain checked from the contract's inputs; refused when it gains a problem |
-| a node's kind | its `node_kind`, its category or role, else its shape | its confluid category or role; a class with neither is an op in a flow step or an op list, else a value |
+| a node's kind | its `node_kind`, its category or role, else its shape | its confluid category or role; a class with neither is an op in a flow step or an op list, else a value — `add_step` adds it as an op, `add_node` as a card |
 | a node's sockets | the engine grammar's slots, the class's `sockets`, else its annotations | the engine grammar's slots, else the slot's Rust type: a shared trait object (`SharedTrait<dyn Source>`) is a socket of the trait's name |
 | an `@output`'s socket type | the class's `sockets`, else its annotation | its Rust type: a float a number, an integer an integer, a string a string, a bool a boolean, anything else an object |
 | an item type into its base | meets (`issubclass`) | meets its own name only: Rust items name no base |
 | what the model draws | every wire | no stream box's feed wires, no `values` card of a top-level mapping, no gates or outcome sockets, no record entry delivered by key, no host wire into a source's parameter, no alias of an object written twice, no subgraph |
 | a parameter confluid hands a top-level key by its name (`set_param`) | refused, naming the key | not checked |
 | `run_graph` with `file` | the file read by a registered format | refused: the crate reads no format |
-| the edit tools `add_node`, `add_wire`, `remove_wire` | served | not served |
+| a wire from a card written inside another card's slot (`add_wire`, `remove_wire`) | the card moved out to a top-level key named after its class, then wired, or the slot dropped | refused: `The editor can't save a wire from <card> yet: it is written inside <owner> — the Rust server does not move a card out of a slot` |
+| a wire into a record entry of the graph's contract (`add_wire`) | `delivered: {<entry>: <key>}`, the key read off the stream it delivers | refused: `… a record entry of the graph's root is read from the stream it delivers — the Rust server does not write that wire` |
+| a card whose `Mandatory` slot is left out, as after `remove_wire` | built with the slot's default | refused in Rust confluid's words: `mandatory parameter '<slot>' must be explicitly supplied for '<class>'` |
+| a `Stream` wired into a source slot (`add_wire`) | a source | refused: the Rust `Stream` is no `Source` (`does not implement 'dyn recordstream::stream::Source'`) |
 | the MCP protocol | the SDK's: the `initialize` handshake and the stateless one | the `initialize` handshake (2024-11-05 to 2025-11-25) |
-| the server's instructions | name the edit tools | name the tools it serves |
 
 ## What is not there yet
 
-The edit tools of cards and wires (`add_node`, `add_wire`, `remove_wire`), a trace of a subgraph, subgraphs, adding or removing a member of an op list, steps that make several records of one, workers,
-compute tracks, sources and storage.
+A wire that moves a card out of a slot, a wire into a record entry of the contract, moving a member of an op list,
+a trace of a subgraph, subgraphs, steps that make several records of one, workers, compute tracks, sources and
+storage.
 
 ## Checks
 

@@ -26,6 +26,7 @@ use crate::settings::{
 };
 use crate::trace::check_rows;
 use crate::value::Value;
+use crate::wiring::{add_member, add_node, declared_kind, op_member, remove_member};
 use crate::yamltext::{
     apply, compose, drop_item_edit, drop_pair_edit, insert_lines_edit, located, marker_start,
     one_line, pair, pair_stop_line, remove_pair_edit, rename, replace_scalar_edit, set_kwarg, Edit,
@@ -33,10 +34,10 @@ use crate::yamltext::{
 };
 
 /// The synthetic node of a contract's host, drawn and never written (`HOST`).
-const HOST: &str = "<host>";
+pub(crate) const HOST: &str = "<host>";
 
 /// The top-level keys that are never a node (`_TOP_LEVEL_NOT_NODES`).
-const TOP_LEVEL_NOT_NODES: [&str; 7] = [
+pub(crate) const TOP_LEVEL_NOT_NODES: [&str; 7] = [
     "flow",
     "outputs",
     "app",
@@ -47,7 +48,7 @@ const TOP_LEVEL_NOT_NODES: [&str; 7] = [
 ];
 
 /// The graph's name: its file's stem.
-fn stem(graph: &Path) -> String {
+pub(crate) fn stem(graph: &Path) -> String {
     graph
         .file_stem()
         .map(|stem| stem.to_string_lossy().into_owned())
@@ -127,7 +128,7 @@ fn contract_in(graph: &Path, text: &str) -> Result<Option<(GraphContract, String
 }
 
 /// Whether the object is a graph contract: its class is `GraphContract`.
-fn is_contract(value: &Node) -> bool {
+pub(crate) fn is_contract(value: &Node) -> bool {
     class_of(value).is_some_and(|class| class.rsplit('.').next() == Some("GraphContract"))
 }
 
@@ -162,7 +163,7 @@ fn problems(graph: &Path, text: Option<&str>, held: Option<String>) -> Result<Ve
 /// `held` (`None`: its file) — and refuse it, naming `what` at `loc`, when it gains a problem
 /// the graph as it is does not have (`_commit`, problems compared without their locations and
 /// counted): it does not load, its contract's declaration is refused, or its chain is.
-fn check(
+pub(crate) fn check(
     graph: &Path,
     text: Option<&str>,
     held: Option<String>,
@@ -205,7 +206,7 @@ fn check(
 }
 
 /// Write `text` to `file` unless the disk holds it already; the file when it was written.
-fn written(file: &Path, text: &str) -> Result<Option<PathBuf>, Error> {
+pub(crate) fn written(file: &Path, text: &str) -> Result<Option<PathBuf>, Error> {
     if std::fs::read_to_string(file).ok().as_deref() == Some(text) {
         return Ok(None);
     }
@@ -312,12 +313,12 @@ pub(crate) fn set_param(
 }
 
 /// The text's tree, refused at the file when it does not parse.
-fn composed(graph: &Path, text: &str) -> Result<Option<Node>, Error> {
+pub(crate) fn composed(graph: &Path, text: &str) -> Result<Option<Node>, Error> {
     compose(text).map_err(|error| Error::Value(format!("{}: {error}", graph.display())))
 }
 
 /// The steps of the `flow:` mapping: each step's key node and value node, in document order.
-fn steps_of(root: Option<&Node>) -> Vec<(&Node, &Node)> {
+pub(crate) fn steps_of(root: Option<&Node>) -> Vec<(&Node, &Node)> {
     root.and_then(|root| root.get("flow"))
         .and_then(Node::pairs)
         .map(|pairs| pairs.iter().map(|(name, step)| (name, step)).collect())
@@ -326,7 +327,7 @@ fn steps_of(root: Option<&Node>) -> Vec<(&Node, &Node)> {
 
 /// The objects at the top of the document beside `flow:` — each key whose value is a class's
 /// marker, a card — in document order.
-fn cards_of(root: &Node) -> Vec<(&Node, &Node)> {
+pub(crate) fn cards_of(root: &Node) -> Vec<(&Node, &Node)> {
     root.pairs()
         .map(|pairs| {
             pairs
@@ -393,11 +394,11 @@ fn typed(value: &Node, param: &str) -> bool {
 /// one (`stream.source`, `stream.ops[1]`) — its key and its value. A marker inside another has
 /// no key of its own: its key is itself.
 #[derive(Clone, Copy)]
-struct Found<'a> {
-    key: &'a Node,
-    value: &'a Node,
-    step: bool,
-    nested: bool,
+pub(crate) struct Found<'a> {
+    pub(crate) key: &'a Node,
+    pub(crate) value: &'a Node,
+    pub(crate) step: bool,
+    pub(crate) nested: bool,
 }
 
 /// Every node of the document, named as Python's `setting_nodes` names them, in its order: the
@@ -518,7 +519,7 @@ fn marker_nodes<'a>(
 
 impl<'a> Found<'a> {
     /// The marker its parameters are set on: a step's `op`, a card itself.
-    fn marker(&self) -> Option<(&'a Node, &'a Node)> {
+    pub(crate) fn marker(&self) -> Option<(&'a Node, &'a Node)> {
         if self.step {
             pair(self.value, "op")
         } else {
@@ -551,7 +552,7 @@ fn node_names(root: Option<&Node>, stem: &str) -> Vec<String> {
 }
 
 /// The node `node`, refused naming the nodes there are (`Model.node`).
-fn find<'a>(root: Option<&'a Node>, stem: &str, node: &str) -> Result<Found<'a>, Error> {
+pub(crate) fn find<'a>(root: Option<&'a Node>, stem: &str, node: &str) -> Result<Found<'a>, Error> {
     root.and_then(|root| {
         nodes_of(root, stem)
             .into_iter()
@@ -567,8 +568,7 @@ fn find<'a>(root: Option<&'a Node>, stem: &str, node: &str) -> Result<Found<'a>,
     })
 }
 
-/// Refuse to add or remove a member of a list: its place names it, and the members after it
-/// would be named again.
+/// Refuse to remove a node written inside another that is no member of an op list.
 fn refuse_member(found: Found, name: &str) -> Result<(), Error> {
     if found.nested {
         return Err(Error::Value(format!(
@@ -603,7 +603,7 @@ fn refuse_taken(root: Option<&Node>, stem: &str, name: &str) -> Result<(), Error
 }
 
 /// Where the node is located: a card's marker, a step's as [`step_loc`] has it.
-fn node_loc(graph: &Path, text: &str, found: Found) -> Result<String, Error> {
+pub(crate) fn node_loc(graph: &Path, text: &str, found: Found) -> Result<String, Error> {
     if found.step {
         return step_loc(graph, text, found.value);
     }
@@ -625,7 +625,7 @@ fn step_loc(graph: &Path, text: &str, step: &Node) -> Result<String, Error> {
 
 /// Refuse every change of a graph that offers its settings only (`_structural`) — before any
 /// check of the change's own.
-fn refuse_locked(graph: &Path, text: &str) -> Result<(), Error> {
+pub(crate) fn refuse_locked(graph: &Path, text: &str) -> Result<(), Error> {
     let declared = declared_settings(text, &graph.to_string_lossy(), &setting_nodes(graph)?);
     if declared.mode == SETTINGS_ONLY {
         return Err(Error::Value(LOCKED.replace("{name}", &stem(graph))));
@@ -656,7 +656,7 @@ fn outputs_edit(root: &Node, old: &str, new: &str) -> Option<Edit> {
 }
 
 /// `values` as one flow mapping, `{a: 1, b: x}` (`spell_mapping`).
-fn spell_mapping(values: &[(&str, Value)]) -> Result<String, Error> {
+pub(crate) fn spell_mapping(values: &[(&str, Value)]) -> Result<String, Error> {
     let spelled: Result<Vec<String>, Error> = values
         .iter()
         .map(|(key, value)| Ok(format!("{key}: {}", spell(value)?)))
@@ -679,7 +679,12 @@ pub(crate) fn add_step(
     let root = composed(graph, &text)?;
     let steps = steps_of(root.as_ref());
     let found = find(root.as_ref(), &stem(graph), after)?;
-    refuse_member(found, after)?;
+    if declared_kind(class_path).is_some_and(|kind| kind != "op") {
+        return add_node(graph, class_path, params);
+    }
+    if op_member(after).is_some() {
+        return add_member(graph, after, class_path, params);
+    }
     if !found.step {
         return Err(Error::Value(format!(
             "{} is not a flow step (the steps are: {})",
@@ -762,6 +767,9 @@ pub(crate) fn remove_step(graph: &Path, name: &str) -> Result<Vec<PathBuf>, Erro
     let root = composed(graph, &text)?;
     refuse_host(root.as_ref(), &stem(graph), name)?;
     let found = find(root.as_ref(), &stem(graph), name)?;
+    if op_member(name).is_some() {
+        return remove_member(graph, found, name);
+    }
     refuse_member(found, name)?;
     let root = root.as_ref().expect("a graph with a node has a root");
     if !found.step {

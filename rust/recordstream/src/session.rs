@@ -18,6 +18,7 @@ use crate::settings::{
 };
 use crate::trace::{confluid_json, Tracer};
 use crate::value::{Record, Value};
+use crate::wiring;
 
 /// One record's run through a graph: the tracer that ran it, under the graph's node names.
 #[derive(Debug)]
@@ -276,6 +277,27 @@ pub fn add_step(
 pub fn remove_step(graph: &Path, name: &str) -> Result<Json, Error> {
     let written = document::remove_step(graph, name)?;
     Ok(json!({"node": name, "files": files(&written)}))
+}
+
+/// Add `class_path` — a class that is not an op — as a card of its own at the top of the graph
+/// and write it. Answers `{node, files}`: the key it got, after its class.
+pub fn add_node(graph: &Path, class_path: &str, params: &[(&str, Value)]) -> Result<Json, Error> {
+    let (node, written) = wiring::add_node(graph, class_path, params)?;
+    Ok(json!({"node": node, "files": files(&written)}))
+}
+
+/// Save the wire `[source, source_socket, target, target_socket]` as a reference in the slot it
+/// enters and write it. Answers `{node, files}`: the name the source has.
+pub fn add_wire(graph: &Path, ends: [&str; 4]) -> Result<Json, Error> {
+    let (node, written) = wiring::add_wire(graph, ends[0], ends[1], ends[2], ends[3])?;
+    Ok(json!({"node": node, "files": files(&written)}))
+}
+
+/// Take the wire `[source, source_socket, target, target_socket]` out and write it; the nodes
+/// stay. Answers `{files}`.
+pub fn remove_wire(graph: &Path, ends: [&str; 4]) -> Result<Json, Error> {
+    let written = wiring::remove_wire(graph, ends[0], ends[1], ends[2], ends[3])?;
+    Ok(json!({"files": files(&written)}))
 }
 
 /// Rename the step `old` to `new` and write it; every step reference and output that names it

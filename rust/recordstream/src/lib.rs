@@ -35,6 +35,7 @@ mod settings;
 mod stream;
 mod trace;
 mod value;
+mod wiring;
 mod yamltext;
 
 pub use contract::GraphContract;

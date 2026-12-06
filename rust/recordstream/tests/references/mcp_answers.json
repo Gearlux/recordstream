@@ -317,6 +317,160 @@
    }
   },
   {
+   "name": "add_node",
+   "description": "Add an object of its own at the top level of a graph — a source, a sink, a value — and write the graph. An op\nis refused: it is a step (add_step). Answers the name it got, after its class.",
+   "inputSchema": {
+    "properties": {
+     "graph": {
+      "description": "Path of the graph's YAML file.",
+      "title": "Graph",
+      "type": "string"
+     },
+     "class_path": {
+      "description": "The class, dotted (package.module.Class); not an op.",
+      "title": "Class Path",
+      "type": "string"
+     },
+     "params": {
+      "default": null,
+      "description": "Constructor parameters by name; the ones left out keep their defaults.",
+      "title": "Params",
+      "type": "object",
+      "nullable": true
+     }
+    },
+    "required": [
+     "graph",
+     "class_path"
+    ],
+    "title": "add_nodeArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "object"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "add_nodeOutput",
+    "type": "object"
+   }
+  },
+  {
+   "name": "add_wire",
+   "description": "Wire an output of one node into an input of another and write the graph (a reference in the slot the wire\nenters). Answers the name the source has afterwards and the files written.",
+   "inputSchema": {
+    "properties": {
+     "graph": {
+      "description": "Path of the graph's YAML file.",
+      "title": "Graph",
+      "type": "string"
+     },
+     "source": {
+      "description": "The node the wire leaves.",
+      "title": "Source",
+      "type": "string"
+     },
+     "source_socket": {
+      "description": "The output of `source` the wire leaves.",
+      "title": "Source Socket",
+      "type": "string"
+     },
+     "target": {
+      "description": "The node the wire enters.",
+      "title": "Target",
+      "type": "string"
+     },
+     "target_socket": {
+      "description": "The input of `target` the wire enters.",
+      "title": "Target Socket",
+      "type": "string"
+     }
+    },
+    "required": [
+     "graph",
+     "source",
+     "source_socket",
+     "target",
+     "target_socket"
+    ],
+    "title": "add_wireArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "object"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "add_wireOutput",
+    "type": "object"
+   }
+  },
+  {
+   "name": "remove_wire",
+   "description": "Remove one wire, named by its four ends, and write the graph. The nodes stay.",
+   "inputSchema": {
+    "properties": {
+     "graph": {
+      "description": "Path of the graph's YAML file.",
+      "title": "Graph",
+      "type": "string"
+     },
+     "source": {
+      "description": "The node the wire leaves.",
+      "title": "Source",
+      "type": "string"
+     },
+     "source_socket": {
+      "description": "The output of `source` the wire leaves.",
+      "title": "Source Socket",
+      "type": "string"
+     },
+     "target": {
+      "description": "The node the wire enters.",
+      "title": "Target",
+      "type": "string"
+     },
+     "target_socket": {
+      "description": "The input of `target` the wire enters.",
+      "title": "Target Socket",
+      "type": "string"
+     }
+    },
+    "required": [
+     "graph",
+     "source",
+     "source_socket",
+     "target",
+     "target_socket"
+    ],
+    "title": "remove_wireArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "object"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "remove_wireOutput",
+    "type": "object"
+   }
+  },
+  {
    "name": "rename_node",
    "description": "Rename a node and write the graph; every step, reference and output that names it follows. Refused while a\nline of the settings file names the old node.",
    "inputSchema": {
@@ -3900,6 +4054,917 @@
    "after": {
     "carded.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n",
     "read.yaml": "counting: !class:twins.Count {}\nflow:\n  first:\n    op: !class:twins.Needs\n      note: \"${ref:counting}\"\n"
+   }
+  },
+  {
+   "name": "add_node",
+   "files": {
+    "streamed.yaml": "counting: !class:twins.Count {stop: 2}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Times {}\n    - !class:twins.Plus {amount: 0.5}\n",
+    "delivering.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  outputs: {stream: Stream}\n",
+    "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n",
+    "whole.yaml": "!class:recordstream.core.stream.Stream\nops:\n  - !class:twins.Times {}\n"
+   },
+   "calls": [
+    [
+     "add_node",
+     {
+      "graph": "{folder}/streamed.yaml",
+      "class_path": "twins.Count",
+      "params": {
+       "stop": 5
+      }
+     },
+     {
+      "node": "count",
+      "files": [
+       "{folder}/streamed.yaml"
+      ]
+     }
+    ],
+    [
+     "add_node",
+     {
+      "graph": "{folder}/streamed.yaml",
+      "class_path": "twins.Count"
+     },
+     {
+      "node": "count_2",
+      "files": [
+       "{folder}/streamed.yaml"
+      ]
+     }
+    ],
+    [
+     "add_node",
+     {
+      "graph": "{folder}/streamed.yaml",
+      "class_path": "twins.Times"
+     },
+     {
+      "error": "Times is an op — the editor adds it after a step or to an op list, never as a card of its own."
+     }
+    ],
+    [
+     "add_node",
+     {
+      "graph": "{folder}/streamed.yaml",
+      "class_path": "twins.Nowhere"
+     },
+     {
+      "error": "cannot resolve the class 'twins.Nowhere'"
+     }
+    ],
+    [
+     "add_node",
+     {
+      "graph": "{folder}/delivering.yaml",
+      "class_path": "twins.Count"
+     },
+     {
+      "node": "count",
+      "files": [
+       "{folder}/delivering.yaml"
+      ]
+     }
+    ],
+    [
+     "add_node",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "class_path": "twins.Count"
+     },
+     {
+      "error": "The editor can't add a source card to a flow graph yet — pick an op."
+     }
+    ],
+    [
+     "add_node",
+     {
+      "graph": "{folder}/whole.yaml",
+      "class_path": "twins.Count"
+     },
+     {
+      "error": "The editor can't add a card to this graph yet: the whole file is one object, with no top-level name a card can take."
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/streamed.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/streamed.yaml:stream",
+      "check": [
+       {
+        "node": "stream.ops[0]",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "stream.ops[1]",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "stream.ops[0]",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "stream.ops[1]",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 0.5
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 2.5
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 2.5
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ]
+   ],
+   "after": {
+    "delivering.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncount: !class:twins.Count {}\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  outputs: {stream: Stream}\n",
+    "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n",
+    "streamed.yaml": "counting: !class:twins.Count {stop: 2}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Times {}\n    - !class:twins.Plus {amount: 0.5}\ncount: !class:twins.Count {stop: 5}\ncount_2: !class:twins.Count {}\n",
+    "whole.yaml": "!class:recordstream.core.stream.Stream\nops:\n  - !class:twins.Times {}\n"
+   }
+  },
+  {
+   "name": "add_wire",
+   "files": {
+    "wiring.yaml": "counting: !class:twins.Count {stop: 2}\nother: !class:twins.Count {stop: 4}\ntotal: !class:twins.Total\n  source: !ref:counting\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Needs {}\n",
+    "delivering.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  outputs: {stream: Stream}\n",
+    "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n",
+    "whole.yaml": "!class:recordstream.core.stream.Stream\nops:\n  - !class:twins.Times {}\n"
+   },
+   "calls": [
+    [
+     "add_wire",
+     {
+      "graph": "{folder}/wiring.yaml",
+      "source": "other",
+      "source_socket": "stream",
+      "target": "stream",
+      "target_socket": "source"
+     },
+     {
+      "node": "other",
+      "files": [
+       "{folder}/wiring.yaml"
+      ]
+     }
+    ],
+    [
+     "add_wire",
+     {
+      "graph": "{folder}/wiring.yaml",
+      "source": "other",
+      "source_socket": "stream",
+      "target": "stream",
+      "target_socket": "source"
+     },
+     {
+      "error": "other.stream is already wired into stream.source."
+     }
+    ],
+    [
+     "add_wire",
+     {
+      "graph": "{folder}/wiring.yaml",
+      "source": "other",
+      "source_socket": "nope",
+      "target": "stream",
+      "target_socket": "source"
+     },
+     {
+      "error": "other has no output 'nope' (its outputs are: stream)"
+     }
+    ],
+    [
+     "add_wire",
+     {
+      "graph": "{folder}/wiring.yaml",
+      "source": "other",
+      "source_socket": "stream",
+      "target": "stream",
+      "target_socket": "nope"
+     },
+     {
+      "error": "stream has no input 'nope' (its inputs are: source, ops[0], ops[1], chunk_size, class_names)"
+     }
+    ],
+    [
+     "add_wire",
+     {
+      "graph": "{folder}/wiring.yaml",
+      "source": "other",
+      "source_socket": "stream",
+      "target": "stream",
+      "target_socket": "ops[0]"
+     },
+     {
+      "error": "This wire would change the order of the steps — the editor can't save that yet."
+     }
+    ],
+    [
+     "add_wire",
+     {
+      "graph": "{folder}/wiring.yaml",
+      "source": "stream.ops[0]",
+      "source_socket": "record",
+      "target": "stream.ops[1]",
+      "target_socket": "record"
+     },
+     {
+      "error": "stream.ops[0].record is already wired into stream.ops[1].record."
+     }
+    ],
+    [
+     "add_wire",
+     {
+      "graph": "{folder}/wiring.yaml",
+      "source": "stream.ops[0]",
+      "source_socket": "op",
+      "target": "total",
+      "target_socket": "source"
+     },
+     {
+      "error": "stream.ops[0].op (Op) cannot be wired into total.source (Source): the types do not meet."
+     }
+    ],
+    [
+     "add_wire",
+     {
+      "graph": "{folder}/wiring.yaml",
+      "source": "stream.ops[0]",
+      "source_socket": "label",
+      "target": "total",
+      "target_socket": "source"
+     },
+     {
+      "error": "stream.ops[0].label (Any) cannot be wired into total.source (Source): the types do not meet."
+     }
+    ],
+    [
+     "add_wire",
+     {
+      "graph": "{folder}/wiring.yaml",
+      "source": "other",
+      "source_socket": "stream",
+      "target": "total",
+      "target_socket": "source"
+     },
+     {
+      "node": "other",
+      "files": [
+       "{folder}/wiring.yaml"
+      ]
+     }
+    ],
+    [
+     "add_wire",
+     {
+      "graph": "{folder}/delivering.yaml",
+      "source": "stream",
+      "source_socket": "stream",
+      "target": "contract",
+      "target_socket": "stream"
+     },
+     {
+      "node": "stream",
+      "files": [
+       "{folder}/delivering.yaml"
+      ]
+     }
+    ],
+    [
+     "add_wire",
+     {
+      "graph": "{folder}/delivering.yaml",
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "contract",
+      "target_socket": "name"
+     },
+     {
+      "error": "counting.stream (Source) cannot be wired into contract.name (string): the types do not meet."
+     }
+    ],
+    [
+     "add_wire",
+     {
+      "graph": "{folder}/numbers.yaml",
+      "source": "first",
+      "source_socket": "record",
+      "target": "then",
+      "target_socket": "record"
+     },
+     {
+      "error": "The editor can't save wires in this kind of graph yet."
+     }
+    ],
+    [
+     "add_wire",
+     {
+      "graph": "{folder}/whole.yaml",
+      "source": "whole.ops[0]",
+      "source_socket": "op",
+      "target": "whole",
+      "target_socket": "source"
+     },
+     {
+      "error": "The editor can't save wires in this graph yet: the whole file is one object, with no top-level name a wire can point at."
+     }
+    ],
+    [
+     "describe_graph",
+     {
+      "graph": "{folder}/wiring.yaml"
+     },
+     {
+      "graph": "wiring",
+      "file": "{folder}/wiring.yaml",
+      "settings_file": "{folder}/wiring.settings.yaml",
+      "mode": "editable",
+      "nodes": [
+       {
+        "node": "counting",
+        "class": "twins.Count",
+        "params": [
+         "stop"
+        ]
+       },
+       {
+        "node": "other",
+        "class": "twins.Count",
+        "params": [
+         "stop"
+        ]
+       },
+       {
+        "node": "total",
+        "class": "twins.Total",
+        "params": [
+         "start"
+        ]
+       },
+       {
+        "node": "stream",
+        "class": "recordstream.core.stream.Stream",
+        "params": [
+         "chunk_size",
+         "class_names"
+        ]
+       },
+       {
+        "node": "stream.ops[0]",
+        "class": "twins.Label",
+        "params": [
+         "text"
+        ]
+       },
+       {
+        "node": "stream.ops[1]",
+        "class": "twins.Needs",
+        "params": [
+         "note"
+        ]
+       }
+      ],
+      "settings": [],
+      "set": {},
+      "problems": []
+     }
+    ]
+   ],
+   "after": {
+    "delivering.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  outputs: {stream: Stream}\n  delivered:\n    stream: !ref:stream\n",
+    "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n",
+    "whole.yaml": "!class:recordstream.core.stream.Stream\nops:\n  - !class:twins.Times {}\n",
+    "wiring.yaml": "counting: !class:twins.Count {stop: 2}\nother: !class:twins.Count {stop: 4}\ntotal: !class:twins.Total\n  source: !ref:other\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:other\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Needs {}\n"
+   }
+  },
+  {
+   "name": "remove_wire",
+   "files": {
+    "wiring.yaml": "counting: !class:twins.Count {stop: 2}\nother: !class:twins.Count {stop: 4}\ntotal: !class:twins.Total\n  source: !ref:counting\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Needs {}\n",
+    "delivering.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  outputs: {stream: Stream}\n  delivered:\n    stream: !ref:stream\n"
+   },
+   "calls": [
+    [
+     "remove_wire",
+     {
+      "graph": "{folder}/wiring.yaml",
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "stream",
+      "target_socket": "source"
+     },
+     {
+      "files": [
+       "{folder}/wiring.yaml"
+      ]
+     }
+    ],
+    [
+     "remove_wire",
+     {
+      "graph": "{folder}/wiring.yaml",
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "stream",
+      "target_socket": "source"
+     },
+     {
+      "error": "counting.stream → stream.source is not a wire of this graph"
+     }
+    ],
+    [
+     "remove_wire",
+     {
+      "graph": "{folder}/wiring.yaml",
+      "source": "stream.ops[0]",
+      "source_socket": "record",
+      "target": "stream.ops[1]",
+      "target_socket": "record"
+     },
+     {
+      "error": "This wire would change the order of the steps — the editor can't save that yet."
+     }
+    ],
+    [
+     "remove_wire",
+     {
+      "graph": "{folder}/wiring.yaml",
+      "source": "stream.ops[0]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[0]"
+     },
+     {
+      "error": "This wire would change the order of the steps — the editor can't save that yet."
+     }
+    ],
+    [
+     "remove_wire",
+     {
+      "graph": "{folder}/wiring.yaml",
+      "source": "stream.ops[0]",
+      "source_socket": "label",
+      "target": "stream.ops[1]",
+      "target_socket": "label"
+     },
+     {
+      "error": "The editor can't save this wire yet: stream.ops[1].label is fed by what the steps before it write into the record, which no setting spells."
+     }
+    ],
+    [
+     "remove_wire",
+     {
+      "graph": "{folder}/delivering.yaml",
+      "source": "stream",
+      "source_socket": "stream",
+      "target": "contract",
+      "target_socket": "stream"
+     },
+     {
+      "files": [
+       "{folder}/delivering.yaml"
+      ]
+     }
+    ]
+   ],
+   "after": {
+    "delivering.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  outputs: {stream: Stream}\n",
+    "wiring.yaml": "counting: !class:twins.Count {stop: 2}\nother: !class:twins.Count {stop: 4}\ntotal: !class:twins.Total\n  source: !ref:counting\nstream: !class:recordstream.core.stream.Stream\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Needs {}\n"
+   }
+  },
+  {
+   "name": "members",
+   "files": {
+    "streamed.yaml": "counting: !class:twins.Count {stop: 2}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Times {}\n    - !class:twins.Plus {amount: 0.5}\n",
+    "inline.yaml": "stream: !class:recordstream.core.stream.Stream\n  source: !class:twins.Count {}\n  ops: [!class:twins.Times {}]\n",
+    "whole.yaml": "!class:recordstream.core.stream.Stream\nops:\n  - !class:twins.Times {}\n"
+   },
+   "calls": [
+    [
+     "describe_graph",
+     {
+      "graph": "{folder}/streamed.yaml"
+     },
+     {
+      "graph": "streamed",
+      "file": "{folder}/streamed.yaml",
+      "settings_file": "{folder}/streamed.settings.yaml",
+      "mode": "editable",
+      "nodes": [
+       {
+        "node": "counting",
+        "class": "twins.Count",
+        "params": [
+         "stop"
+        ]
+       },
+       {
+        "node": "stream",
+        "class": "recordstream.core.stream.Stream",
+        "params": [
+         "chunk_size",
+         "class_names"
+        ]
+       },
+       {
+        "node": "stream.ops[0]",
+        "class": "twins.Times",
+        "params": [
+         "factor"
+        ]
+       },
+       {
+        "node": "stream.ops[1]",
+        "class": "twins.Plus",
+        "params": [
+         "amount"
+        ]
+       }
+      ],
+      "settings": [],
+      "set": {},
+      "problems": []
+     }
+    ],
+    [
+     "add_step",
+     {
+      "graph": "{folder}/streamed.yaml",
+      "name": "member",
+      "after": "stream.ops[0]",
+      "class_path": "twins.Keep",
+      "params": {
+       "at_least": 1.0
+      }
+     },
+     {
+      "node": "stream.ops[1]",
+      "files": [
+       "{folder}/streamed.yaml"
+      ]
+     }
+    ],
+    [
+     "add_step",
+     {
+      "graph": "{folder}/streamed.yaml",
+      "name": "member",
+      "after": "stream.ops[2]",
+      "class_path": "twins.Times"
+     },
+     {
+      "node": "stream.ops[3]",
+      "files": [
+       "{folder}/streamed.yaml"
+      ]
+     }
+    ],
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/streamed.yaml",
+      "name": "stream.ops[1]"
+     },
+     {
+      "node": "stream.ops[1]",
+      "files": [
+       "{folder}/streamed.yaml"
+      ]
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/streamed.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/streamed.yaml:stream",
+      "check": [
+       {
+        "node": "stream.ops[0]",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "stream.ops[1]",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "stream.ops[2]",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "stream.ops[0]",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "stream.ops[1]",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 0.5
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 2.5
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "stream.ops[2]",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 2.5
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 5.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 5.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "add_step",
+     {
+      "graph": "{folder}/streamed.yaml",
+      "name": "member",
+      "after": "counting",
+      "class_path": "twins.Times"
+     },
+     {
+      "error": "'counting' is not a flow step (the steps are: [])"
+     }
+    ],
+    [
+     "add_step",
+     {
+      "graph": "{folder}/streamed.yaml",
+      "name": "member",
+      "after": "stream.ops[0]",
+      "class_path": "twins.Count"
+     },
+     {
+      "node": "count",
+      "files": [
+       "{folder}/streamed.yaml"
+      ]
+     }
+    ],
+    [
+     "add_step",
+     {
+      "graph": "{folder}/inline.yaml",
+      "name": "member",
+      "after": "stream.ops[0]",
+      "class_path": "twins.Plus"
+     },
+     {
+      "node": "stream.ops[1]",
+      "files": [
+       "{folder}/inline.yaml"
+      ]
+     }
+    ],
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/inline.yaml",
+      "name": "stream.ops[0]"
+     },
+     {
+      "node": "stream.ops[0]",
+      "files": [
+       "{folder}/inline.yaml"
+      ]
+     }
+    ],
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/inline.yaml",
+      "name": "stream.ops[0]"
+     },
+     {
+      "node": "stream.ops[0]",
+      "files": [
+       "{folder}/inline.yaml"
+      ]
+     }
+    ],
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/inline.yaml",
+      "name": "stream.ops[0]"
+     },
+     {
+      "error": "no node 'stream.ops[0]' (the nodes are: ['stream', 'stream.source'])"
+     }
+    ],
+    [
+     "add_step",
+     {
+      "graph": "{folder}/whole.yaml",
+      "name": "member",
+      "after": "whole.ops[0]",
+      "class_path": "twins.Plus"
+     },
+     {
+      "node": "whole.ops[1]",
+      "files": [
+       "{folder}/whole.yaml"
+      ]
+     }
+    ],
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/whole.yaml",
+      "name": "whole.ops[0]"
+     },
+     {
+      "node": "whole.ops[0]",
+      "files": [
+       "{folder}/whole.yaml"
+      ]
+     }
+    ]
+   ],
+   "after": {
+    "inline.yaml": "stream: !class:recordstream.core.stream.Stream\n  source: !class:twins.Count {}\n  ops: []\n",
+    "streamed.yaml": "counting: !class:twins.Count {stop: 2}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Times {}\n    - !class:twins.Plus {amount: 0.5}\n    - !class:twins.Times {}\ncount: !class:twins.Count {}\n",
+    "whole.yaml": "!class:recordstream.core.stream.Stream\nops:\n  - !class:twins.Plus {}\n"
    }
   },
   {

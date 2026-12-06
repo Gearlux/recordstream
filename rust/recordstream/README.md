@@ -42,9 +42,9 @@ fn main() -> Result<(), Error> {
 | `Graph` | a `flow:` or `Stream` file with its settings file over it, each op built by confluid's registry under its Python class name |
 | `Source`, `Stream` | what yields records, and a source's records run through ops: `Stream::records()` |
 | `Tracer` | one record's run through a `Graph`, each node's visit kept; one node run again with new parameters |
-| `session` | `describe_graph`, `run_graph`, `rerun_node`, `set_setting`, `set_param`, `add_step`, `remove_step`, `rename_node`: a graph file described, run, set and edited |
+| `session` | `describe_graph`, `run_graph`, `rerun_node`, `set_setting`, `set_param`, `add_step`, `remove_step`, `add_node`, `add_wire`, `remove_wire`, `rename_node`: a graph file described, run, set and edited |
 | `model` | a graph's nodes, typed sockets and wires, and the problems they show, as Python derives them |
-| `mcp` | those eight as MCP tools over stdio, `mcp::serve()`, answering as `recordstream-mcp` does |
+| `mcp` | those as MCP tools over stdio, `mcp::serve()`, answering as `recordstream-mcp` does |
 | `Error` | a refusal, sorted as Python sorts it: value, type, attribute, key, step reference |
 
 A step reads the step before it, or the one `from` names. `merge_from` adds the entries of other
@@ -62,7 +62,7 @@ crates it builds graphs with: the linker keeps a crate's registrations only with
 program uses. `fill(values)` hands values to every op declaring all their names.
 
 `mcp::serve()` is the server of a program a domain crate ships: the program names its op crates,
-then serves the eight tools to an AI client over stdio.
+then serves the graph tools to an AI client over stdio.
 
 ## Where it differs from Python
 
@@ -77,11 +77,13 @@ then serves the eight tools to an AI client over stdio.
   op in a flow step or an op list, else a value.
 - A trace checks the entries an op declares (`Op::consumes`, `Op::produces`); the kernel has no
   gates or reports to check. `in_place` is always `false`, and `changed` compares values. The MCP
-  server serves no tool for cards and wires and reads no file as a record.
+  server reads no file as a record.
+- A wire from a card written inside another card's slot is refused: Python first moves that card
+  out to a top-level key. So is a wire into a record entry of the graph's contract.
 
 ## What is not here yet
 
-The graph edit tools, subgraphs, adding or removing a member of an op list, steps that make several
+Moving a card out of a slot, moving a member of an op list, subgraphs, steps that make several
 records of one, workers, compute tracks, the sources a dataset is read from, and storage.
 
 ## Checks
