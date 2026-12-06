@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 import h5py
 import numpy as np
@@ -10,7 +11,7 @@ import pytest
 from recordstream import Boxes, Image, Label, register_item
 from recordstream.storage.base import TYPED_FORMAT, require_record_format, restore_attrs, split_attrs
 from recordstream.storage.directory import DirectorySink, DirectorySource
-from recordstream.storage.hdf5 import HDF5Sink, HDF5Source, read_record_group
+from recordstream.storage.hdf5 import HDF5Sink, HDF5Source
 from recordstream.storage.query import MetadataFilterSource, record_metadata, scan_hdf5_metadata, scan_zarr_metadata
 from recordstream.storage.zarr import ZarrBatchSink, ZarrBatchSource, ZarrGroupSink, ZarrGroupSource
 
@@ -157,43 +158,49 @@ class TestHDF5:
             with pytest.raises(TypeError, match="expected a record dict"):
                 sink.write(np.zeros(3))
 
+    def test_getitem_answers_each_record_by_position(self, tmp_path: Path) -> None:
+        path = _write(tmp_path, compression="gzip")
+        source = HDF5Source(path=path)
+        _assert_round_trip([source[1], source[0]], _records()[::-1])
+        _assert_round_trip([source[-1]], _records()[1:])
+        with pytest.raises(IndexError):
+            source[2]
 
-class TestReadRecordGroupSlices:
-    """``read_record_group(group, slices=...)`` — the partial-payload read a windowing source uses."""
+    def test_an_uncompressed_payload_is_a_view_of_the_mapped_file(self, tmp_path: Path) -> None:
+        """Nothing is read until used: a window cut from a long stored array reads only its own bytes."""
+        source = HDF5Source(path=_write(tmp_path, compression=None))
+        records = list(source)
+        _assert_round_trip(records, _records())
+        data = records[0]["sig"].data
+        assert isinstance(data, np.memmap) and not data.flags.writeable
+        assert isinstance(records[0]["window"], np.memmap)  # a plain array entry too
 
-    def _first_group(self, path: Path) -> "h5py.Group":
-        handle = h5py.File(path, "r")
-        return handle["s000000"]
+    def test_every_payload_of_a_file_is_a_view_of_one_mapping(self, tmp_path: Path) -> None:
+        """One open file however many records are held (each mapping holds a file descriptor)."""
+        records = list(HDF5Source(path=_write(tmp_path, compression=None)))
+        mappings = {id(_mapping(record[key])) for record in records for key in ("sig", "window", "image")}
+        assert len(mappings) == 1
 
-    def _write_one(self, tmp_path: Path) -> Path:
-        path = tmp_path / "t.h5"
-        with HDF5Sink(path=path, overwrite=True) as sink:
-            sink.write(_records()[0])
-        return path
+    def test_a_compressed_payload_is_read(self, tmp_path: Path) -> None:
+        records = list(HDF5Source(path=_write(tmp_path, compression="gzip")))
+        assert not isinstance(records[0]["sig"].data, np.memmap)
+        assert records[0]["sig"].data.flags.writeable
 
-    def test_sliced_read_equals_full_read_then_slice(self, tmp_path: Path) -> None:
-        group = self._first_group(self._write_one(tmp_path))
-        full = read_record_group(group)
-        part = read_record_group(group, slices={"sig": slice(2, 6)})
-        # The sliced field: identical item type + attrs, payload = the full payload's slice.
-        assert type(part["sig"]) is type(full["sig"])
-        assert part["sig"].samplerate == full["sig"].samplerate
-        assert np.array_equal(np.asarray(part["sig"].data), np.asarray(full["sig"].data)[2:6])
-        # Attrs (incl. array-valued ones) are never sliced.
-        assert np.array_equal(np.asarray(part["sig"].mask), np.asarray(full["sig"].mask))
-        # Every other field is byte-identical to the full read.
-        assert np.array_equal(np.asarray(part["image"]), np.asarray(full["image"]))
-        assert part["gain_db"] == full["gain_db"]
 
-    def test_plain_array_field_slices_too(self, tmp_path: Path) -> None:
-        group = self._first_group(self._write_one(tmp_path))
-        part = read_record_group(group, slices={"window": slice(1, 3)})
-        assert np.array_equal(part["window"], np.hanning(4)[1:3])
+def _write(tmp_path: Path, compression: Optional[str]) -> Path:
+    path = tmp_path / f"t_{compression}.h5"
+    with HDF5Sink(path=path, overwrite=True, compression=compression) as sink:
+        for record in _records():
+            sink.write(record)
+    return path
 
-    def test_slicing_a_payload_free_field_raises(self, tmp_path: Path) -> None:
-        group = self._first_group(self._write_one(tmp_path))
-        with pytest.raises(KeyError, match="no 'data' dataset"):
-            read_record_group(group, slices={"gain_db": slice(0, 1)})
+
+def _mapping(value: object) -> object:
+    """The object a payload's memory belongs to — the file's mapping for a mapped payload."""
+    array = value.data if hasattr(value, "data") and not isinstance(value, np.ndarray) else value
+    while isinstance(array, np.ndarray) and array.base is not None:
+        array = array.base
+    return array
 
 
 class TestZarr:

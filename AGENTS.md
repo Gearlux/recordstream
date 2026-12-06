@@ -22,7 +22,7 @@ A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record m
 | data model | `items.py`, `io.py` (the codec), `dispatch.py`, `transform.py` (`Transform`, `Pipeline`), `algorithm.py`, `frames.py`, `quantity.py`, `exceptions.py`, `_compat.py` |
 | engine | `core/` (`families` → `mapstyle` → `wrappers` → `stream`), `flow/` (`steps` → `parse` → `execute` → `graph`; `subgraph`, `trace`, `picture`; a graph's settings file: `settings`, `yamltext`, `classes`; its model and edits: `document`; a graph on one record: `session`), `compute.py` (kernels, backends, tracks) |
 | ops | `ops/`: `numpy`, `image`, `torch`, `target`, `structure`, `formula`, `formats` (`ReadFile`), `contract`, `predict`, `sink`, `debug`; composing: `configure`, `enable`, `random_apply`, `parallel`, `derive` |
-| sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `identified`, `picked`, `tagged`; `draws.py`; `formats.py` (the file-format registry) |
+| sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `identified`, `picked`, `tagged`; `draws.py`; `formats.py` (the file-format registry) |
 | storage | `storage/`: `base`, `hdf5`, `zarr`, `directory`, `grouped_files`, `query`, `cache`, `derived`, `tags` |
 | batching | `collate.py`, `batch.py` (read-back), `keras.py`, `loaders.py` |
 | boundaries | `projection.py`, `uri.py`, `record_id.py`, `parts.py` (+ `graphs/box.yaml`), `labels.py`, `outputs.py`, `predictions.py` |
@@ -52,8 +52,9 @@ Each is a record of `docs/architecture.md`, by number.
 - Batching and models: §2 the collate registry · §10 `recordstream.keras` · §9 torch is an extra · §8b the model
   boundary · §30 a missing device falls back · §39 the score cut is its own step · §51 raw output, taps, `forward`.
 - Sources: §13 dataset identity · §17 a format answers from metadata · §18 view sources forward a key-restricted
-  walk · §19 cheap chains and twins · §24 draws · §29 `Quantity` · §31 `DifferenceSource` · §33 `FileSelection` ·
-  §34 grouped files · §26, §27 a graph root's record entries and optional slots.
+  walk · §19 cheap chains and twins · §61 `FilterSource`, a walk over a twin · §24 draws · §29 `Quantity` · §31
+  `DifferenceSource` · §33 `FileSelection` · §34 grouped files · §26, §27 a graph root's record entries and optional
+  slots.
 - Ids, parts, stores: §35 record ids · §41 a file under a named root · §40 a box's id · §47 `box_of` · §48 parts
   · §36 `DerivedStore` · §43 a kept value is on disk when put · §45 `MadeFrom` · §49 tags.
 - Runnables: §7 `@entrypoint` is the dispatch table · §8a the autograd flag · §28 a dataset run on workers · §32
@@ -242,9 +243,9 @@ Each is a record of `docs/architecture.md`, by number.
 
 ### Projection and file formats
 
-- `project` / `iter_key` / `first_value` take a source's cheap path only through `SupportsProjection`, and
-  materialize a deferred source first. `num_classes`, `class_names` and `first_value` stay free functions, never
-  `Stream` methods (`tests/test_projection.py`).
+- `project` / `iter_key` / `first_value` take a source's cheap path through `SupportsProjection`, else its twin
+  (`cheap_twin`, §61), and materialize a deferred source first. `num_classes`, `class_names` and `first_value` stay
+  free functions, never `Stream` methods (`tests/test_projection.py`).
 - **A chain answers cheaply, verified per record (§19, `::TestAChainWithOpsCanAnswerCheaply`):** `Stream.project`
   forwards to its source only when `ops` is empty; with ops it runs each op's `for_projection()` variant and
   re-runs the real chain for any record `formats.answers` says fell short. A placeholder is MARKED (`STAND_IN`) on
@@ -272,6 +273,9 @@ Each is a record of `docs/architecture.md`, by number.
 - **Grouped files (§34, `tests/test_grouped_files.py`):** the count behind `pick: next` is a `spawn`-context
   `multiprocessing.Array` handed to a worker only when it is started — never a count kept in the object or an epoch
   read from a trainer. `GroupedFilesSink` copies, never moves. The pick lives once, in `_PickOfGroup`.
+- **`FilterSource` (§61, `tests/test_filter_source.py`)** keeps records by ONE entry, decided once from the source's
+  projection; a value no record holds is refused, never an empty dataset. A domain's own filter setting on a source
+  (a class, "annotated only") is this source over it, never a knob of the domain source.
 - **`DifferenceSource` (§31, `tests/test_difference_source.py`)** compares ONE entry by a closed `compare`; a
   domain's notion of "the same record" is an entry a domain source writes, never a new `compare` spelling.
 - **Draws (§24, `tests/test_draws.py`, `tests/test_draw_source.py`, `tests/test_remembered.py`):** the generator is
@@ -373,7 +377,9 @@ Each is a record of `docs/architecture.md`, by number.
   `issubclass(sink, DatasetStorage)`, never a sink's settings. A new sink picks its type in the same change; sources
   stay a plain `Storage` (`tests/test_sink_kinds.py`, [`docs/storage.md`](docs/storage.md)).
 - Array sinks convert through `to_numpy`; zarr uses `create_array(..., overwrite=True)`, never `create_dataset`.
-  `read_record_group(group, slices=…)` is the one HDF5 row decoder (`tests/test_typed_storage.py`).
+  `read_record_group(group, mapped=…)` is the one HDF5 row decoder; `HDF5Source` maps its file ONCE and an
+  uncompressed payload is a read-only view of it, never one mapping per payload (each holds a file descriptor)
+  (§62, `tests/test_typed_storage.py`).
 - **`DerivedStore` and `Derive` (§36, §43, §45, `tests/test_derived_store.py`):** values are kept by producer, output
   name and record id, with no default root. The producer is `producer_hash(ops, files)` — never a file's time or a
   record's content; one that cannot be dumped is refused; the files its text names are `named_files`. A value is on

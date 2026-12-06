@@ -30,16 +30,12 @@ _TYPE_ATTR = "__item_type__"
 _ORDER_ATTR = "__field_order__"
 
 
-def read_record_group(group: h5py.Group, slices: Optional[Dict[str, slice]] = None) -> Record:
+def read_record_group(group: h5py.Group, mapped: Optional[np.ndarray] = None) -> Record:
     """Decode one ``sNNNNNN`` record group of the record key-group layout.
 
-    ``slices`` maps a record KEY to a slice applied to that field's ``data`` dataset at
-    read time — an h5py partial read, so only the requested span of the payload ever
-    leaves the file. This is what lets a windowing source slice one window out of a
-    large stored row (e.g. a whole-capture IQ array) without materializing the row:
-    the decoded item is identical to reading the full payload and slicing in memory
-    (pinned by the storage tests). Keys absent from ``slices`` (and every attr) are
-    read in full; a sliced key whose group has no ``data`` dataset raises ``KeyError``.
+    ``mapped`` is the group's file mapped whole (``np.memmap`` of its bytes, read-only): a payload stored contiguous
+    and uncompressed is then a VIEW of it instead of a read, so nothing is read until used and a window cut from a
+    long stored array reads only its own bytes. A compressed payload (stored in chunks) is read whole either way.
     """
     order = json.loads(group.attrs[_ORDER_ATTR])
     record: Record = {}
@@ -47,15 +43,12 @@ def read_record_group(group: h5py.Group, slices: Optional[Dict[str, slice]] = No
     for name in order:
         fgrp = group[name]
         type_name = str(fgrp.attrs[_TYPE_ATTR])
-        window = (slices or {}).get(name)
         if type_name == PLAIN_TYPE:
             # A plain value: array payload as the ``data`` dataset, scalar payload as the
             # ``value`` attr (JSON-marked when structured) — see HDF5Sink._write_record.
             if "data" in fgrp:
-                payload = fgrp["data"][window] if window is not None else fgrp["data"][()]
+                payload = _payload(fgrp["data"], mapped)
             else:
-                if window is not None:
-                    raise KeyError(f"read_record_group: field {name!r} has no 'data' dataset to slice")
                 payload = restore_attrs({PLAIN_VALUE: fgrp.attrs[PLAIN_VALUE]}, {})[PLAIN_VALUE]
             record[name] = decode_item(EncodedItem(type_name=type_name, payload=payload, attrs={}))
             continue
@@ -65,20 +58,29 @@ def read_record_group(group: h5py.Group, slices: Optional[Dict[str, slice]] = No
         if isinstance(agrp, h5py.Group):
             for key, dset in agrp.items():
                 arrays[key] = dset[()]
-        if window is not None:
-            if "data" not in fgrp:
-                raise KeyError(f"read_record_group: field {name!r} has no 'data' dataset to slice")
-            payload = fgrp["data"][window]
-        else:
-            payload = fgrp["data"][()] if "data" in fgrp else None
+        payload = _payload(fgrp["data"], mapped) if "data" in fgrp else None
         attrs = restore_attrs(dict(plain), arrays)
         record[name] = decode_item(EncodedItem(type_name=type_name, payload=payload, attrs=attrs))
     return record
 
 
+def _payload(dset: h5py.Dataset, mapped: Optional[np.ndarray]) -> Any:
+    """A stored array: a view of ``mapped`` where it lies there whole as plain numbers, else read."""
+    offset = dset.id.get_offset() if mapped is not None and dset.chunks is None and dset.ndim > 0 else None
+    if mapped is not None and offset is not None and dset.dtype.kind in "biufc":
+        size = int(dset.size) * dset.dtype.itemsize
+        if offset + size <= mapped.size:
+            return mapped[offset : offset + size].view(dset.dtype).reshape(dset.shape)
+    return dset[()]
+
+
 @configurable
 class HDF5Source(Storage, DataSource):
-    """Read records written by :class:`HDF5Sink` (the record key-group layout).
+    """Read records written by :class:`HDF5Sink` (the record key-group layout), in order or by position.
+
+    The file is mapped once on open: a payload stored uncompressed (``HDF5Sink(compression=None)``) is a read-only
+    view of it, read only where used — a window cut from a long stored array reads only its own bytes. A compressed
+    payload is read whole when its record is.
 
     Args:
         path: Path to the HDF5 file written by HDF5Sink.
@@ -92,6 +94,8 @@ class HDF5Source(Storage, DataSource):
         # surfaces there, not in __init__).
         self.path = Path(path)
         self._file: Optional[h5py.File] = None
+        self._names: List[str] = []
+        self._mapped: Optional[np.ndarray] = None
 
     def open(self) -> "HDF5Source":
         if self._file is None:
@@ -101,25 +105,32 @@ class HDF5Source(Storage, DataSource):
                 handle.close()
                 require_record_format(found, "HDF5Source")
             self._file = handle
+            self._names = sorted(k for k in handle.keys() if k.startswith("s"))
+            # ONE mapping for every payload of the file: each mapping holds a file descriptor of its own.
+            self._mapped = np.memmap(self.path, dtype=np.uint8, mode="r") if self.path.stat().st_size else None
         return self
 
     def close(self) -> None:
         if self._file:
             self._file.close()
             self._file = None
+        self._names = []
+        self._mapped = None  # a payload still held keeps the mapping it is a view of
 
     def __iter__(self) -> Iterator[Record]:
         self.open()
-        if self._file is None:
-            return
-        for name in sorted(k for k in self._file.keys() if k.startswith("s")):
-            yield read_record_group(self._file[name])
+        for index in range(len(self._names)):
+            yield self[index]
 
     def __len__(self) -> int:
         self.open()
-        if self._file is None:
-            return 0
-        return len([k for k in self._file.keys() if k.startswith("s")])
+        return len(self._names)
+
+    def __getitem__(self, index: int) -> Record:
+        self.open()
+        assert self._file is not None
+        name = self._names[index]  # a list: a negative position counts from the end, one past it raises IndexError
+        return read_record_group(self._file[name], self._mapped)
 
     def iter_metadata(self) -> "Iterator[tuple[str, dict]]":
         """(prefix, metadata) per record WITHOUT loading data arrays (SupportsMetadataScan).

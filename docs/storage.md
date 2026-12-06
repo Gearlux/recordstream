@@ -145,23 +145,26 @@ item_data(loaded["mask"])   # the full mask array, byte-exact (not a truncated r
 loaded["image"].layout      # item attrs round-trip too
 ```
 
-## Partial payload reads (`read_record_group`)
+## Mapped payloads (`HDF5Source`)
 
-`recordstream.storage.hdf5.read_record_group(group, slices=...)` is the public form of the
-HDF5 row decoder `HDF5Source` iterates through. `slices` maps a record KEY to a slice applied
-to that field's `data` dataset **at read time** — an h5py partial read, so only the requested
-span of the payload ever leaves the file. A consumer windowing large stored rows (e.g. a
-whole-capture signal archived once, re-windowed onto many grids at read time) decodes each
-window without materializing the row; the decoded item is identical to a full read followed by
-an in-memory slice, and attrs are never sliced:
+`HDF5Source` maps its file once when it opens. A payload stored **uncompressed** (`HDF5Sink(compression=None)`) is a
+read-only view of that mapping (an `np.memmap`): nothing is read until it is used, so a consumer cutting a window out
+of a long stored row — a whole capture archived once, re-windowed onto many grids at read time — reads only the
+window's bytes, and learning a row's length reads none. A **compressed** payload (the sink's default, `gzip`) is
+stored in chunks and is read whole when its record is. Every payload of a file is a view of the ONE mapping, so
+holding many records keeps one file open. `source[i]` reads the `i`-th record:
 
 ```python
-import h5py
-from recordstream.storage.hdf5 import read_record_group
+from recordstream.storage.hdf5 import HDF5Sink, HDF5Source
 
-with h5py.File("ds.h5", "r") as handle:
-    window = read_record_group(handle["s000000"], slices={"signal": slice(1000, 2000)})
+with HDF5Sink("captures.h5", overwrite=True, compression=None) as sink:   # uncompressed: mapped on read
+    ...
+rows = HDF5Source("captures.h5")
+window = rows[3]["signal"].data[1000:2000]   # reads these 1000 samples, not the row
 ```
+
+`recordstream.storage.hdf5.read_record_group(group, mapped=...)` is the row decoder `HDF5Source` reads through;
+`mapped` is the file's mapping (none: every payload is read).
 
 ## Queryable metadata (`recordstream.storage.query`)
 

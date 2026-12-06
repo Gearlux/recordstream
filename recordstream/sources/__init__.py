@@ -20,6 +20,7 @@ Submodules:
     - recordstream.sources.tagged: TaggedSource (a source's records, each carrying its tags from a tag store)
     - recordstream.sources.concat: ConcatSource (several indexable sources end to end)
     - recordstream.sources.difference: DifferenceSource (one source less the records another carries)
+    - recordstream.sources.filter: FilterSource (the records whose entry holds some values, or that carry the entry)
     - recordstream.sources.draw: DrawSource (a generator's settings drawn anew per record)
     - recordstream.sources.selection: FileSelection (the files of several folders, limited the same way everywhere)
 
@@ -34,6 +35,7 @@ from recordstream.sources.config import ConfigStreamSource
 from recordstream.sources.difference import CompareBy, DifferenceSource
 from recordstream.sources.draw import DrawSource
 from recordstream.sources.files import FilesSource
+from recordstream.sources.filter import FilterSource
 from recordstream.sources.grouped import GroupedFilesSource, GroupedSource
 from recordstream.sources.huggingface import METADATA_ALL_FEATURES, HuggingFaceSource
 from recordstream.sources.identified import IdentifiedSource
@@ -51,6 +53,7 @@ __all__ = [
     "DifferenceSource",
     "DrawSource",
     "FileSelection",
+    "FilterSource",
     "GroupedFilesSource",
     "GroupedSource",
     "HuggingFaceSource",

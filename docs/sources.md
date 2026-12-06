@@ -299,6 +299,12 @@ renames the entry keeps them.
 A [`RecordContract`](graph-contract.md) in the chain lets a stand-in and `ABSENT` through on such a walk, where a
 full read's record is checked as always: a missing entry and a value of the wrong type are refused on both.
 
+The free function `recordstream.projection.project` walks a twin too: a source with no `project(keys)` of its own but
+with a twin is answered from the twin, and a record the twin falls short on is read as `source[i]`.
+`projection.cheap_twin(source)` makes that choice — the twin, or the source itself when it offers none or one of
+another length — and a view source answers its own twin through it, so the twin of a view of a view is still the
+index ([architecture §61](architecture.md#61-a-filter-is-a-view-decided-from-the-sources-twin-project-walks-a-twin-sourcesfiltersource-projectioncheap_twin)).
+
 ### A walk that must answer at once (`full_read_budget`)
 
 A walk reads a record in full wherever the cheap answer falls short, and over a large archive that can be every
@@ -591,6 +597,33 @@ captures: !class:recordstream.sources.difference.DifferenceSource
 - Refused, naming the record: a record without the key (`DifferenceSource: source record 1 has no 'file' entry to
   compare`), a key `name`/`stem` cannot read as a path, an unhashable value. Rationale:
   [architecture §31](architecture.md#31-a-set-difference-compares-one-key-decided-once-differencesource).
+
+## Keeping some records (`FilterSource`)
+
+`FilterSource(source, key, values, drop_missing)` is `source` limited to the records whose `key` holds one of
+`values` — a dataset limited to some of its classes — or, with `drop_missing: true`, to the records that carry `key`
+at all (the ones a person annotated).
+
+```yaml
+pets: !class:recordstream.sources.filter.FilterSource
+  source: !ref:animals
+  key: class
+  values: [cat, dog]     # a name, a number, or a list of them; null keeps every record
+annotated: !class:recordstream.sources.filter.FilterSource
+  source: !ref:animals
+  key: boxes
+  drop_missing: true     # only the records holding a `boxes` entry
+```
+
+- Only `key` is read to decide, through the source's projection, once, on first use; the kept records are then read
+  from `source` on demand, in its order. A source with a twin decides from it (above), so a filter on what an index
+  knows reads no record whole.
+- `values` empty and `drop_missing: false` is no filter: every record is kept and none is read to decide.
+- A record without `key` holds none of the values.
+- Refused: a value no record holds, naming the values the records hold (`FilterSource: no record's 'class' holds
+  'dgo' — they hold 'cat', 'dog'`), so a typo is never an empty dataset; a record value that cannot be compared (a
+  list); values with no `key`.
+- It is a view: record ids, `produces` and a key-restricted walk pass through to `source`.
 
 ## Drawing a generator's settings (`DrawSource`)
 

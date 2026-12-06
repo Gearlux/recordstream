@@ -3507,3 +3507,82 @@ row in `docs/rust.md`. Pins: `rust/recordstream/tests/test_subgraph.rs`, `test_t
 Python twins `tests/test_subgraph.py`, `tests/test_trace_subgraph.py`, `tests/test_flow_document_subgraph_model.py`,
 `tests/test_flow_document_subgraph_edits.py`, and the Python server's answers in the cases `subgraph` and
 `stream_subgraph` of `rust/recordstream/tests/references/mcp_answers.json`.
+
+## 61. A filter is a view decided from the source's twin; `project()` walks a twin (`sources.FilterSource`, `projection.cheap_twin`)
+
+**Context.** Keeping some of a dataset's records — some classes, or the records a person annotated — was a setting
+of each domain source that needed it: one archive source held a class filter and an "annotated only" filter of its
+own, and another source of the same records could not use them. The free function `project()` took a source's cheap
+path only through `SupportsProjection`, so a view over a source that offered a twin and no `project` of its own read
+every record whole to answer a question the twin knew.
+
+**Decision.**
+
+- **`FilterSource(source, key, values, drop_missing)`** keeps the records whose `key` holds one of `values`, or,
+  with `drop_missing`, that carry `key`. It reads `key` alone, through `project(source, (key,))`, once, on first
+  use, and keeps the indices; a kept record is read from `source` on demand. A record without the entry holds none
+  of the values. A value no record holds is refused, naming the values they hold: a typo is never an empty dataset.
+  No values and no `drop_missing` is no filter, and reads nothing. It is a view: `indices` (ids pass through),
+  `produces`, `project` (`project_indices`) and `for_projection` (the kept part of the source's twin).
+- **`cheap_twin(source)`** is the one answer to "what does a walk read in this source's place": its twin when the
+  source is indexable, offers `for_projection()` and the twin has the source's length, else the source itself.
+  `project()` walks the twin when the source has no `project` of its own, reading `source[i]` for a record the twin
+  falls short on and spending the full-read budget for it (§19); `Stream`'s cheap path asks the same function.
+
+**Consequences.** A filter on an entry an index knows reads no record whole, and a view of a view of an archive
+still answers from the archive's index. A domain source keeps no filter setting: a dataset limited to some records is
+the dataset with a `FilterSource` over it, and two filters over one dataset are two nodes of the one class.
+
+**Example.**
+
+```python
+from recordstream.sources import FilterSource
+
+pets = FilterSource(source=animals, key="class", values=["cat", "dog"])
+annotated = FilterSource(source=animals, key="boxes", drop_missing=True)
+len(pets)   # decided from the twin of `animals` when it offers one
+```
+
+**What you may change.** What a refusal says. Not: a filter that reads records whole where the twin answers, a twin
+of another length used, a filter setting on a domain source. Pins: `tests/test_filter_source.py`,
+`tests/test_projection.py` (`::TestProjectWalksASourcesTwin`, `::TestTheCheapTwinOfASource`).
+
+## 62. An HDF5 file is mapped once; an uncompressed payload is a view of it (`storage.hdf5.HDF5Source`)
+
+**Context.** A long stored row — a capture of hundreds of megabytes, archived once — is read by a windowing source
+over `HDF5Source` many times over, a window at a time. `HDF5Source` read every payload whole (`dset[()]`), so each
+window cost its whole row, and learning how many windows a row holds meant reading the row. The windowing source had
+to read the file itself, through a partial read keyed by field (`read_record_group(group, slices=…)`), and so kept a
+copy of what a reader of stored records is.
+
+**Decision.**
+
+- **`HDF5Source` maps its file once, on open** (`np.memmap`, read-only). A payload stored contiguous and uncompressed,
+  of plain numbers, is a view of that mapping (`read_record_group(group, mapped=…)`): nothing is read until used, and
+  a slice reads only its bytes. A compressed payload is stored in chunks and is read whole, as before.
+- **One mapping per file, never one per payload:** each mapping holds a file descriptor of its own, and a consumer
+  holding a few hundred records of mapped payloads would run out of them (macOS starts a process with 256).
+- **`source[i]`** reads the `i`-th row by its group name, sorted once on open; `__iter__` is the same reads in order.
+- `slices` is gone: a slice of the mapped payload is the partial read, and nothing read through it any more.
+
+**Consequences.** A windowing source over `HDF5Source` needs no reading code of its own, and the file is written
+uncompressed when it is meant to be windowed. A mapped payload is read-only: a consumer that changes it in place copies
+it first. A file grown after it was opened maps only what it held then; a later payload past the mapping is read.
+
+Measured on an uncompressed file of three 800 MB rows (complex64 captures): a windowing source listed the 237 windows
+it kept in 0.33 s, peak memory 354 MB, and read one window in 2 ms.
+
+**Example.**
+
+```python
+from recordstream.storage.hdf5 import HDF5Source
+
+rows = HDF5Source(path="captures.h5")     # written by HDF5Sink(compression=None)
+part = rows[2]["signal"].data[5_000_000:6_000_000]   # these samples only
+```
+
+**What you may change.** Which payloads are mapped (another dtype kind, a compact dataset). Not: a mapping per
+payload, a mapped payload made writable in the file. Pins: `tests/test_typed_storage.py`
+(`::TestHDF5::test_an_uncompressed_payload_is_a_view_of_the_mapped_file`,
+`::test_every_payload_of_a_file_is_a_view_of_one_mapping`, `::test_a_compressed_payload_is_read`,
+`::test_getitem_answers_each_record_by_position`).

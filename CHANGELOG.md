@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **`FilterSource`** (`recordstream.sources.filter`, [docs/sources.md](docs/sources.md)): the records of a source
+  whose `key` holds one of `values`, or, with `drop_missing`, that carry `key` at all. It decides once, from the
+  source's projection, so a source with a cheap twin reads no record whole to decide; a value no record holds is
+  refused, naming the values the records hold.
+- **`projection.cheap_twin(source)`**: the twin a walk reads in a source's place, or the source itself when it offers
+  none or one of another length. `project()` now walks a source's twin when the source has no `project` of its own;
+  before, such a source was read whole.
 - **A Rust crate** (`rust/recordstream`, [docs/rust.md](docs/rust.md)): the record model (`Record`, `Value`, `Array`,
   `Item`), `resolve_item` / `resolve_entry`, the `Op` trait and the step kernel (`FlowStep`, `Flow`) with `from`,
   `merge_from`, `bind` and `outputs` — the same grammar and the same refusals, in the same words, as the Python
@@ -63,6 +70,11 @@ All notable changes to this project are documented here. The format follows
   `issubclass(sink, DatasetStorage)`.
 
 ### Changed
+- **`HDF5Source` maps the file and answers by position** ([docs/storage.md](docs/storage.md)): it maps the file once
+  when it opens, and a payload stored uncompressed (`HDF5Sink(compression=None)`) is a read-only view of that mapping,
+  read only where used — a window cut from a long stored array reads only its own bytes. A compressed payload is read
+  whole, as before. `source[i]` reads the `i`-th record. `read_record_group(group, mapped=…)` takes the mapping in
+  place of `slices`, which is gone: nothing read through it any more.
 - **A worker keeps its ops from record to record**: `Stream.parallel`, `FlowGraph.parallel`, the `Parallel` op and
   `DatasetProcessor(workers=…)` hand each worker the ops once, when it starts, and send the record alone with each
   submit. Before, every record carried a fresh copy of the ops; now an op that loads something on its first record

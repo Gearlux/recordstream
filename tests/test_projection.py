@@ -315,6 +315,84 @@ class TestASourceCanOfferACheapTwin:
         assert answers({"boxes": ABSENT}, ("boxes",))
 
 
+class TestProjectWalksASourcesTwin:
+    """`project(source, keys)` over a source with a twin and no `project` of its own: the twin answers.
+
+    The same walk `Stream.project` makes over its ops, with no op: a view that decides by one entry
+    (a filter, a difference) asks `project` of its source, and a source offering only a twin was read whole.
+    """
+
+    _Archive = TestASourceCanOfferACheapTwin._Archive
+    _Annotated = TestASourceCanOfferACheapTwin._Annotated
+
+    def test_a_key_the_twin_answers_reads_no_record(self) -> None:
+        from recordstream.projection import project
+
+        source = self._Archive(["a", "b", "c"])
+        assert list(project(source, ("name",))) == [{"name": "a"}, {"name": "b"}, {"name": "c"}]
+        assert source.reads == []
+
+    def test_a_key_the_twin_stands_in_for_reads_that_record(self) -> None:
+        from recordstream.projection import project
+
+        source = self._Archive(["a", "b"])
+        assert [r["payload"] for r in project(source, ("payload",))] == ["DECODED a", "DECODED b"]
+        assert source.reads == [0, 1]
+
+    def test_an_entry_the_twin_knows_is_absent_is_left_out_without_a_read(self) -> None:
+        from recordstream.projection import project
+
+        source = self._Annotated(["two boxes", None])
+        assert list(project(source, ("boxes",))) == [{"boxes": "two boxes"}, {}]
+        assert source.reads == []
+
+    def test_a_twin_of_another_length_is_not_used(self) -> None:
+        from recordstream.projection import project
+
+        source = self._Archive(["a", "b", "c"], twin_length=2)
+        assert [r["name"] for r in project(source, ("name",))] == ["a", "b", "c"]
+        assert source.reads == [0, 1, 2]
+
+    def test_its_full_reads_count_against_a_budget(self) -> None:
+        from recordstream.projection import FullReadsExceeded, full_read_budget, project
+
+        source = self._Archive(["a", "b", "c"])
+        with full_read_budget(1), pytest.raises(FullReadsExceeded):
+            list(project(source, ("payload",)))
+        assert source.reads == [0]
+
+    def test_a_stream_without_ops_forwards_to_it(self) -> None:
+        from recordstream import Stream
+        from recordstream.projection import project
+
+        source = self._Archive(["a", "b"])
+        assert [r["name"] for r in project(Stream(source=source), ("name",))] == ["a", "b"]
+        assert source.reads == []
+
+
+class TestTheCheapTwinOfASource:
+    """`cheap_twin(source)`: the twin a view walks in its source's place, else the source itself."""
+
+    def test_the_source_s_own_twin(self) -> None:
+        from recordstream.formats import STAND_IN
+        from recordstream.projection import cheap_twin
+
+        source = TestASourceCanOfferACheapTwin._Archive(["a", "b"])
+        assert [r["payload"] for r in cheap_twin(source)] == [STAND_IN, STAND_IN]
+
+    def test_a_source_without_one_is_its_own(self) -> None:
+        from recordstream.projection import cheap_twin
+
+        records = [{"name": "a"}]
+        assert cheap_twin(records) is records
+
+    def test_a_twin_of_another_length_is_not_one(self) -> None:
+        from recordstream.projection import cheap_twin
+
+        source = TestASourceCanOfferACheapTwin._Archive(["a", "b", "c"], twin_length=2)
+        assert cheap_twin(source) is source
+
+
 class TestAFullReadBudget:
     """A caller that must answer at once runs its walk under a budget of full reads (a list page's filter)."""
 

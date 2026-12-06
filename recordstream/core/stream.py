@@ -528,21 +528,15 @@ class Stream:
         everything before it. A twin of another length is not used — a record would be paired
         with its neighbour's. ``None`` when the route is closed or the source offers none.
         """
-        from recordstream.projection import SupportsCheapProjection
+        from recordstream.projection import cheap_twin
 
         if not self._cheap_route_open():
             return None
         source = self.source
-        if isinstance(source, _ConfluidFluid) or not isinstance(source, SupportsCheapProjection):
+        if isinstance(source, _ConfluidFluid):
             return None
-        if not (hasattr(source, "__getitem__") and hasattr(source, "__len__")):
-            return None
-        twin = source.for_projection()
-        try:
-            same_length = len(twin) == len(source)
-        except TypeError:
-            same_length = False
-        return twin if same_length else None
+        twin = cheap_twin(source)
+        return None if twin is source else twin
 
     def _project_through_cheap_ops(
         self, want: Set[str], cheap: List[Any], cheap_source: Optional[Any] = None

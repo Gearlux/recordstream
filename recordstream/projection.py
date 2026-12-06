@@ -23,7 +23,7 @@ Design notes
 
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Collection, Dict, Iterator, List, Optional, Protocol, Sequence, runtime_checkable
+from typing import Any, Collection, Dict, Iterator, List, Optional, Protocol, Sequence, Sized, cast, runtime_checkable
 
 from recordstream.exceptions import RecordstreamError
 from recordstream.items import Record, item_value
@@ -122,8 +122,48 @@ def project(source: Any, keys: Collection[str]) -> Iterator[Record]:
     if isinstance(source, SupportsProjection):
         yield from source.project(want)
         return
+    twin = cheap_twin(source)
+    if twin is not source:
+        yield from _project_twin(source, twin, want)
+        return
     for record in source:
         yield {k: v for k, v in record.items() if k in want}
+
+
+def cheap_twin(source: Any) -> Any:
+    """The records a walk reads in ``source``'s place: its cheap twin, else ``source`` itself.
+
+    An indexable source offering ``for_projection()`` (:class:`SupportsCheapProjection`) has one: the same records,
+    in the same order and of the same count, with :data:`~recordstream.formats.STAND_IN` where a value needs the
+    expensive read. A twin of another length is not one — a record would be paired with its neighbour's. A view
+    over such a source answers its own twin through this function, so the twin of a view of a view is still the
+    archive's index.
+    """
+    if not isinstance(source, SupportsCheapProjection) or isinstance(source, type):
+        return source
+    if not (hasattr(source, "__getitem__") and hasattr(source, "__len__")):
+        return source
+    twin = source.for_projection()
+    try:
+        same_length = len(twin) == len(cast(Sized, source))
+    except TypeError:
+        same_length = False
+    return twin if same_length else source
+
+
+def _project_twin(source: Any, twin: Any, want: Collection[str]) -> Iterator[Record]:
+    """Each record of ``twin`` carrying ``want``; a record it falls short on is read as ``source[i]``.
+
+    :meth:`recordstream.core.stream.Stream.project`'s walk with no op between the source and the question. An entry
+    the twin knows is :data:`~recordstream.formats.ABSENT` is left out, as the full read leaves it.
+    """
+    from recordstream.formats import Absent, answers
+
+    for position, record in enumerate(twin):
+        if not answers(record, want):
+            spend_full_read()  # a caller's budget of full reads (full_read_budget) raises here
+            record = source[position]
+        yield {k: v for k, v in record.items() if k in want and not isinstance(v, Absent)}
 
 
 def project_indices(source: Any, keys: Collection[str], indices: Sequence[int]) -> Iterator[Record]:
@@ -328,6 +368,7 @@ __all__ = [
     "SupportsCheapProjection",
     "project",
     "project_indices",
+    "cheap_twin",
     "iter_key",
     "num_classes",
     "num_mask_classes",
