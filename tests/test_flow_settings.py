@@ -108,6 +108,36 @@ class SetGain:
         return record
 
 
+@configurable(name="SetRenamed", category="op", group="settings-test")
+class SetNamedOtherwise:
+    """A class registered under another name than its own.
+
+    Args:
+        level: A threshold — a setting.
+    """
+
+    def __init__(self, level: float = 0.5) -> None:
+        self.level = float(level)
+
+    def __call__(self, record: Record) -> Record:
+        return record
+
+
+@configurable(name="settings_test.SetDotted", category="op", group="settings-test")
+class SetDotted:
+    """A class registered under a dotted name.
+
+    Args:
+        level: A threshold — a setting.
+    """
+
+    def __init__(self, level: float = 0.5) -> None:
+        self.level = float(level)
+
+    def __call__(self, record: Record) -> Record:
+        return record
+
+
 # ------------------------------------------------------------------------------------------------
 # documents
 # ------------------------------------------------------------------------------------------------
@@ -419,6 +449,29 @@ class TestLoadingAGraphWithItsSettings:
         inside = {step.name: step.op for step in built["flow"]["prep"]["op"].flow_steps}
         assert inside["floor"].floor_db == -60.0
         assert built["flow"]["gain"]["op"].gain_db == 0.0
+
+    def test_a_class_registered_under_another_name_is_set_through_that_name(self, tmp_path: Path) -> None:
+        """confluid hands a class block to a class by the name it is registered under, so that name heads the line.
+        CON: the class's own name is no setting — a line under it would be listed as set and never reach the node."""
+        text = f"stream: !class:recordstream.core.stream.Stream\n  ops:\n    - !class:{MOD}.SetNamedOtherwise {{}}\n"
+        graph = _write(tmp_path, "renamed.yaml", text + "app:\n  inputs:\n    - [SetNamedOtherwise, level]\n")
+        settings = _write(tmp_path, "renamed.settings.yaml", "SetRenamed.level: 0.9\n")
+        assert load_graph(graph, settings)["stream"].ops[0].level == 0.9
+        _write(tmp_path, "renamed.settings.yaml", "SetNamedOtherwise.level: 0.9\n")
+        with pytest.raises(SettingsError, match="SetNamedOtherwise.level is not a setting of renamed"):
+            load_graph(graph, settings)
+
+    def test_a_class_registered_under_a_dotted_name_is_refused_saying_why(self, tmp_path: Path) -> None:
+        """A dotted line head is read as nested keys, so no settings line reaches such a class: refused, in words."""
+        text = f"stream: !class:recordstream.core.stream.Stream\n  ops:\n    - !class:{MOD}.SetDotted {{}}\n"
+        graph = _write(tmp_path, "dotted.yaml", text + "app:\n  inputs:\n    - [SetDotted, level]\n")
+        settings = _write(tmp_path, "dotted.settings.yaml", "SetDotted.level: 0.9\n")
+        with pytest.raises(SettingsError) as refused:
+            load_graph(graph, settings)
+        assert str(refused.value) == (
+            f"{settings}:1:1: SetDotted is registered as 'settings_test.SetDotted' — a settings line cannot name "
+            "a class by a dotted name; give its node a name (a flow step) to set it"
+        )
 
     def test_a_setting_reaches_a_node_of_an_included_file(self, tmp_path: Path) -> None:
         _write(tmp_path, "pane.yaml", PANE_TEXT)

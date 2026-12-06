@@ -38,6 +38,10 @@ A line names its node, in one of four ways:
 | a node with no name (a member of an `ops:` list), by its class — only while one node of the graph uses that class | `AcfSlice.max_points: 512` |
 | a parameter ONE node of the whole graph has, bare | `stop: 5` |
 
+A class line is headed by the name confluid hands the class a block by: the name it is registered under, which is
+its own unless `@configurable(name=…)` gives another. A class registered under a dotted name cannot head a line
+(the dots would be read as nested keys): its `app:` input is refused, saying so; give its node a name (a flow step).
+
 A line that names none of the graph's settings is refused where it is written, and so are a class line two nodes
 with no name share, a bare parameter two nodes have, and a `flow:` block:
 

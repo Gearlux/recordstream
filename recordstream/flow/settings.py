@@ -176,6 +176,15 @@ def _short(class_path: str) -> str:
     return class_path.rsplit(".", 1)[-1]
 
 
+def _block_name(class_path: str) -> str:
+    """The name confluid hands a class block to this class by — its registered name, else its own; the head of a
+    settings line naming it by its class. A target that resolves to no class answers the last part of its path."""
+    cls = resolve_target(class_path)
+    if cls is None:
+        return _short(class_path)
+    return marks(cls).name or cls.__name__
+
+
 def _field_param(param: str, known: Sequence[str]) -> Optional[str]:
     """The parameter an ``app:`` entry names among ``known``: itself, or ``<param>`` for one of a range's halves."""
     if param in known:
@@ -220,8 +229,9 @@ def declared_settings(text: str, file: Path, nodes: Sequence[SettingNode], *, ga
 
     Every ``app.inputs`` entry ``[Class, param]`` (the short or the dotted class name) gives one field per node of
     that class, in the block's order; ``<param>__lo`` / ``<param>__hi`` name ONE field. A field's key names its node:
-    a flow step by its name (``flow.<step>.op``), a top-level object by its key, any other node by its class while
-    the class is that node's alone — else the node is :attr:`Declared.unaddressable`. An entry that is not a pair,
+    a flow step by its name (``flow.<step>.op``), a top-level object by its key, any other node by its class — the
+    name confluid hands the class a block by, its registered name — while the class is that node's alone and that
+    name holds no dot — else the node is :attr:`Declared.unaddressable`. An entry that is not a pair,
     names the gate a branch sets (``gate``), no node or no parameter of its class is a located problem in words.
     """
     mode, mode_problem = graph_mode(text, file)
@@ -255,8 +265,8 @@ def declared_settings(text: str, file: Path, nodes: Sequence[SettingNode], *, ga
             return f"{_FLOW}.{node.name}.{_OP}"
         if node.name in top and not any(mark in node.name for mark in ".[/"):
             return node.name
-        if len(users[node.class_path]) == 1:
-            return _short(node.class_path)
+        if len(users[node.class_path]) == 1 and "." not in _block_name(node.class_path):
+            return _block_name(node.class_path)
         return None
 
     fields: List[SettingField] = []
@@ -300,11 +310,18 @@ def declared_settings(text: str, file: Path, nodes: Sequence[SettingNode], *, ga
             head = owner(node)
             if head is None:
                 sharing = users[node.class_path]
-                why = (
-                    f"{_short(node.class_path)} is the class of {len(sharing)} nodes with no name "
-                    f"({', '.join(sharing)})"
-                    " — a setting cannot tell them apart; give them names (flow steps) to set each"
-                )
+                registered = _block_name(node.class_path)
+                if len(sharing) == 1:  # alone, yet no line reaches it: a dotted line head is read as nested keys
+                    why = (
+                        f"{_short(node.class_path)} is registered as {registered!r} — a settings line cannot name "
+                        "a class by a dotted name; give its node a name (a flow step) to set it"
+                    )
+                else:
+                    why = (
+                        f"{_short(node.class_path)} is the class of {len(sharing)} nodes with no name "
+                        f"({', '.join(sharing)})"
+                        " — a setting cannot tell them apart; give them names (flow steps) to set each"
+                    )
                 unaddressable[(node.name, field_param)] = why
                 shared.append(why)
                 continue
@@ -325,7 +342,8 @@ def declared_settings(text: str, file: Path, nodes: Sequence[SettingNode], *, ga
         if not keyed and not named:
             continue  # no app: entry names it: not a setting, bare or not
         if len(holders) == 1:
-            bare[param] = keyed[0].key
+            if keyed:  # a node no key reaches (a class registered under a dotted name) gets no bare spelling either
+                bare[param] = keyed[0].key
         else:
             names = ", ".join(node.name for node in holders)
             how = (
