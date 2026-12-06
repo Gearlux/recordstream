@@ -903,6 +903,81 @@ pub(crate) fn remove_member(graph: &Path, found: Found, name: &str) -> Result<Ve
     Ok(written(graph, &patched)?.into_iter().collect())
 }
 
+/// Move the member `name` of an op list to place `index` of its list (`move_member`): its lines,
+/// with the comment lines written above it, cut and put at the new place; every other line stays.
+/// Answers its new name, `<list>[<index>]`; a member moved to its own place writes nothing.
+/// Refused: a node that is no member of a list, a place the list has not, a list written on one
+/// line.
+pub(crate) fn move_member(
+    graph: &Path,
+    name: &str,
+    index: i64,
+) -> Result<(String, Vec<PathBuf>), Error> {
+    let text = read_text(graph)?;
+    refuse_locked(graph, &text)?;
+    let root = composed(graph, &text)?;
+    let Some((owner_path, owner, slot, at)) = op_member(name) else {
+        return Err(Error::Value(format!(
+            "{} is not a member of a list — only a list's members move",
+            repr(name)
+        )));
+    };
+    let (_, sequence) = op_list(graph, &text, root.as_ref(), owner_path, owner, slot)?;
+    let count = members(sequence).len();
+    if at >= count {
+        return Err(Error::Key(format!("no member {}", repr(name))));
+    }
+    let found = find(root.as_ref(), &stem(graph), name)?;
+    let place = usize::try_from(index).ok().filter(|place| *place < count);
+    let Some(place) = place else {
+        return Err(Error::Value(format!(
+            "{owner_path} has {count} members — [{index}] is no place in it"
+        )));
+    };
+    let moved = format!("{owner_path}[{place}]");
+    let mut order: Vec<usize> = (0..count).filter(|other| *other != at).collect();
+    order.insert(place, at);
+    if order.iter().copied().eq(0..count) {
+        return Ok((moved, Vec::new()));
+    }
+    if flow_style(&text, sequence) {
+        let file = crate::graph::absolute(graph)?
+            .to_string_lossy()
+            .into_owned();
+        return Err(Error::Value(format!(
+            "{}: {owner_path} is written on one line ([…]) — spell it as a block list (one '- ' \
+             item per line) to move its members",
+            located(&file, &text, sequence.tag_at.unwrap_or(sequence.start))
+        )));
+    }
+    let body = if text.ends_with('\n') {
+        text.clone()
+    } else {
+        format!("{text}\n")
+    };
+    let lines: Vec<&str> = body.split_inclusive('\n').collect();
+    let starts: Vec<usize> = (0..count)
+        .map(|member| member_start(&text, sequence, member))
+        .collect();
+    let stops: Vec<usize> = (0..count)
+        .map(|member| member_stop(&text, sequence, member))
+        .collect();
+    let mut patched: String = lines[..starts[0]].concat();
+    for member in &order {
+        patched.push_str(&lines[starts[*member]..stops[*member]].concat());
+    }
+    patched.push_str(&lines[stops[count - 1]..].concat());
+    check(
+        graph,
+        Some(&patched),
+        None,
+        &format!("move {} to [{place}]", repr(name)),
+        &node_loc(graph, &text, found)?,
+        &[],
+    )?;
+    Ok((moved, written(graph, &patched)?.into_iter().collect()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{op_member, snake};

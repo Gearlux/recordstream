@@ -5246,8 +5246,8 @@ class Graph:
         position, so the others take new names with them — and what the sidecar holds of each (a box's direction,
         connector sides, a place, its groups) moves with it (:meth:`_reorder_members`), an undo moving it back.
 
-        Refused, unwritten: a node that is no list member, members of two lists, a place the list has not, a list
-        written on one line."""
+        Refused, unwritten: a node that is no list member, a member the list has not, members of two lists, a place
+        the list has not, a list written on one line."""
         if not names:
             raise ValueError("no member to move — name one or more members of a list")
         derivation = self._derivation()
@@ -5267,6 +5267,9 @@ class Graph:
         group = sorted({at for _owner, at in places})
         text, _marker, _key, sequence = self._op_list(owner_path, derivation, create=False)
         count = len(sequence.value)
+        for name, (_owner, at) in zip(names, places):
+            if at >= count:
+                raise KeyError(f"no member {name!r}")
         if not 0 <= index <= count - len(group):
             if len(group) == 1:
                 raise ValueError(f"{owner_path} has {count} members — [{index}] is no place in it")

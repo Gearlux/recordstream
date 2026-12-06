@@ -1,6 +1,6 @@
 //! The graph session as MCP tools over stdio — `mcp_server.py`'s server, for the tools the Rust
 //! crate has: `describe_graph`, `run_graph`, `rerun_node`, `set_setting`, `set_param`,
-//! `add_step`, `remove_step` and `rename_node`.
+//! `add_step`, `remove_step`, `move_member` and `rename_node`.
 //!
 //! A tool calls its [`session`] function and answers its JSON; a refusal is
 //! answered in-band (`{"error": ...}`, the function's own words), never raised. A run is kept by
@@ -39,9 +39,9 @@ Start with describe_graph: the graph's nodes (by name), its settings and its pro
 (or one file) through the graph and answers a trace — per node its status, time and what it changed, arrays
 summarised — with a `run` id; rerun_node runs one node of that run again with new parameters, writing nothing.
 To change a graph: set_setting / set_param for a value, add_step / remove_step for a step, add_node for a source or
-sink of its own, add_wire / remove_wire, rename_node. Each edit is checked first and written at once; it answers the
-files written. Every tool answers {\"error\": \"...\"} instead of raising: the message names the file, line and column,
-and what to use instead.
+sink of its own, add_wire / remove_wire, move_member, rename_node. Each edit is checked first and written at once;
+it answers the files written. Every tool answers {\"error\": \"...\"} instead of raising: the message names the file,
+line and column, and what to use instead.
 ";
 
 /// The protocol revisions the `initialize` handshake agrees on, oldest first.
@@ -250,6 +250,25 @@ impl Server {
                 &["graph", "source", "source_socket", "target", "target_socket"],
             ),
             tool(
+                "move_member",
+                "Move a member of an op list to another place of its list and write the graph; its lines move with the\n\
+                 comment written above it. Answers its new name and the files written (none when it stays where it is).",
+                json!({
+                    "graph": graph,
+                    "node": text(
+                        "Node",
+                        "A member of an op list, named as describe_graph names it.",
+                        None,
+                    ),
+                    "index": {
+                        "description": "Its place in the list afterwards, from 0.",
+                        "title": "Index",
+                        "type": "integer",
+                    },
+                }),
+                &["graph", "node", "index"],
+            ),
+            tool(
                 "rename_node",
                 "Rename a node and write the graph; every step, reference and output that names it follows. Refused while a\n\
                  line of the settings file names the old node.",
@@ -346,6 +365,17 @@ impl Server {
                 } else {
                     session::remove_wire(Path::new(&graph), ends)
                 }
+            }
+            "move_member" => {
+                let graph = text(arguments, "graph", None)?;
+                let node = text(arguments, "node", None)?;
+                let index = match arguments.get("index") {
+                    Some(value) => value.as_i64().ok_or_else(|| {
+                        format!("the argument 'index' is an integer, not {value}")
+                    })?,
+                    None => return Err("the argument 'index' is required".to_owned()),
+                };
+                session::move_member(Path::new(&graph), &node, index)
             }
             "rename_node" => {
                 let graph = text(arguments, "graph", None)?;

@@ -41,6 +41,7 @@ RUST_TOOLS = (
     "add_node",
     "add_wire",
     "remove_wire",
+    "move_member",
     "rename_node",
 )
 FOLDER = "{folder}"
@@ -289,6 +290,18 @@ WHOLE = """\
 !class:recordstream.core.stream.Stream
 ops:
   - !class:twins.Times {}
+"""
+#: A block op list whose members move: one written over two lines, a comment above another.
+MOVED = """\
+counting: !class:twins.Count {stop: 2}
+stream: !class:recordstream.core.stream.Stream
+  source: !ref:counting
+  ops:
+    - !class:twins.Times {}
+    # add a half
+    - !class:twins.Plus
+      amount: 0.5
+    - !class:twins.Times {factor: 3.0}
 """
 TWO_STREAMS = """\
 stream: !class:recordstream.core.stream.Stream
@@ -715,6 +728,26 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
                 ("remove_step", {"graph": f"{FOLDER}/inline.yaml", "name": "stream.ops[0]"}),
                 ("add_step", _step(f"{FOLDER}/whole.yaml", "whole.ops[0]", "twins.Plus")),
                 ("remove_step", {"graph": f"{FOLDER}/whole.yaml", "name": "whole.ops[0]"}),
+            ],
+        ),
+        (
+            "moved",
+            {
+                "moved.yaml": MOVED,
+                "line.yaml": "stream: !class:recordstream.core.stream.Stream\n"
+                "  ops: [!class:twins.Times {}, !class:twins.Plus {}]\n",
+            },
+            [
+                ("move_member", {"graph": f"{FOLDER}/moved.yaml", "node": "stream.ops[1]", "index": 2}),
+                ("move_member", {"graph": f"{FOLDER}/moved.yaml", "node": "stream.ops[2]", "index": 0}),
+                ("run_graph", {"graph": f"{FOLDER}/moved.yaml", "record": {"number": 1.0}}),
+                ("move_member", {"graph": f"{FOLDER}/moved.yaml", "node": "stream.ops[1]", "index": 1}),
+                ("move_member", {"graph": f"{FOLDER}/moved.yaml", "node": "counting", "index": 0}),
+                ("move_member", {"graph": f"{FOLDER}/moved.yaml", "node": "stream.ops[0]", "index": 3}),
+                ("move_member", {"graph": f"{FOLDER}/moved.yaml", "node": "stream.ops[5]", "index": 0}),
+                ("move_member", {"graph": f"{FOLDER}/moved.yaml", "node": "stream.ops[0]", "index": -1}),
+                ("move_member", {"graph": f"{FOLDER}/line.yaml", "node": "stream.ops[0]", "index": 0}),
+                ("move_member", {"graph": f"{FOLDER}/line.yaml", "node": "stream.ops[1]", "index": 0}),
             ],
         ),
         (

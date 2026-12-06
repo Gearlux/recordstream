@@ -42,7 +42,7 @@ fn main() -> Result<(), Error> {
 | `Graph` | a `flow:` or `Stream` file with its settings file over it, each op built by confluid's registry under its Python class name |
 | `Source`, `Stream` | what yields records, and a source's records run through ops: `Stream::records()`; a stream is a source too |
 | `Tracer` | one record's run through a `Graph`, each node's visit kept; one node run again with new parameters |
-| `session` | `describe_graph`, `run_graph`, `rerun_node`, `set_setting`, `set_param`, `add_step`, `remove_step`, `add_node`, `add_wire`, `remove_wire`, `rename_node`: a graph file described, run, set and edited |
+| `session` | `describe_graph`, `run_graph`, `rerun_node`, `set_setting`, `set_param`, `add_step`, `remove_step`, `add_node`, `add_wire`, `remove_wire`, `move_member`, `rename_node`: a graph file described, run, set and edited |
 | `model` | a graph's nodes, typed sockets and wires, and the problems they show, as Python derives them |
 | `mcp` | those as MCP tools over stdio, `mcp::serve()`, answering as `recordstream-mcp` does |
 | `Error` | a refusal, sorted as Python sorts it: value, type, attribute, key, step reference |
@@ -81,7 +81,7 @@ then serves the graph tools to an AI client over stdio.
 
 ## What is not here yet
 
-Moving a member of an op list, subgraphs, steps that make several
+Subgraphs, steps that make several
 records of one, workers, compute tracks, the sources a dataset is read from, and storage.
 
 ## Checks

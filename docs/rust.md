@@ -266,8 +266,7 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 
 ## What is not there yet
 
-Moving a member of an op list,
-a trace of a subgraph, subgraphs, steps that make several records of one, workers, compute tracks, sources and
+A trace of a subgraph, subgraphs, steps that make several records of one, workers, compute tracks, sources and
 storage.
 
 ## Checks

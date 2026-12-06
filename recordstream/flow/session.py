@@ -358,6 +358,21 @@ def remove_wire(
     return _written(held)
 
 
+def move_member(graph: Union[str, Path], node: str, index: int) -> Dict[str, Any]:
+    """Move a member of an op list to another place of its list; its lines move with the comment lines written above
+    it, every other line stays. Answers its new name (``stream.ops[0]``); a member moved to its own place writes
+    nothing. Refused: a node that is no member of a list, a place the list has not, a list written on one line.
+
+    Args:
+        graph: The graph's file.
+        node: The member, named as :func:`describe_graph` names it (``stream.ops[2]``).
+        index: Its place in the list afterwards, from 0.
+    """
+    held = Graph.open(Path(graph))
+    moved = held.move_member(node, index)
+    return _written(held, moved)
+
+
 def rename_node(graph: Union[str, Path], old: str, new: str) -> Dict[str, Any]:
     """Rename a node; every ``from:``, reference and output that names it follows. Refused while a line of the
     settings file names the old node: the rename does not rewrite that file.

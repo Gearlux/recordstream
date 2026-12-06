@@ -19,6 +19,7 @@ from recordstream.flow.session import (
     add_step,
     add_wire,
     describe_graph,
+    move_member,
     remove_step,
     remove_wire,
     rename_node,
@@ -265,6 +266,52 @@ class TestRenamingANode:
         with pytest.raises(ValueError, match="'then' is already a node"):
             rename_node(graph, "first", "then")
         assert graph.read_text() == FLOW_TEXT
+
+
+# ------------------------------------------------------------------------------------------------
+# a member of an op list moved
+# ------------------------------------------------------------------------------------------------
+
+
+class TestMovingAMember:
+    def test_the_member_and_the_comment_above_it_move_and_every_other_line_stays(self, tmp_path: Path) -> None:
+        text = CHAIN_TEXT.replace(f"    - !class:{MOD}.Plus", f"    # add one\n    - !class:{MOD}.Plus")
+        graph = _write(tmp_path, text)
+        assert move_member(graph, "stream.ops[1]", 0) == {"node": "stream.ops[0]", "files": [str(graph)]}
+        assert graph.read_text() == (
+            f"stream: !class:recordstream.core.stream.Stream\n  ops:\n    # add one\n    - !class:{MOD}.Plus {{}}\n"
+            f"    - !class:{MOD}.Times {{}}\n"
+        )
+
+    def test_a_member_moved_to_its_own_place_writes_nothing(self, tmp_path: Path) -> None:
+        graph = _write(tmp_path, CHAIN_TEXT)
+        assert move_member(graph, "stream.ops[1]", 1) == {"node": "stream.ops[1]", "files": []}
+        assert graph.read_text() == CHAIN_TEXT
+
+    def test_a_node_that_is_no_member_is_refused(self, tmp_path: Path) -> None:
+        graph = _write(tmp_path, CHAIN_TEXT)
+        with pytest.raises(ValueError, match="'stream' is not a member of a list"):
+            move_member(graph, "stream", 0)
+        assert graph.read_text() == CHAIN_TEXT
+
+    def test_a_member_the_list_has_not_is_refused(self, tmp_path: Path) -> None:
+        graph = _write(tmp_path, CHAIN_TEXT)
+        with pytest.raises(KeyError, match=r"no member 'stream.ops\[5\]'"):
+            move_member(graph, "stream.ops[5]", 0)
+        assert graph.read_text() == CHAIN_TEXT
+
+    def test_a_place_the_list_has_not_is_refused(self, tmp_path: Path) -> None:
+        graph = _write(tmp_path, CHAIN_TEXT)
+        with pytest.raises(ValueError, match=r"stream.ops has 2 members — \[2\] is no place in it"):
+            move_member(graph, "stream.ops[0]", 2)
+        assert graph.read_text() == CHAIN_TEXT
+
+    def test_a_list_written_on_one_line_is_refused(self, tmp_path: Path) -> None:
+        text = CHAIN_TEXT.split("  ops:")[0] + f"  ops: [!class:{MOD}.Times {{}}, !class:{MOD}.Plus {{}}]\n"
+        graph = _write(tmp_path, text)
+        with pytest.raises(ValueError, match="stream.ops is written on one line"):
+            move_member(graph, "stream.ops[1]", 0)
+        assert graph.read_text() == text
 
 
 # ------------------------------------------------------------------------------------------------

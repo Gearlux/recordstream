@@ -200,9 +200,10 @@ Each is a record of `docs/architecture.md`, by number.
   `describe_graph`, `run_graph`, `rerun_node`, `set_setting` are what a script or a tool calls; they hold no rule of
   their own. A run is a `Tracer`'s; a value for one run is a settings line laid over the file in memory
   (`load_graph(text=)`), never written and never set on a built op; `set_setting` loads the graph with the new line
-  before it writes. Node names are `setting_nodes`'. Its seven edit functions (`set_param`, `add_step`, `remove_step`, `add_node`,
-  `add_wire`, `remove_wire`, `rename_node`; `tests/test_flow_session_edits.py`) each open a `Graph`, make ONE of
-  its edits, `write()` and answer `{node, files}` as plain JSON — no rule of their own, `Graph`'s errors unchanged.
+  before it writes. Node names are `setting_nodes`'. Its eight edit functions (`set_param`, `add_step`,
+  `remove_step`, `add_node`, `add_wire`, `remove_wire`, `move_member`, `rename_node`;
+  `tests/test_flow_session_edits.py`) each open a `Graph`, make ONE of its edits, `write()` and answer
+  `{node, files}` as plain JSON — no rule of their own, `Graph`'s errors unchanged.
 - **A graph's model and its edits (`flow/document.py`, `tests/test_flow_graph.py`, `tests/test_flow_document_*.py`,
   [`docs/document.md`](docs/document.md)):** `Graph` holds the texts of a graph's files and the model derived from
   them. Every edit goes through `_commit`: derive the candidate, check it, refuse it unchanged when it gains a

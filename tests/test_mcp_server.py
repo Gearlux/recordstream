@@ -34,6 +34,7 @@ TOOLS = [
     "add_step",
     "add_wire",
     "describe_graph",
+    "move_member",
     "remove_step",
     "remove_wire",
     "rename_node",
@@ -248,6 +249,16 @@ class TestChangingAGraph:
         assert "  source: !ref:range_source\n" in path.read_text()
         assert call("remove_wire", graph=chain, **wire) == {"files": [chain]}
         assert "!ref:range_source" not in path.read_text()
+
+    def test_a_member_of_an_op_list_is_moved(self, tmp_path: Path) -> None:
+        path = tmp_path / "chain.yaml"
+        path.write_text(CHAIN_TEXT)
+        chain = str(path)
+        assert call("move_member", graph=chain, node="stream.ops[0]", index=0) == {
+            "node": "stream.ops[0]",
+            "files": [],
+        }
+        assert "is no place in it" in call("move_member", graph=chain, node="stream.ops[0]", index=9)["error"]
 
 
 # ------------------------------------------------------------------------------------------------

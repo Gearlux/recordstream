@@ -300,6 +300,14 @@ pub fn remove_wire(graph: &Path, ends: [&str; 4]) -> Result<Json, Error> {
     Ok(json!({"files": files(&written)}))
 }
 
+/// Move the member `node` of an op list to place `index` of its list and write it; its lines move
+/// with the comment written above it. Answers `{node, files}`: its new name, and no file when it
+/// stays where it is.
+pub fn move_member(graph: &Path, node: &str, index: i64) -> Result<Json, Error> {
+    let (moved, written) = wiring::move_member(graph, node, index)?;
+    Ok(json!({"node": moved, "files": files(&written)}))
+}
+
 /// Rename the step `old` to `new` and write it; every step reference and output that names it
 /// follows. Refused while a line of the settings file names the old step. Answers
 /// `{node, files}`.

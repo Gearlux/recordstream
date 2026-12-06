@@ -55,9 +55,9 @@ Start with describe_graph: the graph's nodes (by name), its settings and its pro
 (or one file) through the graph and answers a trace — per node its status, time and what it changed, arrays
 summarised — with a `run` id; rerun_node runs one node of that run again with new parameters, writing nothing.
 To change a graph: set_setting / set_param for a value, add_step / remove_step for a step, add_node for a source or
-sink of its own, add_wire / remove_wire, rename_node. Each edit is checked first and written at once; it answers the
-files written. Every tool answers {"error": "..."} instead of raising: the message names the file, line and column,
-and what to use instead.
+sink of its own, add_wire / remove_wire, move_member, rename_node. Each edit is checked first and written at once;
+it answers the files written. Every tool answers {"error": "..."} instead of raising: the message names the file,
+line and column, and what to use instead.
 """
 
 server = LLMSafeMCPServer("recordstream", instructions=INSTRUCTIONS)
@@ -219,6 +219,18 @@ def remove_wire(
 ) -> Dict[str, Any]:
     """Remove one wire, named by its four ends, and write the graph. The nodes stay."""
     return session.remove_wire(graph, source, source_socket, target, target_socket)
+
+
+@server.tool()
+@_in_band
+def move_member(
+    graph: Graph,
+    node: Annotated[str, Field(description="A member of an op list, named as describe_graph names it.")],
+    index: Annotated[int, Field(description="Its place in the list afterwards, from 0.")],
+) -> Dict[str, Any]:
+    """Move a member of an op list to another place of its list and write the graph; its lines move with the
+    comment written above it. Answers its new name and the files written (none when it stays where it is)."""
+    return session.move_member(graph, node, index)
 
 
 @server.tool()

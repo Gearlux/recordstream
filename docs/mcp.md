@@ -34,6 +34,7 @@ Each tool is one function of [`recordstream.flow.session`](session.md), with the
 | `add_node(graph, class_path, params)` | a source, a sink or a value of its own |
 | `add_wire(graph, source, source_socket, target, target_socket)` | a wire |
 | `remove_wire(graph, source, source_socket, target, target_socket)` | a wire, the nodes stay |
+| `move_member(graph, node, index)` | a member of an op list to another place of its list |
 | `rename_node(graph, old, new)` | a node's name, and every reader of it |
 
 `run_graph` takes the record as `record` (its entries by name) or as `file` (a path a registered format reads),

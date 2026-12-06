@@ -3430,6 +3430,11 @@ can be checked as Python checks them: the edited model must not gain a problem, 
 - A member of an op list is added after a member in the list's own style — a `- !class:…` line in a block list,
   `, !class:…` in a one-line `[…]` — and removed with its lines (a comment written above it goes with it) or its
   text and one comma; the last member of a block list leaves `ops: []`. The members after it take the next places.
+- A member moves to another place of its block list (`move_member`, a tool on both sides): its lines, with the
+  comment lines above it, cut and put at the new place, every other line kept. Refused in Python's words: a node
+  that is no member, a member the list has not, a place the list has not, a list written on one line. A member
+  moved to its own place writes nothing. A settings line naming a member by its place is not rewritten, as with
+  `remove_step`.
 - A wire from a card written inside another card's slot moves that card out first: to a top-level key named after
   its class (`count`, `count_2` …, the rule of `add_node`), inserted directly above the key it was written under,
   its text kept whole and dedented, comments included; the slot then reads `!ref:<key>`. Removing such a wire moves
@@ -3442,14 +3447,14 @@ can be checked as Python checks them: the edited model must not gain a problem, 
   in place is one of its parameters, as `setting_nodes` lists it.
 
 **Consequences.** The Rust server serves every tool `recordstream-mcp` serves, held to the Python answers by the
-cases `add_node`, `add_wire`, `remove_wire`, `moved_out`, `members` and `record_entry` of `tests/mcp_rust_references.py`. Two of
-those answers needed the crates to build as Python builds: a mandatory slot left out is built with its default
-(confluid), and a `Stream` is a `Source`, so one stream feeds another's `source:`.
+cases `add_node`, `add_wire`, `remove_wire`, `moved_out`, `members`, `record_entry` and `moved` of
+`tests/mcp_rust_references.py`. Two of those answers needed the crates to build as Python builds: a mandatory slot
+left out is built with its default (confluid), and a `Stream` is a `Source`, so one stream feeds another's
+`source:`. Moving a member came to the server on both sides at once: Python's editor had it, its session did not.
 
 **Example.** `rust/recordstream/tests/test_mcp.rs::a_wire_is_saved_as_a_reference_in_the_slot_it_enters`. Usage:
 [`rust.md`](rust.md).
 
-**What you may change.** Moving a member. Not: a wire
-written without checking that the edited model draws it, a card key that a constructor parameter of another card
+**What you may change.** Moving several members at once. Not: a wire written without checking that the edited model draws it, a card key that a constructor parameter of another card
 takes, an answer that differs from Python's without a row in `docs/rust.md`. Pins:
 `rust/recordstream/tests/test_mcp.rs`, `tests/test_mcp_rust_references.py`.

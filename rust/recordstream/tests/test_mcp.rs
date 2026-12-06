@@ -547,7 +547,7 @@ fn the_server_speaks_json_rpc_over_lines() {
         json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
         json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
         call,
-        json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "move_member", "arguments": {}}}),
+        json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "move_node", "arguments": {}}}),
         json!({"jsonrpc": "2.0", "id": 5, "method": "resources/list"}),
     ]
     .iter()
@@ -577,7 +577,7 @@ fn the_server_speaks_json_rpc_over_lines() {
     assert_eq!(answers[3]["result"]["isError"], true);
     assert_eq!(
         answers[3]["result"]["content"][0]["text"],
-        "Unknown tool: move_member"
+        "Unknown tool: move_node"
     );
     assert_eq!(answers[4]["error"]["code"], -32601);
     assert_eq!(answers[5]["error"]["code"], -32700);
@@ -652,4 +652,11 @@ fn a_card_inside_a_slot_moves_out_when_a_wire_leaves_it() {
 #[test]
 fn a_record_entry_of_the_root_is_wired_by_the_key_its_writer_writes() {
     replay("record_entry");
+}
+
+// Python: mcp_rust_references.py case "moved" (test_flow_session_edits.py::TestMovingAMember,
+// test_mcp_server.py::TestTheEdits::test_a_member_of_an_op_list_is_moved)
+#[test]
+fn a_member_of_an_op_list_moves_with_the_comment_above_it() {
+    replay("moved");
 }

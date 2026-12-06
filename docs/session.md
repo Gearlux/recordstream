@@ -88,7 +88,7 @@ The graph's own file is never written.
 
 ```python
 from recordstream.flow.session import (
-    add_node, add_step, add_wire, remove_step, remove_wire, rename_node, set_param,
+    add_node, add_step, add_wire, move_member, remove_step, remove_wire, rename_node, set_param,
 )
 
 set_param("sum.yaml", "then", "amount", 5.0)        # {'node': 'then', 'files': ['sum.settings.yaml']}
@@ -108,6 +108,7 @@ name. The file is patched: comments and the order of the keys stay.
 | `add_node(graph, class_path, params=None)` | a top-level object named after its class (`range_source`); an op is refused — it is a step |
 | `add_wire(graph, source, source_socket, target, target_socket)` | written as a reference in the slot it enters (`source: !ref:range_source`) |
 | `remove_wire(graph, source, source_socket, target, target_socket)` | the wire goes, the nodes stay |
+| `move_member(graph, node, index)` | a member of an op list to place `index`, its comment with it; answers its new name, no file when it stays |
 | `rename_node(graph, old, new)` | every `from:`, reference and output follows |
 
 An edit that would give the graph a problem raises `ValueError` with the problem and its `file:line:col`, and writes

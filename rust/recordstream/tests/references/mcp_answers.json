@@ -1,5 +1,5 @@
 {
- "instructions": "Tools over recordstream graph files (YAML): describe, run on one record, and change them. No app needs to run.\nStart with describe_graph: the graph's nodes (by name), its settings and its problems. run_graph sends one record\n(or one file) through the graph and answers a trace — per node its status, time and what it changed, arrays\nsummarised — with a `run` id; rerun_node runs one node of that run again with new parameters, writing nothing.\nTo change a graph: set_setting / set_param for a value, add_step / remove_step for a step, add_node for a source or\nsink of its own, add_wire / remove_wire, rename_node. Each edit is checked first and written at once; it answers the\nfiles written. Every tool answers {\"error\": \"...\"} instead of raising: the message names the file, line and column,\nand what to use instead.\n",
+ "instructions": "Tools over recordstream graph files (YAML): describe, run on one record, and change them. No app needs to run.\nStart with describe_graph: the graph's nodes (by name), its settings and its problems. run_graph sends one record\n(or one file) through the graph and answers a trace — per node its status, time and what it changed, arrays\nsummarised — with a `run` id; rerun_node runs one node of that run again with new parameters, writing nothing.\nTo change a graph: set_setting / set_param for a value, add_step / remove_step for a step, add_node for a source or\nsink of its own, add_wire / remove_wire, move_member, rename_node. Each edit is checked first and written at once;\nit answers the files written. Every tool answers {\"error\": \"...\"} instead of raising: the message names the file,\nline and column, and what to use instead.\n",
  "tools": [
   {
    "name": "describe_graph",
@@ -467,6 +467,49 @@
      "result"
     ],
     "title": "remove_wireOutput",
+    "type": "object"
+   }
+  },
+  {
+   "name": "move_member",
+   "description": "Move a member of an op list to another place of its list and write the graph; its lines move with the\ncomment written above it. Answers its new name and the files written (none when it stays where it is).",
+   "inputSchema": {
+    "properties": {
+     "graph": {
+      "description": "Path of the graph's YAML file.",
+      "title": "Graph",
+      "type": "string"
+     },
+     "node": {
+      "description": "A member of an op list, named as describe_graph names it.",
+      "title": "Node",
+      "type": "string"
+     },
+     "index": {
+      "description": "Its place in the list afterwards, from 0.",
+      "title": "Index",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "graph",
+     "node",
+     "index"
+    ],
+    "title": "move_memberArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "object"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "move_memberOutput",
     "type": "object"
    }
   },
@@ -5493,6 +5536,270 @@
     "inline.yaml": "stream: !class:recordstream.core.stream.Stream\n  source: !class:twins.Count {}\n  ops: []\n",
     "streamed.yaml": "counting: !class:twins.Count {stop: 2}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Times {}\n    - !class:twins.Plus {amount: 0.5}\n    - !class:twins.Times {}\ncount: !class:twins.Count {}\n",
     "whole.yaml": "!class:recordstream.core.stream.Stream\nops:\n  - !class:twins.Plus {}\n"
+   }
+  },
+  {
+   "name": "moved",
+   "files": {
+    "moved.yaml": "counting: !class:twins.Count {stop: 2}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Times {}\n    # add a half\n    - !class:twins.Plus\n      amount: 0.5\n    - !class:twins.Times {factor: 3.0}\n",
+    "line.yaml": "stream: !class:recordstream.core.stream.Stream\n  ops: [!class:twins.Times {}, !class:twins.Plus {}]\n"
+   },
+   "calls": [
+    [
+     "move_member",
+     {
+      "graph": "{folder}/moved.yaml",
+      "node": "stream.ops[1]",
+      "index": 2
+     },
+     {
+      "node": "stream.ops[2]",
+      "files": [
+       "{folder}/moved.yaml"
+      ]
+     }
+    ],
+    [
+     "move_member",
+     {
+      "graph": "{folder}/moved.yaml",
+      "node": "stream.ops[2]",
+      "index": 0
+     },
+     {
+      "node": "stream.ops[0]",
+      "files": [
+       "{folder}/moved.yaml"
+      ]
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/moved.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/moved.yaml:stream",
+      "check": [
+       {
+        "node": "stream.ops[0]",
+        "op": "Plus",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "stream.ops[1]",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "stream.ops[2]",
+        "op": "Times",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "stream.ops[0]",
+        "op": "Plus",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "amount": 0.5
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 1.5
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "stream.ops[1]",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 2.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.5
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "stream.ops[2]",
+        "op": "Times",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "factor": 3.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 3.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 9.0
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 9.0
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "move_member",
+     {
+      "graph": "{folder}/moved.yaml",
+      "node": "stream.ops[1]",
+      "index": 1
+     },
+     {
+      "node": "stream.ops[1]",
+      "files": []
+     }
+    ],
+    [
+     "move_member",
+     {
+      "graph": "{folder}/moved.yaml",
+      "node": "counting",
+      "index": 0
+     },
+     {
+      "error": "'counting' is not a member of a list — only a list's members move"
+     }
+    ],
+    [
+     "move_member",
+     {
+      "graph": "{folder}/moved.yaml",
+      "node": "stream.ops[0]",
+      "index": 3
+     },
+     {
+      "error": "stream.ops has 3 members — [3] is no place in it"
+     }
+    ],
+    [
+     "move_member",
+     {
+      "graph": "{folder}/moved.yaml",
+      "node": "stream.ops[5]",
+      "index": 0
+     },
+     {
+      "error": "no member 'stream.ops[5]'"
+     }
+    ],
+    [
+     "move_member",
+     {
+      "graph": "{folder}/moved.yaml",
+      "node": "stream.ops[0]",
+      "index": -1
+     },
+     {
+      "error": "stream.ops has 3 members — [-1] is no place in it"
+     }
+    ],
+    [
+     "move_member",
+     {
+      "graph": "{folder}/line.yaml",
+      "node": "stream.ops[0]",
+      "index": 0
+     },
+     {
+      "node": "stream.ops[0]",
+      "files": []
+     }
+    ],
+    [
+     "move_member",
+     {
+      "graph": "{folder}/line.yaml",
+      "node": "stream.ops[1]",
+      "index": 0
+     },
+     {
+      "error": "{folder}/line.yaml:2:8: stream.ops is written on one line ([…]) — spell it as a block list (one '- ' item per line) to move its members"
+     }
+    ]
+   ],
+   "after": {
+    "line.yaml": "stream: !class:recordstream.core.stream.Stream\n  ops: [!class:twins.Times {}, !class:twins.Plus {}]\n",
+    "moved.yaml": "counting: !class:twins.Count {stop: 2}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    # add a half\n    - !class:twins.Plus\n      amount: 0.5\n    - !class:twins.Times {}\n    - !class:twins.Times {factor: 3.0}\n"
    }
   },
   {
