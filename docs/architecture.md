@@ -3430,18 +3430,22 @@ can be checked as Python checks them: the edited model must not gain a problem, 
 - A member of an op list is added after a member in the list's own style — a `- !class:…` line in a block list,
   `, !class:…` in a one-line `[…]` — and removed with its lines (a comment written above it goes with it) or its
   text and one comma; the last member of a block list leaves `ops: []`. The members after it take the next places.
-- A wire from a card written inside another card's slot is refused: Python first moves that card out to a
-  top-level key and renames it, which this server does not do. So is a wire into a record entry of the contract.
+- A wire from a card written inside another card's slot moves that card out first: to a top-level key named after
+  its class (`count`, `count_2` …, the rule of `add_node`), inserted directly above the key it was written under,
+  its text kept whole and dedented, comments included; the slot then reads `!ref:<key>`. Removing such a wire moves
+  the card out the same way and drops the slot (and `delivered:` with its last entry), so both cards stay. A card
+  inside a list or a plain mapping is refused in Python's words. A wire into a record entry of the contract is
+  refused.
 
 **Consequences.** The Rust server serves every tool `recordstream-mcp` serves, held to the Python answers by the
-cases `add_node`, `add_wire`, `remove_wire` and `members` of `tests/mcp_rust_references.py`. Two of those answers needed
-the crates to build as Python builds: a mandatory slot left out is built with its default (confluid), and a
-`Stream` is a `Source`, so one stream feeds another's `source:`.
+cases `add_node`, `add_wire`, `remove_wire`, `moved_out` and `members` of `tests/mcp_rust_references.py`. Two of
+those answers needed the crates to build as Python builds: a mandatory slot left out is built with its default
+(confluid), and a `Stream` is a `Source`, so one stream feeds another's `source:`.
 
 **Example.** `rust/recordstream/tests/test_mcp.rs::a_wire_is_saved_as_a_reference_in_the_slot_it_enters`. Usage:
 [`rust.md`](rust.md).
 
-**What you may change.** Moving a card out of a slot, a wire into a record entry, moving a member. Not: a wire
+**What you may change.** A wire into a record entry, moving a member. Not: a wire
 written without checking that the edited model draws it, a card key that a constructor parameter of another card
 takes, an answer that differs from Python's without a row in `docs/rust.md`. Pins:
 `rust/recordstream/tests/test_mcp.rs`, `tests/test_mcp_rust_references.py`.

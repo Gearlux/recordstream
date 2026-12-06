@@ -758,6 +758,61 @@ pub(crate) fn top_key_line(text: &str, root: &Node, key: &str) -> Option<usize> 
     Some(line)
 }
 
+/// `block` with up to `by` leading spaces taken off every line (`dedent`): a line indented less
+/// loses what it has, so the rest keep their relative indentation.
+fn dedent(block: &str, by: usize) -> String {
+    block
+        .split_inclusive('\n')
+        .map(|line| {
+            let spaces = line.len() - line.trim_start_matches(' ').len();
+            &line[spaces.min(by)..]
+        })
+        .collect()
+}
+
+/// The edits moving what `mapping` holds under `slot` — a card written inside another card's
+/// slot — out to a top-level key `new_key` inserted at the 0-based line `above`
+/// (`hoist_edits`): its text kept whole, the lines after its first dedented by the slot's column.
+/// The slot then reads `!ref:<new_key>` (`keep_slot`) or is taken out.
+pub(crate) fn hoist_edits(
+    text: &str,
+    mapping: &Node,
+    slot: &str,
+    new_key: &str,
+    above: usize,
+    keep_slot: bool,
+) -> Option<Vec<Edit>> {
+    let (key, value) = pair(mapping, slot)?;
+    let start = value.tag_at.unwrap_or(value.start);
+    let stop = if line_of(text, start) == line_of(text, content_end(value)) {
+        content_end(value)
+    } else {
+        let stop = after_line(text, last_content_line(text, value));
+        if text[..stop].ends_with('\n') {
+            stop - 1
+        } else {
+            stop
+        }
+    };
+    let moved = match text[start..stop].split_once('\n') {
+        Some((first, rest)) => format!("{new_key}: {first}\n{}\n", dedent(rest, key.col - 1)),
+        None => format!("{new_key}: {}\n", &text[start..stop]),
+    };
+    let at = line_start(text, above);
+    let mut edits = vec![(at, at, moved)];
+    if keep_slot {
+        edits.push(replace_value_edit(
+            text,
+            key,
+            value,
+            &format!("!ref:{new_key}"),
+        ));
+    } else {
+        edits.push(cut_pair_edit(text, mapping, slot)?);
+    }
+    Some(edits)
+}
+
 /// The edit inserting `lines` BEFORE the 0-based `line`.
 pub(crate) fn insert_lines_edit(text: &str, line: usize, lines: &[String]) -> Edit {
     let at = line_start(text, line);

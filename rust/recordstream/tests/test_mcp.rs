@@ -512,60 +512,29 @@ fn a_parameter_the_class_does_not_have_keeps_the_run() {
     assert_eq!(again["result"][0]["number"]["value"], json!(10.0));
 }
 
-// no Python twin: Python moves a card written inside a slot out to a top-level key first, and
-// saves a wire into a record entry of the root (docs/rust.md, "Where it differs")
+// no Python twin: Python saves a wire into a record entry of the root (docs/rust.md, "Where it
+// differs")
 #[test]
-fn a_wire_the_rust_server_cannot_spell_is_refused_and_nothing_is_written() {
+fn a_wire_into_a_record_entry_of_the_root_is_refused_and_nothing_is_written() {
     let made = folder();
-    let nested = made.join("nested.yaml");
-    let text = "total: !class:twins.Total\n  source: !class:twins.Count {stop: 4}\n\
-                other: !class:twins.Total {}\n";
-    std::fs::write(&nested, text).unwrap();
     let rooted = made.join("rooted.yaml");
     let root = "stream: !class:recordstream.core.stream.Stream\n  ops: [!class:twins.Label {}]\n\
                 contract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n\
                 \x20 outputs: {stream: Stream}\n  records: {label: Any}\n  delivered:\n\
                 \x20   stream: !ref:stream\n";
     std::fs::write(&rooted, root).unwrap();
-    let mut server = Server::new();
-    let mut call = |tool: &str, graph: &Path, ends: [&str; 4]| {
-        let answer = server
-            .call_tool(
-                tool,
-                &json!({"graph": graph.to_string_lossy(), "source": ends[0], "source_socket": ends[1],
-                        "target": ends[2], "target_socket": ends[3]}),
-            )
-            .unwrap();
-        answer["error"].as_str().unwrap_or_default().to_owned()
-    };
-    assert_eq!(
-        call(
+    let answer = Server::new()
+        .call_tool(
             "add_wire",
-            &nested,
-            ["total.source", "stream", "other", "source"]
-        ),
-        "The editor can't save a wire from total.source yet: it is written inside total — the \
-         Rust server does not move a card out of a slot"
-    );
+            &json!({"graph": rooted.to_string_lossy(), "source": "stream.ops[0]", "source_socket": "label",
+                    "target": "contract", "target_socket": "label"}),
+        )
+        .unwrap();
     assert_eq!(
-        call(
-            "remove_wire",
-            &nested,
-            ["total.source", "stream", "total", "source"]
-        ),
-        "The editor can't save this yet: total.source is written inside total — the Rust server \
-         does not move a card out of a slot"
-    );
-    assert_eq!(
-        call(
-            "add_wire",
-            &rooted,
-            ["stream.ops[0]", "label", "contract", "label"]
-        ),
+        answer["error"],
         "The editor can't save the wire into contract.label yet: a record entry of the graph's \
          root is read from the stream it delivers — the Rust server does not write that wire"
     );
-    assert_eq!(std::fs::read_to_string(&nested).unwrap(), text);
     assert_eq!(std::fs::read_to_string(&rooted).unwrap(), root);
 }
 
@@ -694,4 +663,12 @@ fn a_wire_is_removed_by_its_four_ends() {
 #[test]
 fn a_member_of_an_op_list_is_added_and_removed_in_the_lists_own_style() {
     replay("members");
+}
+
+// Python: mcp_rust_references.py case "moved_out" (test_flow_document_wires.py::
+// TestTheMovedOutCardIsNamedAfterItsClass, TestTheMovedCardKeepsItsPlace::
+// test_the_wrapped_text_moves_whole_and_dedented, TestRemoving)
+#[test]
+fn a_card_inside_a_slot_moves_out_when_a_wire_leaves_it() {
+    replay("moved_out");
 }

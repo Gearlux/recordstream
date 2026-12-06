@@ -262,13 +262,12 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | what the model draws | every wire | no stream box's feed wires, no `values` card of a top-level mapping, no gates or outcome sockets, no record entry delivered by key, no host wire into a source's parameter, no alias of an object written twice, no subgraph |
 | a parameter confluid hands a top-level key by its name (`set_param`) | refused, naming the key | not checked |
 | `run_graph` with `file` | the file read by a registered format | refused: the crate reads no format |
-| a wire from a card written inside another card's slot (`add_wire`, `remove_wire`) | the card moved out to a top-level key named after its class, then wired, or the slot dropped | refused: `The editor can't save a wire from <card> yet: it is written inside <owner> — the Rust server does not move a card out of a slot` |
 | a wire into a record entry of the graph's contract (`add_wire`) | `delivered: {<entry>: <key>}`, the key read off the stream it delivers | refused: `… a record entry of the graph's root is read from the stream it delivers — the Rust server does not write that wire` |
 | the MCP protocol | the SDK's: the `initialize` handshake and the stateless one | the `initialize` handshake (2024-11-05 to 2025-11-25) |
 
 ## What is not there yet
 
-A wire that moves a card out of a slot, a wire into a record entry of the contract, moving a member of an op list,
+A wire into a record entry of the contract, moving a member of an op list,
 a trace of a subgraph, subgraphs, steps that make several records of one, workers, compute tracks, sources and
 storage.
 

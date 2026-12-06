@@ -78,12 +78,11 @@ then serves the graph tools to an AI client over stdio.
 - A trace checks the entries an op declares (`Op::consumes`, `Op::produces`); the kernel has no
   gates or reports to check. `in_place` is always `false`, and `changed` compares values. The MCP
   server reads no file as a record.
-- A wire from a card written inside another card's slot is refused: Python first moves that card
-  out to a top-level key. So is a wire into a record entry of the graph's contract.
+- A wire into a record entry of the graph's contract is refused.
 
 ## What is not here yet
 
-Moving a card out of a slot, moving a member of an op list, subgraphs, steps that make several
+Moving a member of an op list, subgraphs, steps that make several
 records of one, workers, compute tracks, the sources a dataset is read from, and storage.
 
 ## Checks

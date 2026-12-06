@@ -9,9 +9,12 @@
 //! exactly that wire. A member of an op list (`stream.ops[1]`) is written in the list's own
 //! style, and the members after it take the next places.
 //!
-//! Not here, refused naming why: a wire from a card written inside another card's slot (Python
-//! moves that card out to a top-level key first), a wire into a record entry of the contract,
-//! and a card added with a wire or into a runnable's slot.
+//! A wire from a card written inside another card's slot first moves that card out to a
+//! top-level key named after its class, directly above the key it was written under; removing
+//! such a wire moves it out too, and drops the slot.
+//!
+//! Not here, refused naming why: a wire into a record entry of the contract, and a card added
+//! with a wire or into a runnable's slot.
 
 use std::path::{Path, PathBuf};
 
@@ -27,7 +30,7 @@ use crate::session::read_text;
 use crate::value::Value;
 use crate::yamltext::{
     apply, cut_entry_edit, cut_pair_edit, dash_line, drop_item_edit, first_line, flow_style,
-    insert_lines_edit, line_of, line_start, located, pair_stop_line, set_entry_edits,
+    hoist_edits, insert_lines_edit, line_of, line_start, located, pair_stop_line, set_entry_edits,
     set_marker_edit, top_key_line, Edit, Node, Yaml,
 };
 
@@ -429,9 +432,11 @@ pub(crate) fn add_wire(
         .unwrap_or_default()
         .iter()
         .any(|(key, _)| key.scalar() == Some(source));
-    if !top {
-        refuse_nested(&model, source)?;
-    }
+    let moved = if top {
+        None
+    } else {
+        Some(movable(&model, source)?)
+    };
     let first = choose_output(producer, &accepted);
     if first.as_ref().map(|first| first.name.as_str()) != Some(source_socket) {
         let only = first.map_or_else(|| "none".to_owned(), |first| first.name);
@@ -440,48 +445,82 @@ pub(crate) fn add_wire(
              can be wired into it."
         )));
     }
-    let marker = marker_of(root.as_ref(), graph, target)?;
-    let reference = format!("!ref:{source}");
-    let edits: Vec<Edit> = if taker.kind == "contract" {
-        set_entry_edits(&text, marker, "delivered", target_socket, &reference)
-    } else {
-        set_marker_edit(&text, marker, target_socket, &reference).map(|edit| vec![edit])
+    // a card written inside a slot moves out first, to a key named after its class
+    let mut edits: Vec<Edit> = Vec::new();
+    let mut name = source.to_owned();
+    if let Some((owner, slot)) = moved {
+        name = free_key(&producer.class_path, root.as_ref(), Some(&model));
+        edits = hoist(
+            &text,
+            root.as_ref(),
+            graph,
+            owner,
+            slot,
+            source,
+            &name,
+            true,
+        )?;
     }
-    .map_err(Error::Value)?;
+    let marker = marker_of(root.as_ref(), graph, target)?;
+    let reference = format!("!ref:{name}");
+    edits.extend(
+        if taker.kind == "contract" {
+            set_entry_edits(&text, marker, "delivered", target_socket, &reference)
+        } else {
+            set_marker_edit(&text, marker, target_socket, &reference).map(|edit| vec![edit])
+        }
+        .map_err(Error::Value)?,
+    );
     let patched = apply(&text, &edits);
     let what = format!("the wire {source}.{source_socket} → {target}.{target_socket}");
     check(graph, Some(&patched), None, &what, &taker.loc, &[])?;
     let after = derive(graph, Some(&patched))?;
-    if !drawn(&after, (source, source_socket, target, target_socket)) {
+    if !drawn(&after, (&name, source_socket, target, target_socket)) {
         return Err(Error::Value(WIRE_NOT_YET.to_owned()));
     }
-    Ok((
-        source.to_owned(),
-        written(graph, &patched)?.into_iter().collect(),
-    ))
+    Ok((name, written(graph, &patched)?.into_iter().collect()))
 }
 
-/// Refuse a wire from a card that is no top-level key (`_movable`): one inside a list or a plain
-/// mapping in Python's words; one written in another card's slot because Python moves it out to
-/// a top-level key first, which this server does not do.
-fn refuse_nested(model: &Model, name: &str) -> Result<(), Error> {
+/// The edits moving the card `source`, written in the slot `slot` of the card `owner`, out to
+/// the top-level key `name` directly above the key it was written under (`hoist_edits`): its
+/// slot then reads `!ref:<name>` (`keep_slot`) or is taken out.
+#[allow(clippy::too_many_arguments)]
+fn hoist(
+    text: &str,
+    root: Option<&Node>,
+    graph: &Path,
+    owner: &str,
+    slot: &str,
+    source: &str,
+    name: &str,
+    keep_slot: bool,
+) -> Result<Vec<Edit>, Error> {
+    let mapping = marker_of(root, graph, owner)?;
+    let above = root
+        .and_then(|root| top_key_line(text, root, head(source)))
+        .ok_or_else(|| Error::Value(WIRE_NOT_YET.to_owned()))?;
+    hoist_edits(text, mapping, slot, name, above, keep_slot)
+        .ok_or_else(|| Error::Value(WIRE_NOT_YET.to_owned()))
+}
+
+/// `(owner, slot)` of a card written in a single slot of another card — the card a wire from it
+/// moves out (`_movable`) — or the refusal saying why it cannot move: it sits inside a list, or
+/// in a plain mapping.
+fn movable<'a>(model: &Model, name: &'a str) -> Result<(&'a str, &'a str), Error> {
     if let Some(close) = name.find(']') {
         return Err(Error::Value(format!(
             "The editor can't save a wire from {name} yet: it sits inside a list ({}).",
             &name[..=close]
         )));
     }
-    let owner = name.rsplit_once('.').map_or("", |(owner, _)| owner);
+    let (owner, slot) = name.rsplit_once('.').unwrap_or(("", name));
     if model.node(owner).map_or(true, |owner| owner.loc.is_empty()) {
         return Err(Error::Value(format!(
             "The editor can't save a wire from {name} yet: it sits in a plain mapping ({owner}), \
              not in a card's slot."
         )));
     }
-    Err(Error::Value(format!(
-        "The editor can't save a wire from {name} yet: it is written inside {owner} — the Rust \
-         server does not move a card out of a slot"
-    )))
+    Ok((owner, slot))
 }
 
 /// Take the wire `source.source_socket → target.target_socket` out and write it
@@ -543,8 +582,8 @@ pub(crate) fn remove_wire(
     };
     let mapping = mapping.filter(|mapping| mapping.pairs().is_some());
     let held = mapping.and_then(|mapping| mapping.get(target_socket));
-    let commit = |edit: Edit| -> Result<Vec<PathBuf>, Error> {
-        let patched = apply(&text, &[edit]);
+    let commit = |edits: Vec<Edit>| -> Result<Vec<PathBuf>, Error> {
+        let patched = apply(&text, &edits);
         check(graph, Some(&patched), None, &what, &taker.loc, &allow)?;
         Ok(written(graph, &patched)?.into_iter().collect())
     };
@@ -556,7 +595,9 @@ pub(crate) fn remove_wire(
                 .and_then(|held| held.tag.as_deref())
                 .is_some_and(|tag| tag.starts_with("!ref:"));
             if reads {
-                return commit(cut_entry_edit(&text, marker, param, entry).map_err(Error::Value)?);
+                return commit(vec![
+                    cut_entry_edit(&text, marker, param, entry).map_err(Error::Value)?
+                ]);
             }
         }
     }
@@ -569,15 +610,29 @@ pub(crate) fn remove_wire(
         format!("{target}.{target_socket}")
     };
     if source == inside {
-        return Err(Error::Value(format!(
-            "The editor can't save this yet: {source} is written inside {target} — the Rust server \
-             does not move a card out of a slot"
-        )));
+        // the card written inside the slot moves out to a top-level key, and the slot goes
+        let card = model_node(&model, source)?;
+        let name = free_key(&card.class_path, root.as_ref(), Some(&model));
+        let above = root
+            .as_ref()
+            .and_then(|root| top_key_line(&text, root, head(source)))
+            .ok_or_else(|| Error::Value(WIRE_NOT_YET.to_owned()))?;
+        let mut edits = hoist_edits(&text, mapping, target_socket, &name, above, false)
+            .ok_or_else(|| Error::Value(WIRE_NOT_YET.to_owned()))?;
+        if delivered && mapping.pairs().is_some_and(|pairs| pairs.len() == 1) {
+            edits.truncate(1);
+            edits.extend(cut_pair_edit(&text, marker, "delivered"));
+        }
+        return commit(edits);
     }
     if delivered {
-        return commit(
-            cut_entry_edit(&text, marker, "delivered", target_socket).map_err(Error::Value)?,
-        );
+        return commit(vec![cut_entry_edit(
+            &text,
+            marker,
+            "delivered",
+            target_socket,
+        )
+        .map_err(Error::Value)?]);
     }
     if held
         .tag
@@ -585,7 +640,7 @@ pub(crate) fn remove_wire(
         .is_some_and(|tag| tag.starts_with("!ref:"))
     {
         if let Some(edit) = cut_pair_edit(&text, mapping, target_socket) {
-            return commit(edit);
+            return commit(vec![edit]);
         }
     }
     Err(Error::Value(WIRE_NOT_YET.to_owned()))

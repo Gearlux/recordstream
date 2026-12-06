@@ -4626,6 +4626,149 @@
    }
   },
   {
+   "name": "moved_out",
+   "files": {
+    "nested.yaml": "# the file's own comment\ncounting: !class:twins.Count {}\ntotal: !class:twins.Total\n  source: !class:twins.Count {stop: 4}\nother: !class:twins.Total {}\nthird: !class:twins.Total {}\n# about the block total\nblock: !class:twins.Total\n  source: !class:twins.Count\n    # how far it counts\n    stop: 3\n",
+    "inside.yaml": "# the file's own comment\ncounting: !class:twins.Count {}\ntotal: !class:twins.Total\n  source: !class:twins.Count {stop: 4}\nother: !class:twins.Total {}\nthird: !class:twins.Total {}\n# about the block total\nblock: !class:twins.Total\n  source: !class:twins.Count\n    # how far it counts\n    stop: 3\n",
+    "delivered.yaml": "counting: !class:twins.Count {}\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  outputs: {stream: Stream}\n  delivered:\n    stream: !class:recordstream.core.stream.Stream\n      source: !ref:counting\n"
+   },
+   "calls": [
+    [
+     "add_wire",
+     {
+      "graph": "{folder}/nested.yaml",
+      "source": "total.source",
+      "source_socket": "stream",
+      "target": "other",
+      "target_socket": "source"
+     },
+     {
+      "node": "count",
+      "files": [
+       "{folder}/nested.yaml"
+      ]
+     }
+    ],
+    [
+     "add_wire",
+     {
+      "graph": "{folder}/nested.yaml",
+      "source": "block.source",
+      "source_socket": "stream",
+      "target": "third",
+      "target_socket": "source"
+     },
+     {
+      "node": "count_2",
+      "files": [
+       "{folder}/nested.yaml"
+      ]
+     }
+    ],
+    [
+     "remove_wire",
+     {
+      "graph": "{folder}/inside.yaml",
+      "source": "total.source",
+      "source_socket": "stream",
+      "target": "total",
+      "target_socket": "source"
+     },
+     {
+      "files": [
+       "{folder}/inside.yaml"
+      ]
+     }
+    ],
+    [
+     "remove_wire",
+     {
+      "graph": "{folder}/delivered.yaml",
+      "source": "contract.delivered.stream",
+      "source_socket": "stream",
+      "target": "contract",
+      "target_socket": "stream"
+     },
+     {
+      "files": [
+       "{folder}/delivered.yaml"
+      ]
+     }
+    ],
+    [
+     "describe_graph",
+     {
+      "graph": "{folder}/nested.yaml"
+     },
+     {
+      "graph": "nested",
+      "file": "{folder}/nested.yaml",
+      "settings_file": "{folder}/nested.settings.yaml",
+      "mode": "editable",
+      "nodes": [
+       {
+        "node": "counting",
+        "class": "twins.Count",
+        "params": [
+         "stop"
+        ]
+       },
+       {
+        "node": "count",
+        "class": "twins.Count",
+        "params": [
+         "stop"
+        ]
+       },
+       {
+        "node": "total",
+        "class": "twins.Total",
+        "params": [
+         "start"
+        ]
+       },
+       {
+        "node": "other",
+        "class": "twins.Total",
+        "params": [
+         "start"
+        ]
+       },
+       {
+        "node": "third",
+        "class": "twins.Total",
+        "params": [
+         "start"
+        ]
+       },
+       {
+        "node": "count_2",
+        "class": "twins.Count",
+        "params": [
+         "stop"
+        ]
+       },
+       {
+        "node": "block",
+        "class": "twins.Total",
+        "params": [
+         "start"
+        ]
+       }
+      ],
+      "settings": [],
+      "set": {},
+      "problems": []
+     }
+    ]
+   ],
+   "after": {
+    "delivered.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  outputs: {stream: Stream}\n",
+    "inside.yaml": "# the file's own comment\ncounting: !class:twins.Count {}\ncount: !class:twins.Count {stop: 4}\ntotal: !class:twins.Total\nother: !class:twins.Total {}\nthird: !class:twins.Total {}\n# about the block total\nblock: !class:twins.Total\n  source: !class:twins.Count\n    # how far it counts\n    stop: 3\n",
+    "nested.yaml": "# the file's own comment\ncounting: !class:twins.Count {}\ncount: !class:twins.Count {stop: 4}\ntotal: !class:twins.Total\n  source: !ref:count\nother: !class:twins.Total {source: !ref:count }\nthird: !class:twins.Total {source: !ref:count_2 }\ncount_2: !class:twins.Count\n  # how far it counts\n  stop: 3\n# about the block total\nblock: !class:twins.Total\n  source: !ref:count_2\n"
+   }
+  },
+  {
    "name": "members",
    "files": {
     "streamed.yaml": "counting: !class:twins.Count {stop: 2}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Times {}\n    - !class:twins.Plus {amount: 0.5}\n",

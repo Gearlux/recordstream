@@ -318,6 +318,30 @@ contract: !class:recordstream.ops.contract.GraphContract
   name: counted
   outputs: {stream: Stream}
 """
+#: Cards written inside a slot: a wire from one moves it out to a top-level key named after its class.
+NESTED = """\
+# the file's own comment
+counting: !class:twins.Count {}
+total: !class:twins.Total
+  source: !class:twins.Count {stop: 4}
+other: !class:twins.Total {}
+third: !class:twins.Total {}
+# about the block total
+block: !class:twins.Total
+  source: !class:twins.Count
+    # how far it counts
+    stop: 3
+"""
+#: A contract delivered a stream written inside its ``delivered:``.
+DELIVERED_INSIDE = """\
+counting: !class:twins.Count {}
+contract: !class:recordstream.ops.contract.GraphContract
+  name: counted
+  outputs: {stream: Stream}
+  delivered:
+    stream: !class:recordstream.core.stream.Stream
+      source: !ref:counting
+"""
 #: The documents whose model is kept, by name: the cases' graphs, and one for each problem a model finds.
 MODELS = {
     "numbers": NUMBERS,
@@ -608,6 +632,20 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
                 ("remove_wire", _wire(wiring, "stream.ops[0]", "op", "stream", "ops[0]")),
                 ("remove_wire", _wire(wiring, "stream.ops[0]", "label", "stream.ops[1]", "label")),
                 ("remove_wire", _wire(f"{FOLDER}/delivering.yaml", "stream", "stream", "contract", "stream")),
+            ],
+        ),
+        (
+            "moved_out",
+            {"nested.yaml": NESTED, "inside.yaml": NESTED, "delivered.yaml": DELIVERED_INSIDE},
+            [
+                ("add_wire", _wire(f"{FOLDER}/nested.yaml", "total.source", "stream", "other", "source")),
+                ("add_wire", _wire(f"{FOLDER}/nested.yaml", "block.source", "stream", "third", "source")),
+                ("remove_wire", _wire(f"{FOLDER}/inside.yaml", "total.source", "stream", "total", "source")),
+                (
+                    "remove_wire",
+                    _wire(f"{FOLDER}/delivered.yaml", "contract.delivered.stream", "stream", "contract", "stream"),
+                ),
+                ("describe_graph", {"graph": f"{FOLDER}/nested.yaml"}),
             ],
         ),
         (
