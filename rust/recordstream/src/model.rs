@@ -263,7 +263,11 @@ impl Model {
             else {
                 continue;
             };
-            if entry.slots.iter().any(|slot| slot.mandatory) {
+            if entry
+                .slots
+                .iter()
+                .any(|slot| slot.mandatory && !slot.has_default)
+            {
                 continue; // no object of the class is made without it (`cls()` refused)
             }
             let names = entry

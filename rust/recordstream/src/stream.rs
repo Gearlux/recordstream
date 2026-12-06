@@ -24,7 +24,14 @@ pub trait Source: Send + Sync {
 }
 
 /// A source's records, each run through `ops` in order; an op that drops a record drops it.
-#[configurable(name = "recordstream.core.stream.Stream", category = "engine")]
+///
+/// A stream is a source too, as Python's is (its `source` is any iterable): wired into another
+/// stream's `source:`, it hands on the records its ops made.
+#[configurable(
+    name = "recordstream.core.stream.Stream",
+    category = "engine",
+    implements(Source)
+)]
 #[derive(Debug, Default)]
 pub struct Stream {
     /// Where the records come from.
@@ -63,6 +70,12 @@ impl Stream {
             read,
             flow: Flow::linear(steps)?,
         })
+    }
+}
+
+impl Source for Stream {
+    fn records(&mut self) -> Result<Box<dyn Iterator<Item = Result<Record, Error>> + Send>, Error> {
+        Ok(Box::new(Stream::records(self)?))
     }
 }
 

@@ -695,39 +695,3 @@ fn a_wire_is_removed_by_its_four_ends() {
 fn a_member_of_an_op_list_is_added_and_removed_in_the_lists_own_style() {
     replay("members");
 }
-
-// no Python twin: Python builds a card whose `Mandatory` slot is left out (with its default) and
-// takes a Stream as a source; Rust confluid refuses both when the edit is checked (docs/rust.md,
-// "Where it differs")
-#[test]
-fn a_card_rust_confluid_does_not_build_refuses_the_wire_edit() {
-    let made = folder();
-    let graph = made.join("wired.yaml");
-    let text =
-        "counting: !class:twins.Count {}\ntotal: !class:twins.Total\n  source: !ref:counting\n\
-                stream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n";
-    std::fs::write(&graph, text).unwrap();
-    let mut server = Server::new();
-    let mut call = |tool: &str, ends: [&str; 4]| {
-        let answer = server
-            .call_tool(
-                tool,
-                &json!({"graph": graph.to_string_lossy(), "source": ends[0], "source_socket": ends[1],
-                        "target": ends[2], "target_socket": ends[3]}),
-            )
-            .unwrap();
-        answer["error"].as_str().unwrap_or_default().to_owned()
-    };
-    let removed = call("remove_wire", ["counting", "stream", "total", "source"]);
-    assert!(
-        removed
-            .contains("mandatory parameter 'source' must be explicitly supplied for 'twins.Total'"),
-        "{removed}"
-    );
-    let added = call("add_wire", ["stream", "stream", "total", "source"]);
-    assert!(
-        added.contains("does not implement 'dyn recordstream::stream::Source'"),
-        "{added}"
-    );
-    assert_eq!(std::fs::read_to_string(&graph).unwrap(), text);
-}

@@ -118,7 +118,7 @@ fn main() -> Result<(), Error> {
   the graph does, `stream.ops[0]`. Every object at the top of the document is built, a contract
   apart, so `source: !ref:counting` is the object under `counting`. A source implements `Source`
   and registers with `implements(recordstream::Source)`; `Stream::records()` runs its records
-  through the ops.
+  through the ops. A `Stream` is a `Source` too, so one stream can be another's `source:`.
 - A `contract:` beside the flow is read and never built. What it declares is checked when a graph
   is edited: each slot's kind is a graph slot kind or a registered item type, and no name has two
   places. A domain crate registers its item types with `register_item::<T>()`.
@@ -264,8 +264,6 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | `run_graph` with `file` | the file read by a registered format | refused: the crate reads no format |
 | a wire from a card written inside another card's slot (`add_wire`, `remove_wire`) | the card moved out to a top-level key named after its class, then wired, or the slot dropped | refused: `The editor can't save a wire from <card> yet: it is written inside <owner> — the Rust server does not move a card out of a slot` |
 | a wire into a record entry of the graph's contract (`add_wire`) | `delivered: {<entry>: <key>}`, the key read off the stream it delivers | refused: `… a record entry of the graph's root is read from the stream it delivers — the Rust server does not write that wire` |
-| a card whose `Mandatory` slot is left out, as after `remove_wire` | built with the slot's default | refused in Rust confluid's words: `mandatory parameter '<slot>' must be explicitly supplied for '<class>'` |
-| a `Stream` wired into a source slot (`add_wire`) | a source | refused: the Rust `Stream` is no `Source` (`does not implement 'dyn recordstream::stream::Source'`) |
 | the MCP protocol | the SDK's: the `initialize` handshake and the stateless one | the `initialize` handshake (2024-11-05 to 2025-11-25) |
 
 ## What is not there yet

@@ -4380,13 +4380,13 @@
      "add_wire",
      {
       "graph": "{folder}/wiring.yaml",
-      "source": "other",
+      "source": "stream",
       "source_socket": "stream",
       "target": "total",
       "target_socket": "source"
      },
      {
-      "node": "other",
+      "node": "stream",
       "files": [
        "{folder}/wiring.yaml"
       ]
@@ -4512,7 +4512,7 @@
     "delivering.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  outputs: {stream: Stream}\n  delivered:\n    stream: !ref:stream\n",
     "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n",
     "whole.yaml": "!class:recordstream.core.stream.Stream\nops:\n  - !class:twins.Times {}\n",
-    "wiring.yaml": "counting: !class:twins.Count {stop: 2}\nother: !class:twins.Count {stop: 4}\ntotal: !class:twins.Total\n  source: !ref:other\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:other\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Needs {}\n"
+    "wiring.yaml": "counting: !class:twins.Count {stop: 2}\nother: !class:twins.Count {stop: 4}\ntotal: !class:twins.Total\n  source: !ref:stream\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:other\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Needs {}\n"
    }
   },
   {
@@ -4543,11 +4543,26 @@
       "graph": "{folder}/wiring.yaml",
       "source": "counting",
       "source_socket": "stream",
-      "target": "stream",
+      "target": "total",
       "target_socket": "source"
      },
      {
-      "error": "counting.stream → stream.source is not a wire of this graph"
+      "files": [
+       "{folder}/wiring.yaml"
+      ]
+     }
+    ],
+    [
+     "remove_wire",
+     {
+      "graph": "{folder}/wiring.yaml",
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "total",
+      "target_socket": "source"
+     },
+     {
+      "error": "counting.stream → total.source is not a wire of this graph"
      }
     ],
     [
@@ -4607,7 +4622,7 @@
    ],
    "after": {
     "delivering.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  outputs: {stream: Stream}\n",
-    "wiring.yaml": "counting: !class:twins.Count {stop: 2}\nother: !class:twins.Count {stop: 4}\ntotal: !class:twins.Total\n  source: !ref:counting\nstream: !class:recordstream.core.stream.Stream\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Needs {}\n"
+    "wiring.yaml": "counting: !class:twins.Count {stop: 2}\nother: !class:twins.Count {stop: 4}\ntotal: !class:twins.Total\nstream: !class:recordstream.core.stream.Stream\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Needs {}\n"
    }
   },
   {

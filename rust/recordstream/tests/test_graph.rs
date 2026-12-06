@@ -380,6 +380,14 @@ fn a_streams_records_run_through_its_ops_in_order() {
     assert_eq!(streamed(text), vec![1.0, 3.0, 5.0]);
 }
 
+/// No Python twin: Python's `Stream` takes any iterable as its source, a stream included
+/// (`core/stream.py`, `Stream`).
+#[test]
+fn a_stream_is_the_source_of_another_stream() {
+    let text = "!class:recordstream.core.stream.Stream\nsource: !class:recordstream.core.stream.Stream\n  source: !class:tests.Count {stop: 3}\n  ops: [!class:tests.Times {}]\nops:\n  - !class:tests.Plus {}\n";
+    assert_eq!(streamed(text), vec![1.0, 3.0, 5.0]);
+}
+
 /// `test_typed_flow.py::TestOneExecutor.test_an_empty_ops_list_is_the_identity`
 #[test]
 fn a_stream_without_ops_yields_its_sources_records() {

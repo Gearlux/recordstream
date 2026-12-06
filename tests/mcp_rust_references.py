@@ -583,7 +583,7 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
                 ("add_wire", _wire(wiring, "stream.ops[0]", "record", "stream.ops[1]", "record")),
                 ("add_wire", _wire(wiring, "stream.ops[0]", "op", "total", "source")),
                 ("add_wire", _wire(wiring, "stream.ops[0]", "label", "total", "source")),
-                ("add_wire", _wire(wiring, "other", "stream", "total", "source")),
+                ("add_wire", _wire(wiring, "stream", "stream", "total", "source")),
                 ("add_wire", _wire(f"{FOLDER}/delivering.yaml", "stream", "stream", "contract", "stream")),
                 ("add_wire", _wire(f"{FOLDER}/delivering.yaml", "counting", "stream", "contract", "name")),
                 ("add_wire", _wire(numbers, "first", "record", "then", "record")),
@@ -602,7 +602,8 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
             },
             [
                 ("remove_wire", _wire(wiring, "counting", "stream", "stream", "source")),
-                ("remove_wire", _wire(wiring, "counting", "stream", "stream", "source")),
+                ("remove_wire", _wire(wiring, "counting", "stream", "total", "source")),
+                ("remove_wire", _wire(wiring, "counting", "stream", "total", "source")),
                 ("remove_wire", _wire(wiring, "stream.ops[0]", "record", "stream.ops[1]", "record")),
                 ("remove_wire", _wire(wiring, "stream.ops[0]", "op", "stream", "ops[0]")),
                 ("remove_wire", _wire(wiring, "stream.ops[0]", "label", "stream.ops[1]", "label")),

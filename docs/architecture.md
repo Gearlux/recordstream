@@ -3434,9 +3434,9 @@ can be checked as Python checks them: the edited model must not gain a problem, 
   top-level key and renames it, which this server does not do. So is a wire into a record entry of the contract.
 
 **Consequences.** The Rust server serves every tool `recordstream-mcp` serves, held to the Python answers by the
-cases `add_node`, `add_wire`, `remove_wire` and `members` of `tests/mcp_rust_references.py`. Where Rust confluid
-builds differently the edit is refused, a row of `docs/rust.md`: a card whose `Mandatory` slot is left out (Python
-builds it with the default), a `Stream` wired into a source slot (the Rust `Stream` is no `Source`).
+cases `add_node`, `add_wire`, `remove_wire` and `members` of `tests/mcp_rust_references.py`. Two of those answers needed
+the crates to build as Python builds: a mandatory slot left out is built with its default (confluid), and a
+`Stream` is a `Source`, so one stream feeds another's `source:`.
 
 **Example.** `rust/recordstream/tests/test_mcp.rs::a_wire_is_saved_as_a_reference_in_the_slot_it_enters`. Usage:
 [`rust.md`](rust.md).
