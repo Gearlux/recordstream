@@ -28,6 +28,8 @@ pub(crate) struct Node {
     /// Its first and one-past-last byte in the text.
     pub(crate) start: usize,
     pub(crate) end: usize,
+    /// Whether it is a scalar written plain: neither quoted nor a block scalar.
+    pub(crate) plain: bool,
 }
 
 impl Node {
@@ -45,6 +47,14 @@ impl Node {
             Yaml::Map(pairs) => Some(pairs),
             _ => None,
         }
+    }
+
+    /// Whether it reads as null: an untagged plain scalar `null`, `~` or nothing (PyYAML's
+    /// resolver); a quoted `'null'` is a text.
+    pub(crate) fn is_null(&self) -> bool {
+        self.plain
+            && self.tag.is_none()
+            && matches!(self.scalar(), Some("" | "~" | "null" | "Null" | "NULL"))
     }
 
     /// The value under the scalar key `key` of a mapping.
@@ -125,6 +135,7 @@ fn node(events: &[(Event<'_>, Span)], place: &mut usize, bytes: &[usize], text: 
             .map(|tag| format!("{}{}", tag.handle, tag.suffix)),
         _ => None,
     };
+    let plain = matches!(event, Event::Scalar(_, ScalarStyle::Plain, ..));
     let (yaml, end) = match event {
         Event::MappingStart(..) => {
             let mut pairs = Vec::new();
@@ -169,6 +180,7 @@ fn node(events: &[(Event<'_>, Span)], place: &mut usize, bytes: &[usize], text: 
         col: span.start.col() + 1,
         start,
         end,
+        plain,
     }
 }
 

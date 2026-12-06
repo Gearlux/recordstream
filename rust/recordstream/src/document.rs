@@ -391,15 +391,12 @@ fn delivered_literally(contract: &Node, params: &[String]) -> Vec<String> {
                 Yaml::Scalar(_) => false,
             }
     }
-    let null = |value: &Node| {
-        value.tag.is_none() && matches!(value.scalar(), Some("" | "~" | "null" | "Null" | "NULL"))
-    };
     contract
         .get("delivered")
         .and_then(Node::pairs)
         .unwrap_or_default()
         .iter()
-        .filter(|(_, value)| !null(value) && !holds_fluid(value))
+        .filter(|(_, value)| !value.is_null() && !holds_fluid(value))
         .filter_map(|(slot, _)| slot.scalar().map(str::to_owned))
         .filter(|slot| !params.contains(slot))
         .collect()

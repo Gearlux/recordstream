@@ -676,6 +676,8 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
                 "streamless.yaml": RECORDS.replace("  outputs: {stream: Stream}\n", "  outputs: {}\n").replace(
                     "  delivered:\n    stream: !ref:stream\n", ""
                 ),
+                "quoted.yaml": RECORDS + "    label: 'null'\n",
+                "bare.yaml": RECORDS + "    label: null\n",
             },
             [
                 ("add_wire", _wire(f"{FOLDER}/records.yaml", "stream.ops[0]", "label", "contract", "label")),
@@ -687,6 +689,8 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
                 ("remove_wire", _wire(f"{FOLDER}/records.yaml", "stream.ops[2]", "label", "contract", "label")),
                 ("add_wire", _wire(f"{FOLDER}/undelivered.yaml", "stream.ops[2]", "label", "contract", "label")),
                 ("add_wire", _wire(f"{FOLDER}/streamless.yaml", "stream.ops[2]", "label", "contract", "label")),
+                ("describe_graph", {"graph": f"{FOLDER}/quoted.yaml"}),
+                ("describe_graph", {"graph": f"{FOLDER}/bare.yaml"}),
             ],
         ),
         (

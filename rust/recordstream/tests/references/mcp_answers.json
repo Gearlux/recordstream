@@ -4773,7 +4773,9 @@
    "files": {
     "records.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {stream: Stream}\n  records: {label: Any}\n  delivered:\n    stream: !ref:stream\n",
     "undelivered.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {stream: Stream}\n  records: {label: Any}\n",
-    "streamless.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {}\n  records: {label: Any}\n"
+    "streamless.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {}\n  records: {label: Any}\n",
+    "quoted.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {stream: Stream}\n  records: {label: Any}\n  delivered:\n    stream: !ref:stream\n    label: 'null'\n",
+    "bare.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {stream: Stream}\n  records: {label: Any}\n  delivered:\n    stream: !ref:stream\n    label: null\n"
    },
    "calls": [
     [
@@ -4965,9 +4967,172 @@
      {
       "error": "contract delivers no stream, and contract.label is read from a stream's records."
      }
+    ],
+    [
+     "describe_graph",
+     {
+      "graph": "{folder}/quoted.yaml"
+     },
+     {
+      "graph": "quoted",
+      "file": "{folder}/quoted.yaml",
+      "settings_file": "{folder}/quoted.settings.yaml",
+      "mode": "editable",
+      "nodes": [
+       {
+        "node": "counting",
+        "class": "twins.Count",
+        "params": [
+         "stop"
+        ]
+       },
+       {
+        "node": "stream",
+        "class": "recordstream.core.stream.Stream",
+        "params": [
+         "chunk_size",
+         "class_names"
+        ]
+       },
+       {
+        "node": "stream.ops[0]",
+        "class": "twins.Label",
+        "params": [
+         "text"
+        ]
+       },
+       {
+        "node": "stream.ops[1]",
+        "class": "twins.Times",
+        "params": [
+         "factor"
+        ]
+       },
+       {
+        "node": "stream.ops[2]",
+        "class": "twins.Label",
+        "params": [
+         "text"
+        ]
+       },
+       {
+        "node": "other",
+        "class": "recordstream.core.stream.Stream",
+        "params": [
+         "chunk_size",
+         "class_names"
+        ]
+       },
+       {
+        "node": "other.ops[0]",
+        "class": "twins.Label",
+        "params": [
+         "text"
+        ]
+       },
+       {
+        "node": "contract",
+        "class": "recordstream.ops.contract.GraphContract",
+        "params": [
+         "name",
+         "inputs",
+         "outputs",
+         "records",
+         "optional",
+         "optional_records",
+         "label"
+        ]
+       }
+      ],
+      "settings": [],
+      "set": {},
+      "problems": []
+     }
+    ],
+    [
+     "describe_graph",
+     {
+      "graph": "{folder}/bare.yaml"
+     },
+     {
+      "graph": "bare",
+      "file": "{folder}/bare.yaml",
+      "settings_file": "{folder}/bare.settings.yaml",
+      "mode": "editable",
+      "nodes": [
+       {
+        "node": "counting",
+        "class": "twins.Count",
+        "params": [
+         "stop"
+        ]
+       },
+       {
+        "node": "stream",
+        "class": "recordstream.core.stream.Stream",
+        "params": [
+         "chunk_size",
+         "class_names"
+        ]
+       },
+       {
+        "node": "stream.ops[0]",
+        "class": "twins.Label",
+        "params": [
+         "text"
+        ]
+       },
+       {
+        "node": "stream.ops[1]",
+        "class": "twins.Times",
+        "params": [
+         "factor"
+        ]
+       },
+       {
+        "node": "stream.ops[2]",
+        "class": "twins.Label",
+        "params": [
+         "text"
+        ]
+       },
+       {
+        "node": "other",
+        "class": "recordstream.core.stream.Stream",
+        "params": [
+         "chunk_size",
+         "class_names"
+        ]
+       },
+       {
+        "node": "other.ops[0]",
+        "class": "twins.Label",
+        "params": [
+         "text"
+        ]
+       },
+       {
+        "node": "contract",
+        "class": "recordstream.ops.contract.GraphContract",
+        "params": [
+         "name",
+         "inputs",
+         "outputs",
+         "records",
+         "optional",
+         "optional_records"
+        ]
+       }
+      ],
+      "settings": [],
+      "set": {},
+      "problems": []
+     }
     ]
    ],
    "after": {
+    "bare.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {stream: Stream}\n  records: {label: Any}\n  delivered:\n    stream: !ref:stream\n    label: null\n",
+    "quoted.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {stream: Stream}\n  records: {label: Any}\n  delivered:\n    stream: !ref:stream\n    label: 'null'\n",
     "records.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {stream: Stream}\n  records: {label: Any}\n  delivered:\n    stream: !ref:stream\n",
     "streamless.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {}\n  records: {label: Any}\n",
     "undelivered.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {stream: Stream}\n  records: {label: Any}\n"
