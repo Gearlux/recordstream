@@ -3488,9 +3488,14 @@ The Rust crate refused nothing about one and could not build it, so such a graph
   inside is checked with what reaches its subgraph, and a refusal inside is the one answered, naming the inner node.
 - An inner node built again writes its new marker into its subgraph's `steps`, and each enclosing subgraph's
   marker is refreshed from its current values, so a later rebuild of a subgraph keeps the edits made inside it.
+- The inner nodes are the graph's nodes. `describe_graph` lists them after the steps; a settings line reaches one
+  by its class, as in Python (Rust confluid takes a class block under the last part of a dotted name, as Python's
+  `__name__` does); `set_param` patches its marker. The model draws a subgraph with its inside, the `<in>` and
+  `<out>` boundary nodes and the problems inside. Every other edit naming an inner node is refused, in words that
+  say what the Rust server does instead.
 
-**Consequences.** A graph with a subgraph loads, runs, is checked and is traced in Rust as in Python. A graph's
-model and settings do not reach inside it yet. The
+**Consequences.** A graph with a subgraph loads, runs, is checked, is traced, is described and has its inner
+parameters set in Rust as in Python. Structural edits inside a subgraph stay Python's. The
 differences are rows of `docs/rust.md`: declarations are names, never types or flags.
 
 **Example.** `rust/recordstream/tests/test_subgraph.rs::a_subgraph_runs_its_steps_on_the_record_it_receives`.
@@ -3498,5 +3503,6 @@ Usage: [`rust.md`](rust.md).
 
 **What you may change.** What a subgraph's inside shows in a model. Not: a second step parser or executor for the
 inside, a rebuild of a subgraph that drops an edit made inside it, a refusal that differs from Python's without a
-row in `docs/rust.md`. Pins: `rust/recordstream/tests/test_subgraph.rs`, `test_trace_subgraph.rs`, their Python
-twins `tests/test_subgraph.py`, `tests/test_trace_subgraph.py`.
+row in `docs/rust.md`. Pins: `rust/recordstream/tests/test_subgraph.rs`, `test_trace_subgraph.rs`, `test_document_subgraph.rs`, their
+Python twins `tests/test_subgraph.py`, `tests/test_trace_subgraph.py`, `tests/test_flow_document_subgraph_model.py`,
+`tests/test_flow_document_subgraph_edits.py`.

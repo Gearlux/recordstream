@@ -268,6 +268,7 @@ pub fn add_step(
     class_path: &str,
     params: &[(&str, Value)],
 ) -> Result<Json, Error> {
+    document::refuse_inside(graph, &[after])?;
     let (node, written) = document::add_step(graph, name, after, class_path, params)?;
     Ok(json!({"node": node, "files": files(&written)}))
 }
@@ -275,6 +276,7 @@ pub fn add_step(
 /// Remove the step `name` and write it; what read it reads the step before it. Answers
 /// `{node, files}`.
 pub fn remove_step(graph: &Path, name: &str) -> Result<Json, Error> {
+    document::refuse_inside(graph, &[name])?;
     let written = document::remove_step(graph, name)?;
     Ok(json!({"node": name, "files": files(&written)}))
 }
@@ -289,6 +291,7 @@ pub fn add_node(graph: &Path, class_path: &str, params: &[(&str, Value)]) -> Res
 /// Save the wire `[source, source_socket, target, target_socket]` as a reference in the slot it
 /// enters and write it. Answers `{node, files}`: the name the source has.
 pub fn add_wire(graph: &Path, ends: [&str; 4]) -> Result<Json, Error> {
+    document::refuse_inside(graph, &[ends[0], ends[2]])?;
     let (node, written) = wiring::add_wire(graph, ends[0], ends[1], ends[2], ends[3])?;
     Ok(json!({"node": node, "files": files(&written)}))
 }
@@ -296,6 +299,7 @@ pub fn add_wire(graph: &Path, ends: [&str; 4]) -> Result<Json, Error> {
 /// Take the wire `[source, source_socket, target, target_socket]` out and write it; the nodes
 /// stay. Answers `{files}`.
 pub fn remove_wire(graph: &Path, ends: [&str; 4]) -> Result<Json, Error> {
+    document::refuse_inside(graph, &[ends[0], ends[2]])?;
     let written = wiring::remove_wire(graph, ends[0], ends[1], ends[2], ends[3])?;
     Ok(json!({"files": files(&written)}))
 }
@@ -304,6 +308,7 @@ pub fn remove_wire(graph: &Path, ends: [&str; 4]) -> Result<Json, Error> {
 /// with the comment written above it. Answers `{node, files}`: its new name, and no file when it
 /// stays where it is.
 pub fn move_member(graph: &Path, node: &str, index: i64) -> Result<Json, Error> {
+    document::refuse_inside(graph, &[node])?;
     let (moved, written) = wiring::move_member(graph, node, index)?;
     Ok(json!({"node": moved, "files": files(&written)}))
 }
@@ -312,6 +317,7 @@ pub fn move_member(graph: &Path, node: &str, index: i64) -> Result<Json, Error> 
 /// follows. Refused while a line of the settings file names the old step. Answers
 /// `{node, files}`.
 pub fn rename_node(graph: &Path, old: &str, new: &str) -> Result<Json, Error> {
+    document::refuse_inside(graph, &[old])?;
     let written = document::rename_node(graph, old, new)?;
     Ok(json!({"node": new, "files": files(&written)}))
 }

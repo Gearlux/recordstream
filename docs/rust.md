@@ -165,6 +165,11 @@ A client starts that program as it starts `recordstream-mcp`:
   `after`, and the step that read `after` reads it; a removed step's readers read what it read;
   a renamed step's `from:`, `merge_from:`, `bind:`, `!ref:` and `outputs:` follow. `outputs:`
   moves with the last step. Each is loaded before it is written, like `set_param`.
+- A subgraph's inner nodes are nodes of the graph: `prep/a`, `prep/inner/x`. `describe_graph`
+  lists them after the steps, depth first, a subgraph offering `result` alone. A settings line
+  reaches one by its class (`SgPut.value: 7.0`) while that class is the inner node's alone;
+  `set_param` patches its marker in place. The model draws a subgraph with its inside: the inner
+  nodes, the `<in>` and `<out>` boundary nodes, and the problems found inside.
 - `Server::call_tool(name, arguments)` answers one tool without the protocol, for a host or a test.
 
 `rust/recordstream/tests/test_mcp.rs` replays what the Python server answered to the same calls,
@@ -257,19 +262,20 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | a value the class refuses (`set_setting`, `set_param`, `rerun_node`) | pydantic's words | Rust confluid's words |
 | a class that cannot be found (`add_step`) | the derived model's problem | Rust confluid's words |
 | a step edit (`add_step`, `remove_step`, `rename_node`) | a step of any level, a member of an op list, a card | a step of the flow, a member of an op list, an object at the top of the document; removing a node written inside another that is no member of an op list is refused: `<node> is a member of an object, not a flow step — the Rust server does not add or remove one` |
+| an edit inside a subgraph | every edit, as at the top level | `set_param` alone; `add_step`, `remove_step`, `add_wire`, `remove_wire`, `move_member` and `rename_node` naming an inner node are refused: `<node> is a node inside a subgraph — the Rust server sets its parameters (set_param), and adds, removes, renames and wires nothing inside a subgraph` |
 | an edit's check (`set_param`, the step edits) | the edited graph's model derived and checked; refused when it gains a problem | the edited graph loaded, its model derived and checked (`model.rs`) and, with a contract, its chain checked from the contract's inputs; refused when it gains a problem |
 | a node's kind | its `node_kind`, its category or role, else its shape | its confluid category or role; a class with neither is an op in a flow step or an op list, else a value — `add_step` adds it as an op, `add_node` as a card |
 | a node's sockets | the engine grammar's slots, the class's `sockets`, else its annotations | the engine grammar's slots, else the slot's Rust type: a shared trait object (`SharedTrait<dyn Source>`) is a socket of the trait's name |
 | an `@output`'s socket type | the class's `sockets`, else its annotation | its Rust type: a float a number, an integer an integer, a string a string, a bool a boolean, anything else an object |
 | an item type into its base | meets (`issubclass`) | meets its own name only: Rust items name no base |
-| what the model draws | every wire | no stream box's feed wires, no `values` card of a top-level mapping, no gates or outcome sockets, no host wire into a source's parameter, no alias of an object written twice, no subgraph |
+| what the model draws | every wire | no stream box's feed wires, no `values` card of a top-level mapping, no gates or outcome sockets, no host wire into a source's parameter, no alias of an object written twice |
 | a parameter confluid hands a top-level key by its name (`set_param`) | refused, naming the key | not checked |
 | `run_graph` with `file` | the file read by a registered format | refused: the crate reads no format |
 | the MCP protocol | the SDK's: the `initialize` handshake and the stateless one | the `initialize` handshake (2024-11-05 to 2025-11-25) |
 
 ## What is not there yet
 
-A subgraph's inner nodes in a graph's model and its settings, steps that make several
+Steps that make several
 records of one, workers, compute tracks, sources and storage.
 
 ## Checks

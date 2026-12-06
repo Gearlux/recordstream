@@ -878,7 +878,7 @@ pub(crate) fn setting_nodes_in(
         load_with(LoadInput::Path(absolute(graph)?), &options).map_err(confluid_error)?;
     let Some(confluid::Value::Map(flow)) = document.as_map().and_then(|top| top.get_str("flow"))
     else {
-        return Ok(Vec::new());
+        return crate::document::inner_nodes(graph, text);
     };
     let mut nodes = Vec::new();
     for (key, value) in flow {
@@ -886,6 +886,7 @@ pub(crate) fn setting_nodes_in(
         let Ok((Some(marker), _, _)) = step_parts(&name, value) else {
             continue;
         };
+        let subgraph = marker.target == "recordstream.flow.subgraph.Subgraph";
         let params = global_registry()
             .input_specs(&marker.target)
             .map(|specs| {
@@ -893,6 +894,7 @@ pub(crate) fn setting_nodes_in(
                     .into_iter()
                     .map(|spec| spec.name)
                     .filter(|param| param != GATE_PARAM && !WIRED_SLOTS.contains(&param.as_str()))
+                    .filter(|param| !(subgraph && param == "steps"))
                     .collect()
             })
             .unwrap_or_default();
@@ -902,6 +904,8 @@ pub(crate) fn setting_nodes_in(
             params,
         });
     }
+    // the steps inside the subgraphs come after the flow's, as Python lists them
+    nodes.extend(crate::document::inner_nodes(graph, text)?);
     Ok(nodes)
 }
 

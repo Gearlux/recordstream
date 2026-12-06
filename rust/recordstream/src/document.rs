@@ -350,7 +350,7 @@ pub(crate) fn card_nodes(graph: &Path) -> Result<Vec<SettingNode>, Error> {
     };
     Ok(nodes_of(&root, &stem(graph))
         .into_iter()
-        .filter(|(_, found)| !found.step)
+        .filter(|(_, found)| !found.step && !found.inner)
         .filter_map(|(name, found)| {
             let class_path = class_of(found.value)?;
             let contract = is_contract(found.value);
@@ -374,6 +374,68 @@ pub(crate) fn card_nodes(graph: &Path) -> Result<Vec<SettingNode>, Error> {
             })
         })
         .collect())
+}
+
+/// The nodes inside the graph's subgraphs (`prep/grey`), each with its class and the
+/// parameters a value is typed into, as `setting_nodes` lists them after the steps: a
+/// subgraph's `steps` is its inside, never a parameter. `text` is read in place of the file.
+pub(crate) fn inner_nodes(graph: &Path, text: Option<&str>) -> Result<Vec<SettingNode>, Error> {
+    let text = match text {
+        Some(text) => text.to_owned(),
+        None => read_text(graph)?,
+    };
+    let Some(root) = composed(graph, &text)? else {
+        return Ok(Vec::new());
+    };
+    Ok(nodes_of(&root, &stem(graph))
+        .into_iter()
+        .filter(|(_, found)| found.inner)
+        .filter_map(|(name, found)| {
+            let (_, marker) = found.marker()?;
+            let class_path = class_of(marker)?;
+            let params = global_registry()
+                .input_specs(&class_path)
+                .map(|specs| {
+                    specs
+                        .into_iter()
+                        .map(|spec| spec.name)
+                        .filter(|param| {
+                            typed(marker, param) && !(class_path == SUBGRAPH && param == "steps")
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            Some(SettingNode {
+                name,
+                class_path,
+                params,
+            })
+        })
+        .collect())
+}
+
+/// Refuse a change of the graph's structure that names a node inside a subgraph: the Rust
+/// server sets an inner node's parameters, and changes nothing else inside.
+pub(crate) fn refuse_inside(graph: &Path, names: &[&str]) -> Result<(), Error> {
+    let text = read_text(graph)?;
+    let Some(root) = composed(graph, &text)? else {
+        return Ok(());
+    };
+    let inner: Vec<String> = nodes_of(&root, &stem(graph))
+        .into_iter()
+        .filter(|(_, found)| found.inner)
+        .map(|(name, _)| name)
+        .collect();
+    if let Some(name) = names
+        .iter()
+        .find(|name| inner.iter().any(|inner| inner == *name))
+    {
+        return Err(Error::Value(format!(
+            "{name} is a node inside a subgraph — the Rust server sets its parameters \
+             (set_param), and adds, removes, renames and wires nothing inside a subgraph"
+        )));
+    }
+    Ok(())
 }
 
 /// The slots a contract's `delivered:` sets by a value written in place (`classes: [cat, dog]`,
@@ -428,15 +490,26 @@ pub(crate) struct Found<'a> {
     pub(crate) value: &'a Node,
     pub(crate) step: bool,
     pub(crate) nested: bool,
+    /// A node inside a subgraph (`prep/grey`).
+    pub(crate) inner: bool,
 }
+
+/// The class a subgraph node is built from.
+const SUBGRAPH: &str = "recordstream.flow.subgraph.Subgraph";
+
+/// A subgraph met while listing a level's nodes: its node's name and its `steps:` mapping.
+type Inside<'a> = (String, &'a Node);
 
 /// Every node of the document, named as Python's `setting_nodes` names them, in its order: the
 /// document itself when it is a marker (under `stem`), each object at its top with the markers
-/// inside it, then the flow's steps.
+/// inside them, then the flow's steps, then the inside of each subgraph met, depth first
+/// (`prep/grey`).
 fn nodes_of<'a>(root: &'a Node, stem: &str) -> Vec<(String, Found<'a>)> {
     let mut found = Vec::new();
+    let mut insides: Vec<Inside<'a>> = Vec::new();
     if class_of(root).is_some() {
-        marker_nodes(stem.to_owned(), root, root, false, &mut found);
+        marker_nodes(stem.to_owned(), root, root, false, &mut found, &mut insides);
+        inside_nodes(insides, &mut found);
         return found;
     }
     for (key, value) in root.pairs().unwrap_or_default() {
@@ -445,7 +518,7 @@ fn nodes_of<'a>(root: &'a Node, stem: &str) -> Vec<(String, Found<'a>)> {
             continue;
         }
         if class_of(value).is_some() {
-            marker_nodes(name.to_owned(), key, value, false, &mut found);
+            marker_nodes(name.to_owned(), key, value, false, &mut found, &mut insides);
             continue;
         }
         match &value.yaml {
@@ -458,6 +531,7 @@ fn nodes_of<'a>(root: &'a Node, stem: &str) -> Vec<(String, Found<'a>)> {
                             item,
                             true,
                             &mut found,
+                            &mut insides,
                         );
                     }
                 }
@@ -465,7 +539,14 @@ fn nodes_of<'a>(root: &'a Node, stem: &str) -> Vec<(String, Found<'a>)> {
             Yaml::Seq(members) => {
                 for (index, item) in members.iter().enumerate() {
                     if class_of(item).is_some() {
-                        marker_nodes(format!("{name}[{index}]"), item, item, true, &mut found);
+                        marker_nodes(
+                            format!("{name}[{index}]"),
+                            item,
+                            item,
+                            true,
+                            &mut found,
+                            &mut insides,
+                        );
                     }
                 }
             }
@@ -481,11 +562,59 @@ fn nodes_of<'a>(root: &'a Node, stem: &str) -> Vec<(String, Found<'a>)> {
                     value,
                     step: true,
                     nested: false,
+                    inner: false,
                 },
             ));
+            note_inside(name, step_op(value), &mut insides);
         }
     }
+    inside_nodes(insides, &mut found);
     found
+}
+
+/// A step's op marker: the step itself, or its `op:`.
+fn step_op(step: &Node) -> Option<&Node> {
+    if class_of(step).is_some() {
+        return Some(step);
+    }
+    pair(step, "op").map(|(_, op)| op)
+}
+
+/// Keep the `steps:` of `op` when it is a subgraph's marker, to list its inside later.
+fn note_inside<'a>(name: &str, op: Option<&'a Node>, insides: &mut Vec<Inside<'a>>) {
+    let Some(op) = op else { return };
+    if class_of(op).as_deref() != Some(SUBGRAPH) {
+        return;
+    }
+    if let Some(steps) = op.get("steps") {
+        insides.push((name.to_owned(), steps));
+    }
+}
+
+/// The nodes inside each subgraph of `insides`: its steps named `<node>/<step>`, then the
+/// inside of each subgraph among them, depth first.
+fn inside_nodes<'a>(insides: Vec<Inside<'a>>, found: &mut Vec<(String, Found<'a>)>) {
+    for (name, steps) in insides {
+        let mut nested: Vec<Inside<'a>> = Vec::new();
+        for (key, value) in steps.pairs().unwrap_or_default() {
+            let Some(step) = key.scalar() else { continue };
+            let Some(op) = step_op(value) else { continue };
+            let inner = format!("{name}/{step}");
+            let bare = std::ptr::eq(op, value);
+            found.push((
+                inner.clone(),
+                Found {
+                    key,
+                    value,
+                    step: !bare,
+                    nested: false,
+                    inner: true,
+                },
+            ));
+            note_inside(&inner, Some(op), &mut nested);
+        }
+        inside_nodes(nested, found);
+    }
 }
 
 /// The key node of the pair `name` among `pairs`.
@@ -505,6 +634,7 @@ fn marker_nodes<'a>(
     value: &'a Node,
     nested: bool,
     found: &mut Vec<(String, Found<'a>)>,
+    insides: &mut Vec<Inside<'a>>,
 ) {
     found.push((
         name.clone(),
@@ -513,8 +643,14 @@ fn marker_nodes<'a>(
             value,
             step: false,
             nested,
+            inner: false,
         },
     ));
+    if class_of(value).as_deref() == Some(SUBGRAPH) {
+        // its steps are its inside, listed after this level
+        note_inside(&name, Some(value), insides);
+        return;
+    }
     for (param, held) in value.pairs().unwrap_or_default() {
         let Some(param) = param.scalar() else {
             continue;
@@ -523,21 +659,35 @@ fn marker_nodes<'a>(
             continue;
         }
         if class_of(held).is_some() {
-            marker_nodes(format!("{name}.{param}"), held, held, true, found);
+            marker_nodes(format!("{name}.{param}"), held, held, true, found, insides);
             continue;
         }
         match &held.yaml {
             Yaml::Seq(members) => {
                 for (index, item) in members.iter().enumerate() {
                     if class_of(item).is_some() {
-                        marker_nodes(format!("{name}.{param}[{index}]"), item, item, true, found);
+                        marker_nodes(
+                            format!("{name}.{param}[{index}]"),
+                            item,
+                            item,
+                            true,
+                            found,
+                            insides,
+                        );
                     }
                 }
             }
             Yaml::Map(pairs) if held.tag.is_none() => {
                 for (sub, item) in pairs {
                     if let (Some(sub), Some(_)) = (sub.scalar(), class_of(item)) {
-                        marker_nodes(format!("{name}.{param}.{sub}"), item, item, true, found);
+                        marker_nodes(
+                            format!("{name}.{param}.{sub}"),
+                            item,
+                            item,
+                            true,
+                            found,
+                            insides,
+                        );
                     }
                 }
             }

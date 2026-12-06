@@ -30,6 +30,7 @@ use crate::error::{repr, repr_list, Error};
 use crate::flow::{Entries, Op};
 use crate::graph::{absolute, RESERVED_STEP_KEYS};
 use crate::stream::Source;
+use crate::subgraph::Subgraph;
 use crate::value::item_type_names;
 
 /// A socket that takes anything (`ANY`).
@@ -44,6 +45,8 @@ const LIST_STR: &str = "List[str]";
 
 /// The synthetic node of what the host hands in (`HOST`).
 const HOST: &str = "<host>";
+/// The class a subgraph node is built from.
+const SUBGRAPH: &str = "recordstream.flow.subgraph.Subgraph";
 
 /// The top-level keys that are never a node (`_TOP_LEVEL_NOT_NODES`).
 const TOP_LEVEL_NOT_NODES: [&str; 7] = [
@@ -167,8 +170,12 @@ pub struct Wire {
 pub struct Model {
     pub nodes: Vec<ModelNode>,
     pub wires: Vec<Wire>,
-    /// What deriving found, each located.
+    /// What deriving found, each located; a problem inside a subgraph is listed here too.
     pub problems: Vec<String>,
+    /// The inside of each subgraph node, by the node's name: its inner steps named
+    /// `<node>/<step>`, between the boundary nodes `<node>/<in>` (the record the subgraph
+    /// receives) and `<node>/<out>` (the record of its result step).
+    pub inside: IndexMap<String, Model>,
 }
 
 impl Model {
@@ -182,6 +189,25 @@ impl Model {
 
     pub(crate) fn names(&self) -> Vec<&str> {
         self.nodes.iter().map(|node| node.name.as_str()).collect()
+    }
+
+    /// The names of every level's nodes: each subgraph node followed by its inside
+    /// (`all_names`).
+    pub fn all_names(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        for node in &self.nodes {
+            names.push(node.name.clone());
+            if let Some(inside) = self.inside.get(&node.name) {
+                names.extend(inside.all_names());
+            }
+        }
+        names
+    }
+
+    /// The node `name` on any level: `prep/grey` is found inside `prep`.
+    pub fn find(&self, name: &str) -> Option<&ModelNode> {
+        self.node(name)
+            .or_else(|| self.inside.values().find_map(|inside| inside.find(name)))
     }
 
     /// The required inputs the card `name` fills through a reference, a delivery or a list
@@ -365,7 +391,7 @@ impl Model {
                 json!({"name": socket.name, "type": socket.type_, "entry": socket.entry})
             }
         };
-        json!({
+        let mut model = json!({
             "nodes": self.nodes.iter().map(|node| json!({
                 "node": node.name,
                 "class": node.class_path,
@@ -384,7 +410,16 @@ impl Model {
                 "type": wire.type_,
             })).collect::<Vec<_>>(),
             "problems": self.check(),
-        })
+        });
+        if !self.inside.is_empty() {
+            model["inside"] = Json::Object(
+                self.inside
+                    .iter()
+                    .map(|(name, inside)| (name.clone(), inside.to_json()))
+                    .collect(),
+            );
+        }
+        model
     }
 }
 
@@ -452,6 +487,8 @@ struct Builder {
     values: IndexMap<String, confluid::Value>,
     contract: Option<String>,
     host: Option<ModelNode>,
+    /// What this level's node names start with: `prep/` inside the subgraph `prep`.
+    prefix: String,
 }
 
 impl Builder {
@@ -606,7 +643,18 @@ impl Builder {
             ));
             return;
         };
-        let kind = kind_of(&entry.marks, in_flow);
+        let subgraph = entry.name == SUBGRAPH;
+        let kind = if subgraph {
+            "subgraph"
+        } else {
+            kind_of(&entry.marks, in_flow)
+        };
+        // A subgraph's steps are its inside, never a parameter or a nested card.
+        let steps = if subgraph {
+            kwargs.shift_remove("steps")
+        } else {
+            None
+        };
         // A parameter that reads a top-level plain value is described and built with the value
         // (`value_references`): a field of the card, never a slot waiting for one.
         let mut read = Vec::new();
@@ -632,27 +680,52 @@ impl Builder {
         if kind == "contract" {
             describe_contract(&mut node, &entry.slots, &kwargs);
         } else {
-            let (sockets, names) = slot_sockets(&entry.slots, &kwargs);
+            let (mut sockets, names) = slot_sockets(&entry.slots, &kwargs);
             node.params = params(&entry.slots, &kwargs, &names);
-            let built = (!kwargs.values().any(holds_fluid)
-                && !sockets.iter().any(|socket| {
-                    socket.required && !kwargs.contains_key(socket_slot(&socket.name))
-                }))
-            .then(|| build(marker, &kwargs));
+            if subgraph {
+                sockets.retain(|socket| socket_slot(&socket.name) != "steps");
+                node.params.retain(|param| param.name != "steps");
+            }
+            let built = if subgraph {
+                Some(build_subgraph(marker))
+            } else {
+                (!kwargs.values().any(holds_fluid)
+                    && !sockets.iter().any(|socket| {
+                        socket.required && !kwargs.contains_key(socket_slot(&socket.name))
+                    }))
+                .then(|| build(marker, &kwargs))
+            };
+            let inside = steps.map(|steps| {
+                let consumes = match &built {
+                    Some(Ok((consumes, _))) => consumes.clone(),
+                    _ => Entries::new(),
+                };
+                self.derive_inside(name, &steps, &kwargs, &consumes)
+            });
+            let reported_inside = inside
+                .as_ref()
+                .is_some_and(|inside| !inside.problems.is_empty());
             let (consumes, produces) = match &built {
                 Some(Ok((consumes, produces))) => (consumes.clone(), produces.clone()),
                 Some(Err(refused)) => {
-                    self.problem(format!("{name}: {refused}"));
+                    // a refusal for a problem the inside reports names nothing new
+                    if !reported_inside {
+                        self.problem(format!("{name}: {refused}"));
+                    }
                     (Entries::new(), Entries::new())
                 }
                 None => (Entries::new(), Entries::new()),
             };
+            if let Some(inside) = inside {
+                self.model.problems.extend(inside.problems.iter().cloned());
+                self.model.inside.insert(name.to_owned(), inside);
+            }
             let outputs = entry
                 .outputs
                 .iter()
                 .map(|spec| Socket::new(spec.name, output_type(spec.type_label)));
             match kind {
-                "op" => {
+                "op" | "subgraph" => {
                     node.inputs = std::iter::once(Socket::new("record", RECORD))
                         .chain(sockets)
                         .chain(consumes.iter().map(|(key, type_)| {
@@ -1041,10 +1114,17 @@ impl Builder {
     /// A `flow:` mapping: one node per step; record wires from `from:` (or the previous step)
     /// and `merge_from:`; bind wires; entry wires along each step's lineage (`derive_flow`).
     fn derive_flow(&mut self, flow: &confluid::ValueMap) {
+        self.derive_steps(flow, None);
+    }
+
+    /// The steps of `flow` (a `flow:` mapping or a subgraph's `steps:`), named with this level's
+    /// prefix; the first reads the record `first` gives (a subgraph's `<in>`), when there is one.
+    fn derive_steps(&mut self, flow: &confluid::ValueMap, first: Option<String>) {
+        let prefix = self.prefix.clone();
         let mut steps: Vec<Step> = Vec::new();
-        let mut previous: Option<String> = None;
+        let mut previous: Option<String> = first;
         for (raw, value) in flow {
-            let name = raw.to_key_string();
+            let name = format!("{prefix}{}", raw.to_key_string());
             let (marker, reserved) = match value {
                 confluid::Value::Target(marker) => {
                     let marker = read(marker);
@@ -1084,8 +1164,8 @@ impl Builder {
             let mut source = previous.clone();
             if let Some(from) = reserved.get("from") {
                 let from = scalar_text(from);
-                if known.contains(&from) {
-                    source = Some(from);
+                if known.contains(&format!("{prefix}{from}")) {
+                    source = Some(format!("{prefix}{from}"));
                 } else {
                     self.problem(format!(
                         "{name}: from: {} does not name an earlier step at {loc}",
@@ -1100,7 +1180,7 @@ impl Builder {
                 _ => Vec::new(),
             };
             for reference in &written {
-                if !known.contains(reference) {
+                if !known.contains(&format!("{prefix}{reference}")) {
                     self.problem(format!(
                         "{name}: merge_from: {} does not name an earlier step at {loc}",
                         repr(reference)
@@ -1117,10 +1197,13 @@ impl Builder {
             if let Some(source) = &source {
                 self.record_wire(source, &name, "record");
             }
+            let written: Vec<String> = written
+                .iter()
+                .map(|reference| format!("{prefix}{reference}"))
+                .filter(|reference| known.contains(reference))
+                .collect();
             for reference in &written {
-                if known.contains(reference) {
-                    self.record_wire(reference, &name, "record");
-                }
+                self.record_wire(reference, &name, "record");
             }
             for (param, reference) in &bind {
                 self.bind_wire(&name, param, reference, &known, &loc);
@@ -1145,17 +1228,83 @@ impl Builder {
             }
             lineage.insert(step.name.clone(), reaching);
         }
-        let host = self.contract.is_none();
+        let host = self.contract.is_none() && prefix.is_empty();
         for step in &steps {
             let producers = lineage.get(&step.name).cloned().unwrap_or_default();
             self.entry_wires(&step.name, &producers, host);
         }
     }
 
+    /// The inside of the subgraph node `name`: a model of its `steps` (`_derive_subgraph`), the
+    /// inner nodes named `<name>/<step>` between the boundary nodes `<name>/<in>`, which gives
+    /// the record and every entry the inside reads from it (`consumes`), and `<name>/<out>`,
+    /// which takes the record of the result step.
+    fn derive_inside(
+        &mut self,
+        name: &str,
+        steps: &confluid::Value,
+        kwargs: &IndexMap<String, confluid::Value>,
+        consumes: &Entries,
+    ) -> Model {
+        let mut inner = Builder {
+            values: self.values.clone(),
+            prefix: format!("{name}/"),
+            ..Builder::default()
+        };
+        let enter = format!("{name}/<in>");
+        let leave = format!("{name}/<out>");
+        inner.model.nodes.push(ModelNode {
+            name: enter.clone(),
+            class_path: String::new(),
+            kind: "boundary".to_owned(),
+            loc: String::new(),
+            params: Vec::new(),
+            inputs: Vec::new(),
+            outputs: std::iter::once(Socket::new("record", RECORD))
+                .chain(
+                    consumes
+                        .iter()
+                        .map(|(key, type_)| Socket::new(key, &entry_type(type_)).entry(key)),
+                )
+                .collect(),
+        });
+        let empty = confluid::ValueMap::default();
+        let flow = match steps {
+            confluid::Value::Map(flow) => flow,
+            _ => &empty,
+        };
+        inner.derive_steps(flow, Some(enter.clone()));
+        inner.resolve_references();
+        inner.model.nodes.push(ModelNode {
+            name: leave.clone(),
+            class_path: String::new(),
+            kind: "boundary".to_owned(),
+            loc: String::new(),
+            params: Vec::new(),
+            inputs: vec![Socket::new("record", RECORD)],
+            outputs: Vec::new(),
+        });
+        let result = match kwargs.get("result") {
+            Some(confluid::Value::Str(result)) if !result.is_empty() => Some(result.clone()),
+            Some(confluid::Value::Str(_)) | None => {
+                flow.keys().last().map(|last| last.to_key_string())
+            }
+            _ => None,
+        };
+        if let Some(result) = result {
+            let result = format!("{name}/{result}");
+            if inner.model.node(&result).is_some() {
+                inner.record_wire(&result, &leave, "record");
+            }
+        }
+        inner.model
+    }
+
     /// `bind: {param: step.attr | step[key] | step}` → a wire from that step's output into the
     /// parameter (`bind_wire`).
     fn bind_wire(&mut self, node: &str, param: &str, reference: &str, known: &[String], loc: &str) {
         let (step, attr, key) = split_bind(reference);
+        let step = &format!("{}{step}", self.prefix);
         if !known.iter().any(|name| name == step) {
             self.problem(format!(
                 "{node}.{param}: bind {} names no earlier step at {loc}",
@@ -1336,7 +1485,7 @@ pub(crate) fn choose_output(node: &ModelNode, accepted: &[String]) -> Option<Soc
     }
     let primary = match node.kind.as_str() {
         "source" | "engine" => "stream",
-        "op" => "op",
+        "op" | "subgraph" => "op",
         "sink" => "sink",
         "value" => "object",
         "runnable" => "runnable",
@@ -1536,6 +1685,32 @@ fn describe_contract(
 
 /// The record entries an op or a source built from its own parameters declares (`_build`):
 /// what it consumes and what it produces.
+/// A subgraph's derived `consumes` and `produces`: built, its inside parsed, as the engine
+/// reads them; its refusal in the engine's words.
+fn build_subgraph(marker: &TargetMarker) -> Result<(Entries, Entries), String> {
+    let built = flow_value(
+        &confluid::Value::Target(std::sync::Arc::new(std::sync::RwLock::new(marker.clone()))),
+        true,
+    )
+    .map_err(|error| error.to_string())?;
+    let confluid::Value::Object(object) = built else {
+        return Ok((Entries::new(), Entries::new()));
+    };
+    let Some(subgraph) = Subgraph::of(&object) else {
+        return Ok((Entries::new(), Entries::new()));
+    };
+    let mut subgraph = subgraph
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    subgraph
+        .ensure()
+        .map_err(|refused| refused.error.to_string())?;
+    Ok((
+        subgraph.consumes().unwrap_or_default(),
+        subgraph.produces().unwrap_or_default(),
+    ))
+}
+
 fn build(
     marker: &TargetMarker,
     kwargs: &IndexMap<String, confluid::Value>,
