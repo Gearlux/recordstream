@@ -199,6 +199,30 @@ app:
     - [Plus, requires]
     - just-a-word
 """
+#: Three Plus steps, one of them named like the class of a fourth step: an ``app:`` entry naming a step gives that
+#: step alone the field; a word that is a step and a class, and one that is neither, are problems.
+NAMED = """\
+flow:
+  first:
+    op: !class:twins.Plus {}
+  then:
+    op: !class:twins.Plus {}
+    from: first
+  Times:
+    op: !class:twins.Plus {}
+    from: then
+  last:
+    op: !class:twins.Times {}
+    from: Times
+outputs: last
+app:
+  inputs:
+    - [then, amount]
+    - [Times, amount]
+    - [frist, amount]
+    - [first, factor]
+    - just-a-word
+"""
 BRANCHES = """\
 flow:
   first:
@@ -487,6 +511,11 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
                 ("describe_graph", {"graph": described}),
                 ("describe_graph", {"graph": f"{FOLDER}/absent.yaml"}),
             ],
+        ),
+        (
+            "describe_named",
+            {"named.yaml": NAMED, "named.settings.yaml": "flow.then.op.amount: 2.0\n"},
+            [("describe_graph", {"graph": f"{FOLDER}/named.yaml"})],
         ),
         (
             "run_and_rerun",

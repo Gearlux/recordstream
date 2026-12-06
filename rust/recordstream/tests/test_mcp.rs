@@ -244,6 +244,12 @@ fn a_graph_is_described_by_its_nodes_settings_values_and_problems() {
     replay("describe");
 }
 
+// Python: case "describe_named" (test_flow_settings.py::TestAnInputNamesANodeOrAClass)
+#[test]
+fn an_app_input_naming_a_step_gives_that_step_alone_the_field() {
+    replay("describe_named");
+}
+
 // Python: case "run_and_rerun" (test_a_record_runs_through_the_graph_and_the_run_gets_an_id,
 // test_one_node_runs_again_by_the_runs_id, test_a_run_that_is_not_kept_is_refused_naming_the_runs_that_are)
 #[test]

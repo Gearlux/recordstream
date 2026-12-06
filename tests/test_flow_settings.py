@@ -30,10 +30,13 @@ from confluid import configurable
 
 from recordstream import Record
 from recordstream.flow.settings import (
+    GATE_PARAM,
     SETTINGS_SUFFIX,
+    Declared,
     SettingField,
     SettingNode,
     SettingsError,
+    declared_settings,
     graph_name,
     is_settings_file,
     load_graph,
@@ -481,6 +484,129 @@ class TestLoadingAGraphWithItsSettings:
         built = load_graph(graph, settings)
         assert built["flow"]["second"]["op"].floor_db == -60.0
         assert built["flow"]["fourth"]["op"].gain_db == 3.0
+
+
+# ================================================================================================
+# an app: input names a node by its name, or a class
+# ================================================================================================
+
+#: ``PANE_TEXT``'s nodes, with ``app:`` entries naming two of them by their names: SetKnobs is the class of
+#: ``first`` AND ``third``, yet each gets its own fields.
+NAMED_TEXT = PANE_TEXT.replace(
+    """    - [SetKnobs, level]
+    - [SetKnobs, spread__lo]
+    - [SetKnobs, spread__hi]
+""",
+    """    - [first, level]
+    - [third, spread__lo]
+    - [third, spread__hi]
+""",
+)
+
+
+def _declared(path: Path) -> Declared:
+    return declared_settings(path.read_text(), path, setting_nodes(path), gate=GATE_PARAM)
+
+
+class TestAnInputNamesANodeOrAClass:
+    def test_an_input_naming_a_node_gives_that_node_alone_the_field(self, tmp_path: Path) -> None:
+        """PRO: ``[first, level]`` is a field of ``first`` alone, ``[third, spread__lo]`` of ``third`` alone, though
+        both are SetKnobs. CON: ``[SetKnobs, level]`` gives it to both (``PANE_TEXT``)."""
+        graph = _write(tmp_path, "pane.yaml", NAMED_TEXT)
+        declared = _declared(graph)
+        assert [field.key for field in declared.fields] == [
+            "flow.first.op.level",
+            "flow.third.op.spread",
+            "flow.second.op.floor_db",
+        ]
+        assert declared.problems == ()
+        assert (
+            sorted(field.key for field in _declared(_write(tmp_path, "both.yaml", PANE_TEXT)).fields) == PANE_SETTINGS
+        )
+
+    def test_the_settings_file_sets_the_named_nodes_field_and_refuses_the_other_nodes(self, tmp_path: Path) -> None:
+        graph = _write(tmp_path, "pane.yaml", NAMED_TEXT)
+        settings = _write(tmp_path, "pane.settings.yaml", "flow.first.op.level: 0.9\n")
+        assert load_graph(graph, settings)["flow"]["first"]["op"].level == 0.9
+        settings = _write(tmp_path, "pane.settings.yaml", "flow.third.op.level: 0.9\n")
+        with pytest.raises(
+            SettingsError, match=r"pane.settings.yaml:1:1: flow.third.op.level is not a setting of pane"
+        ):
+            load_graph(graph, settings)
+        settings = _write(tmp_path, "pane.settings.yaml", "level: 0.9\n")
+        with pytest.raises(SettingsError) as refused:
+            load_graph(graph, settings)
+        assert str(refused.value) == (
+            f"{settings}:1:1: level is a parameter of 2 nodes (first, third) — a bare line would set them all; "
+            "write flow.first.op.level"
+        )
+
+    def test_a_top_level_object_is_named_by_its_key(self, tmp_path: Path) -> None:
+        graph = _write(tmp_path, "top.yaml", TOP_TEXT.replace("[SetKnobs, level]", "[knobs, level]"))
+        assert [field.key for field in _declared(graph).fields] == ["knobs.level"]
+
+    def test_a_node_named_and_its_class_named_too_is_one_field(self, tmp_path: Path) -> None:
+        text = NAMED_TEXT.replace("    - [first, level]\n", "    - [first, level]\n    - [SetKnobs, level]\n")
+        graph = _write(tmp_path, "pane.yaml", text)
+        assert [field.key for field in _declared(graph).fields] == [
+            "flow.first.op.level",
+            "flow.third.op.level",
+            "flow.third.op.spread",
+            "flow.second.op.floor_db",
+        ]
+
+    def test_a_named_node_without_the_parameter_is_refused_naming_its_parameters(self, tmp_path: Path) -> None:
+        graph = _write(tmp_path, "pane.yaml", NAMED_TEXT.replace("[first, level]", "[second, level]"))
+        declared = _declared(graph)
+        assert declared.problems == (
+            (
+                f"{graph}:14:7: the app input [second, level] names no parameter of second "
+                "(its parameters are: floor_db)",
+                f"{graph}:14:7",
+            ),
+        )
+        assert "flow.second.op.level" not in [field.key for field in declared.fields]
+
+    def test_a_word_naming_neither_lists_the_named_nodes_and_the_classes(self, tmp_path: Path) -> None:
+        graph = _write(tmp_path, "pane.yaml", NAMED_TEXT.replace("[first, level]", "[frist, level]"))
+        assert _declared(graph).problems == (
+            (
+                f"{graph}:14:7: the app input [frist, level] names no node of this graph "
+                "(its named nodes are: first, second, third; its classes are: SetFloor, SetKnobs)",
+                f"{graph}:14:7",
+            ),
+        )
+
+    def test_a_word_naming_a_node_and_a_class_is_refused_where_it_is_written(self, tmp_path: Path) -> None:
+        """A step named ``SetFloor`` holding a SetKnobs, beside a SetFloor: ``[SetFloor, …]`` could mean either."""
+        text = f"""\
+flow:
+  SetFloor:
+    op: !class:{MOD}.SetKnobs {{}}
+  floor:
+    op: !class:{MOD}.SetFloor {{}}
+    from: SetFloor
+outputs: floor
+app:
+  inputs:
+    - [SetFloor, level]
+"""
+        graph = _write(tmp_path, "pane.yaml", text)
+        declared = _declared(graph)
+        assert declared.fields == ()
+        assert declared.problems == (
+            (
+                f"{graph}:10:7: the app input [SetFloor, level] names both the node SetFloor and the class SetFloor "
+                "— give the node another name",
+                f"{graph}:10:7",
+            ),
+        )
+
+    def test_an_entry_that_is_not_a_pair_says_both_spellings(self, tmp_path: Path) -> None:
+        graph = _write(tmp_path, "pane.yaml", NAMED_TEXT.replace("    - [first, level]\n", "    - just-a-word\n"))
+        assert _declared(graph).problems == (
+            (f"{graph}:14:7: an app input is a [node, param] or [Class, param] pair", f"{graph}:14:7"),
+        )
 
 
 # ================================================================================================

@@ -1,7 +1,8 @@
 """A graph's SETTINGS — the values a person changed, in a file of their own beside the graph.
 
-A graph names the parameters a person tunes without the canvas in its ``app:`` block (``[Class, param]`` pairs). The
-values they change go into ``<graph>.settings.yaml`` beside the graph — never into the graph — one line each::
+A graph names the parameters a person tunes without the canvas in its ``app:`` block (``[Class, param]`` pairs, a field
+on every node of the class, or ``[node, param]``, a field on that one named node). The values they change go into
+``<graph>.settings.yaml`` beside the graph — never into the graph — one line each::
 
     flow.classify.op.line_db: 9.5        # a flow step, by its NAME (two nodes of one class are set apart)
     sink.output_dir: /data/out           # a top-level object, by its KEY
@@ -228,11 +229,13 @@ def declared_settings(text: str, file: Path, nodes: Sequence[SettingNode], *, ga
     """The settings the graph ``text`` (the file ``file``) declares, resolved against its drawing's ``nodes``.
 
     Every ``app.inputs`` entry ``[Class, param]`` (the short or the dotted class name) gives one field per node of
-    that class, in the block's order; ``<param>__lo`` / ``<param>__hi`` name ONE field. A field's key names its node:
-    a flow step by its name (``flow.<step>.op``), a top-level object by its key, any other node by its class — the
-    name confluid hands the class a block by, its registered name — while the class is that node's alone and that
-    name holds no dot — else the node is :attr:`Declared.unaddressable`. An entry that is not a pair,
-    names the gate a branch sets (``gate``), no node or no parameter of its class is a located problem in words.
+    that class, in the block's order; ``[node, param]`` gives the one field of a NAMED node — a flow step, a top-level
+    object — so two nodes of one class are given fields apart. ``<param>__lo`` / ``<param>__hi`` name ONE field. A
+    field's key names its node: a flow step by its name (``flow.<step>.op``), a top-level object by its key, any other
+    node by its class — the name confluid hands the class a block by, its registered name — while the class is that
+    node's alone and that name holds no dot — else the node is :attr:`Declared.unaddressable`. An entry that is not a
+    pair, names the gate a branch sets (``gate``), a word that is both a named node and a class, no node, or no
+    parameter of its node or class is a located problem in words.
     """
     mode, mode_problem = graph_mode(text, file)
     problems: List[Tuple[str, str]] = [mode_problem] if mode_problem is not None else []
@@ -260,35 +263,53 @@ def declared_settings(text: str, file: Path, nodes: Sequence[SettingNode], *, ga
     for node in classed:
         users.setdefault(node.class_path, []).append(node.name)
 
-    def owner(node: SettingNode) -> Optional[str]:
+    def by_name(node: SettingNode) -> Optional[str]:
+        """The head of the node's key when the node is named — a flow step, a top-level object."""
         if node.name in steps:
             return f"{_FLOW}.{node.name}.{_OP}"
         if node.name in top and not any(mark in node.name for mark in ".[/"):
             return node.name
+        return None
+
+    def owner(node: SettingNode) -> Optional[str]:
+        head = by_name(node)
+        if head is not None:
+            return head
         if len(users[node.class_path]) == 1 and "." not in _block_name(node.class_path):
             return _block_name(node.class_path)
         return None
 
+    named_nodes = {node.name: node for node in classed if by_name(node) is not None}
+    known_names = f"its named nodes are: {', '.join(sorted(named_nodes)) or 'none'}; its classes are: {classes}"
     fields: List[SettingField] = []
     unaddressable: Dict[Tuple[str, str], str] = {}
     for entry in inputs.value:
         loc = _at(file, entry)
         pair = _app_entry(entry)
         if pair is None:
-            problems.append((f"{loc}: an app input is a [Class, param] pair", loc))
+            problems.append((f"{loc}: an app input is a [node, param] or [Class, param] pair", loc))
             continue
-        class_name, param = pair
-        spelled = f"[{class_name}, {param}]"
+        word, param = pair
+        spelled = f"[{word}, {param}]"
         if param == gate:
             problems.append(
                 (f"{loc}: the app input {spelled} is the gate a branch sets, not a setting — it is never a field", loc)
             )
             continue
-        matched = [node for node in classed if class_name in (node.class_path, _short(node.class_path))]
-        if not matched:
+        matched = [node for node in classed if word in (node.class_path, _short(node.class_path))]
+        if word in named_nodes and matched:
             problems.append(
-                (f"{loc}: the app input {spelled} names no node of this graph (its classes are: {classes})", loc)
+                (
+                    f"{loc}: the app input {spelled} names both the node {word} and the class {word} — give the "
+                    "node another name",
+                    loc,
+                )
             )
+            continue
+        if word in named_nodes:
+            matched = [named_nodes[word]]
+        if not matched:
+            problems.append((f"{loc}: the app input {spelled} names no node of this graph ({known_names})", loc))
             continue
         known = matched[0].params
         field_param = _field_param(param, known)
@@ -296,7 +317,7 @@ def declared_settings(text: str, file: Path, nodes: Sequence[SettingNode], *, ga
             listed = ", ".join(sorted(known)) or "none"
             problems.append(
                 (
-                    f"{loc}: the app input {spelled} names no parameter of {class_name} (its parameters are: {listed})",
+                    f"{loc}: the app input {spelled} names no parameter of {word} (its parameters are: {listed})",
                     loc,
                 )
             )

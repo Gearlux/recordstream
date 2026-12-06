@@ -221,25 +221,44 @@ pub(crate) fn declared_settings(text: &str, file: &str, nodes: &[SettingNode]) -
     } else {
         classes.join(", ")
     };
-    let owner = |node: &SettingNode| -> Option<String> {
+    // The head of a named node's key — a flow step, a top-level object — and `None` for any other.
+    let by_name = |node: &SettingNode| -> Option<String> {
         if steps.contains(&node.name.as_str()) {
             return Some(format!("{FLOW}.{}.{OP}", node.name));
         }
         if top.contains(&node.name.as_str()) && !node.name.contains(['.', '[', '/']) {
             return Some(node.name.clone());
         }
-        (users[node.class_path.as_str()].len() == 1).then(|| short(&node.class_path).to_owned())
+        None
     };
+    let owner = |node: &SettingNode| -> Option<String> {
+        by_name(node).or_else(|| {
+            (users[node.class_path.as_str()].len() == 1).then(|| short(&node.class_path).to_owned())
+        })
+    };
+    let named: IndexMap<&str, &SettingNode> = classed
+        .iter()
+        .filter(|node| by_name(node).is_some())
+        .map(|node| (node.name.as_str(), *node))
+        .collect();
+    let mut names: Vec<&str> = named.keys().copied().collect();
+    names.sort_unstable();
+    let names = if names.is_empty() {
+        "none".to_owned()
+    } else {
+        names.join(", ")
+    };
+    let known_names = format!("its named nodes are: {names}; its classes are: {classes}");
 
     for entry in inputs {
         let loc = entry.at(file);
-        let Some([class_name, param]) = app_entry(entry) else {
-            declared
-                .problems
-                .push(format!("{loc}: an app input is a [Class, param] pair"));
+        let Some([word, param]) = app_entry(entry) else {
+            declared.problems.push(format!(
+                "{loc}: an app input is a [node, param] or [Class, param] pair"
+            ));
             continue;
         };
-        let spelled = format!("[{class_name}, {param}]");
+        let spelled = format!("[{word}, {param}]");
         if param == GATE_PARAM {
             declared.problems.push(format!(
                 "{loc}: the app input {spelled} is the gate a branch sets, not a setting — it is \
@@ -247,15 +266,24 @@ pub(crate) fn declared_settings(text: &str, file: &str, nodes: &[SettingNode]) -
             ));
             continue;
         }
-        let matched: Vec<&SettingNode> = classed
+        let mut matched: Vec<&SettingNode> = classed
             .iter()
             .copied()
-            .filter(|node| class_name == node.class_path || class_name == short(&node.class_path))
+            .filter(|node| word == node.class_path || word == short(&node.class_path))
             .collect();
+        if let Some(node) = named.get(word) {
+            if !matched.is_empty() {
+                declared.problems.push(format!(
+                    "{loc}: the app input {spelled} names both the node {word} and the class \
+                     {word} — give the node another name"
+                ));
+                continue;
+            }
+            matched = vec![*node];
+        }
         let Some(first) = matched.first() else {
             declared.problems.push(format!(
-                "{loc}: the app input {spelled} names no node of this graph (its classes are: \
-                 {classes})"
+                "{loc}: the app input {spelled} names no node of this graph ({known_names})"
             ));
             continue;
         };
@@ -268,8 +296,8 @@ pub(crate) fn declared_settings(text: &str, file: &str, nodes: &[SettingNode]) -
                 known.join(", ")
             };
             declared.problems.push(format!(
-                "{loc}: the app input {spelled} names no parameter of {class_name} (its \
-                 parameters are: {listed})"
+                "{loc}: the app input {spelled} names no parameter of {word} (its parameters are: \
+                 {listed})"
             ));
             continue;
         };

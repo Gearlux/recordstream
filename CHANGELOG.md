@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **An `app:` input may name a node** ([docs/settings.md](docs/settings.md)): `[kept, values]` is a setting of the
+  flow step or top-level object `kept` alone, so two nodes of one class are given settings apart; `[Class, param]`
+  still gives one on every node of the class. A word that is both a node's name and a class is a located problem, and
+  a word that is neither lists the graph's named nodes beside its classes. The Rust crate reads the same entries.
 - **`FilterSource`** (`recordstream.sources.filter`, [docs/sources.md](docs/sources.md)): the records of a source
   whose `key` holds one of `values`, or, with `drop_missing`, that carry `key` at all. It decides once, from the
   source's projection, so a source with a cheap twin reads no record whole to decide; a value no record holds is

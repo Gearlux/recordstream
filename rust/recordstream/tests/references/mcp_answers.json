@@ -609,10 +609,10 @@
       },
       "problems": [
        "{folder}/described.yaml:7:10: graph: frozen is not what a graph lets a person change — one of: editable, settings-only",
-       "{folder}/described.yaml:11:7: the app input [Nowhere, x] names no node of this graph (its classes are: Plus, Times)",
+       "{folder}/described.yaml:11:7: the app input [Nowhere, x] names no node of this graph (its named nodes are: first, then; its classes are: Plus, Times)",
        "{folder}/described.yaml:12:7: the app input [Plus, amout] names no parameter of Plus (its parameters are: amount)",
        "{folder}/described.yaml:13:7: the app input [Plus, requires] is the gate a branch sets, not a setting — it is never a field",
-       "{folder}/described.yaml:14:7: an app input is a [Class, param] pair"
+       "{folder}/described.yaml:14:7: an app input is a [node, param] or [Class, param] pair"
       ]
      }
     ],
@@ -629,6 +629,77 @@
    "after": {
     "described.settings.yaml": "flow.first.op.factor: 3.0\namount: 0.5\n",
     "described.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\napp:\n  graph: frozen\n  inputs:\n    - [Times, factor]\n    - [Plus, amount]\n    - [Nowhere, x]\n    - [Plus, amout]\n    - [Plus, requires]\n    - just-a-word\n"
+   }
+  },
+  {
+   "name": "describe_named",
+   "files": {
+    "named.yaml": "flow:\n  first:\n    op: !class:twins.Plus {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\n  Times:\n    op: !class:twins.Plus {}\n    from: then\n  last:\n    op: !class:twins.Times {}\n    from: Times\noutputs: last\napp:\n  inputs:\n    - [then, amount]\n    - [Times, amount]\n    - [frist, amount]\n    - [first, factor]\n    - just-a-word\n",
+    "named.settings.yaml": "flow.then.op.amount: 2.0\n"
+   },
+   "calls": [
+    [
+     "describe_graph",
+     {
+      "graph": "{folder}/named.yaml"
+     },
+     {
+      "graph": "named",
+      "file": "{folder}/named.yaml",
+      "settings_file": "{folder}/named.settings.yaml",
+      "mode": "editable",
+      "nodes": [
+       {
+        "node": "first",
+        "class": "twins.Plus",
+        "params": [
+         "amount"
+        ]
+       },
+       {
+        "node": "then",
+        "class": "twins.Plus",
+        "params": [
+         "amount"
+        ]
+       },
+       {
+        "node": "Times",
+        "class": "twins.Plus",
+        "params": [
+         "amount"
+        ]
+       },
+       {
+        "node": "last",
+        "class": "twins.Times",
+        "params": [
+         "factor"
+        ]
+       }
+      ],
+      "settings": [
+       {
+        "key": "flow.then.op.amount",
+        "node": "then",
+        "param": "amount"
+       }
+      ],
+      "set": {
+       "flow.then.op.amount": 2.0
+      },
+      "problems": [
+       "{folder}/named.yaml:17:7: the app input [Times, amount] names both the node Times and the class Times — give the node another name",
+       "{folder}/named.yaml:18:7: the app input [frist, amount] names no node of this graph (its named nodes are: Times, first, last, then; its classes are: Plus, Times)",
+       "{folder}/named.yaml:19:7: the app input [first, factor] names no parameter of first (its parameters are: amount)",
+       "{folder}/named.yaml:20:7: an app input is a [node, param] or [Class, param] pair"
+      ]
+     }
+    ]
+   ],
+   "after": {
+    "named.settings.yaml": "flow.then.op.amount: 2.0\n",
+    "named.yaml": "flow:\n  first:\n    op: !class:twins.Plus {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\n  Times:\n    op: !class:twins.Plus {}\n    from: then\n  last:\n    op: !class:twins.Times {}\n    from: Times\noutputs: last\napp:\n  inputs:\n    - [then, amount]\n    - [Times, amount]\n    - [frist, amount]\n    - [first, factor]\n    - just-a-word\n"
    }
   },
   {

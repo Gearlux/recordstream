@@ -3117,6 +3117,13 @@ could not be run with its settings from a script, a command line or an agent's t
   (an item or a configurable class), or because the document puts a marker or a reference there. Nothing is built.
 - **`load_graph` checks the settings file against those nodes**, then loads graph and settings as one document by
   confluid's `include:` rule.
+- **An `app:` input names a class or a named node** (`declared_settings`). `[Class, param]` gives a setting on every
+  node of the class; `[node, param]` on that flow step or top-level object alone, which is the only way to give two
+  nodes of one class different settings — a source chain keeping some classes, then the records that carry boxes, is
+  two `FilterSource`s. The word is the node's name, the head its settings line already has, so no line of a settings
+  file changes. A word that is both a named node and a class is a located problem, never read as one of them. When
+  this was added, no graph file of a workspace needed it (122 graphs with an `app:` block): the two that give one
+  entry a setting on two nodes meant both.
 - **The class a short name stands for** is found by `recordstream.flow.classes.resolve_target`, one entry point at
   a time; one process keeps one list of entry points still to import.
 - **A graph runs on one record by four functions** (`recordstream.flow.session`): `describe_graph`, `run_graph`,
@@ -3160,8 +3167,9 @@ load_graph(graph, settings)["numbers"].stop      # 5 — count.settings.yaml hol
 
 **What you may change.** How a value is spelled on its line, and a further way to name a node that confluid's own
 broadcast delivers to exactly that node. Not: a setting written into the graph, a second precedence rule beside
-`include:`, a line that names nothing left to a warning, a node listing that builds the graph's objects, a rule of
-an edit in `flow.session`, or editor state in `flow.document`. Pins: `tests/test_flow_settings.py`,
+`include:`, a line that names nothing left to a warning, an `app:` word that is a node and a class read as either,
+a node listing that builds the graph's objects, a rule of an edit in `flow.session`, or editor state in
+`flow.document`. Pins: `tests/test_flow_settings.py`,
 `tests/test_short_name_lookup.py`, `tests/test_flow_session.py`, `tests/test_flow_session_edits.py`,
 `tests/test_flow_graph.py`, `tests/test_flow_document_*.py`.
 

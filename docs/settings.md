@@ -5,7 +5,7 @@ beside the graph. The graph itself stays as it was written.
 
 ## Which parameters are settings
 
-A graph names its settings in an `app:` block, as `[Class, param]` pairs:
+A graph names its settings in an `app:` block, as `[Class, param]` or `[node, param]` pairs:
 
 ```yaml
 # count.yaml
@@ -19,6 +19,27 @@ app:
 
 A class may be named short (`RangeSource`) or by its dotted path. A class two nodes use gives a setting on each. A
 range written as its two halves (`band_hz__lo`, `band_hz__hi`) is one setting, `band_hz`.
+
+A NAMED node — a flow step or a top-level object — may be named instead of its class, and then only that node gets
+the setting. Two nodes of one class are so given settings apart:
+
+```yaml
+kept: !class:recordstream.sources.filter.FilterSource
+  source: !ref:images
+  key: class
+  values: [cat, dog]
+labelled: !class:recordstream.sources.filter.FilterSource
+  source: !ref:kept
+  key: boxes
+  drop_missing: true
+app:
+  inputs:
+    - [kept, values]            # kept.values — not labelled.values
+    - [labelled, drop_missing]  # labelled.drop_missing — not kept.drop_missing
+```
+
+A word that is both a node's name and a class (a step named `FilterSource`) is refused where it is written; give the
+node another name. A word that is neither is refused listing the graph's named nodes and its classes.
 
 ## The settings file
 
