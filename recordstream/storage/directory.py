@@ -10,6 +10,7 @@ from recordstream.items import Record
 from recordstream.storage.base import (
     PLAIN_VALUE,
     TYPED_FORMAT,
+    DatasetStorage,
     DataSink,
     DataSource,
     Storage,
@@ -26,7 +27,7 @@ _FIELDS_NPZ = "fields.npz"
 
 # category="sink": surfaced by visual editors as a sink node docking into a DatasetProcessor's sink slot.
 @confluid.configurable(category="sink")
-class DirectorySink(Storage, DataSink):
+class DirectorySink(DatasetStorage, DataSink):
     """
     High-concurrency sink that stores each record in its own directory.
     Perfect for irregular data lengths and massive parallel writing.

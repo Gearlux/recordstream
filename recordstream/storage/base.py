@@ -161,3 +161,47 @@ class Storage:
 
     def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         self.close()
+
+
+# What a SINK writes is its type: every sink is one of the five below, so a host offering "a sink that writes this
+# dataset" asks ``issubclass(sink, DatasetStorage)`` instead of guessing from a sink's settings. Sources stay a plain
+# ``Storage``.
+
+
+class DatasetStorage(Storage):
+    """A sink that writes EVERY record it is given, laid out so a source reads its folder back as a dataset.
+
+    ``DirectorySink`` (a folder per record, read back by ``DirectorySource``), ``HDF5Sink``, ``ZarrGroupSink``,
+    ``ZarrBatchSink``. A sink of this type may still need records of one kind — a picture and its class, a signal —
+    but it writes every one it is given, each as a record of the dataset.
+    """
+
+
+class AnnotationStorage(Storage):
+    """A sink that writes the records' ANNOTATIONS back into the recordings they came from — not the records.
+
+    An annotation tool's save: each record names the file it was read from, and the edited boxes go into that file
+    (or into a copy of it). What is read back is the recordings, with their annotations.
+    """
+
+
+class ReportStorage(Storage):
+    """A sink that writes ONE SUMMARY of the run — a report, a table, a file of groups — not its records.
+
+    ``GroupsFileSink`` (which records stand for each other, as one JSON file). Nothing reads its output back as the
+    dataset that was run.
+    """
+
+
+class FileStorage(Storage):
+    """A sink that COPIES the files the records name, not the records themselves.
+
+    ``GroupedFilesSink`` (each record's file copied under a folder per group). What is read back is those files.
+    """
+
+
+class ToolOutputStorage(Storage):
+    """A sink that writes what ONE source or tool makes, named and laid out from that producer's own entries.
+
+    It is the end of that producer's graph: a record the producer did not make is refused or written over another.
+    """

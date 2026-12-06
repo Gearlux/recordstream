@@ -56,6 +56,11 @@ All notable changes to this project are documented here. The format follows
 - A detection's `Boxes` carry the model's `class_names` as their `classes` when the model gives them.
 - `ModelPredict.resolved_device`: the device the step moved its model to, once it ran (`""` before, and for a model
   with no `.to`) — what an evaluation records as the device its times were measured on.
+- **What a sink writes is its type** ([docs/storage.md](docs/storage.md)): `DatasetStorage`, `AnnotationStorage`,
+  `ReportStorage`, `FileStorage` and `ToolOutputStorage` in `storage/base.py`, each a `Storage`. Every sink is one of
+  them: `HDF5Sink`, `ZarrGroupSink`, `ZarrBatchSink` and `DirectorySink` a `DatasetStorage`, `GroupsFileSink` a
+  `ReportStorage`, `GroupedFilesSink` a `FileStorage`. A program that needs a sink writing a dataset asks
+  `issubclass(sink, DatasetStorage)`.
 
 ### Changed
 - **A worker keeps its ops from record to record**: `Stream.parallel`, `FlowGraph.parallel`, the `Parallel` op and

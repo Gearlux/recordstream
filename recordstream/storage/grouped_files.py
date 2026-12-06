@@ -10,14 +10,14 @@ import confluid
 from loggair import get_logger
 
 from recordstream.items import Record, item_value
-from recordstream.storage.base import DataSink
+from recordstream.storage.base import DataSink, FileStorage, ReportStorage
 
 logger = get_logger(__name__)
 
 
 # category="sink": surfaced by visual editors as a sink node docking into a DatasetProcessor's sink slot.
 @confluid.configurable(category="sink")
-class GroupedFilesSink(DataSink):
+class GroupedFilesSink(FileStorage, DataSink):
     """Copy every record's FILE under ``path``, the files of one group together in a folder of their own.
 
     A record names its file under :attr:`file` and, when it is in a group, the group under :attr:`group`. A grouped
@@ -100,7 +100,7 @@ class GroupedFilesSink(DataSink):
 
 # category="sink": surfaced by visual editors as a sink node docking into a DatasetProcessor's sink slot.
 @confluid.configurable(category="sink")
-class GroupsFileSink(DataSink):
+class GroupsFileSink(ReportStorage, DataSink):
     """Write which records stand for each other as ONE small JSON file — the dataset itself is not touched.
 
     Every record written is counted, so a record's number is its place in the run; a record carrying a group under

@@ -12,6 +12,7 @@ from recordstream.items import Record
 from recordstream.storage.base import (
     PLAIN_VALUE,
     TYPED_FORMAT,
+    DatasetStorage,
     DataSink,
     DataSource,
     Storage,
@@ -133,7 +134,7 @@ class HDF5Source(Storage, DataSource):
 
 # category="sink": surfaced by visual editors as a sink node docking into a DatasetProcessor's sink slot.
 @configurable(category="sink")
-class HDF5Sink(Storage, DataSink):
+class HDF5Sink(DatasetStorage, DataSink):
     """High-performance HDF5 data sink for plain record dicts."""
 
     def __init__(

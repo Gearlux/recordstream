@@ -11,6 +11,7 @@ from recordstream.items import Record
 from recordstream.storage.base import (
     PLAIN_VALUE,
     TYPED_FORMAT,
+    DatasetStorage,
     DataSink,
     DataSource,
     Storage,
@@ -58,7 +59,7 @@ def _read_record(grp: "zarr.Group") -> Record:
 
 # category="sink": surfaced by visual editors as a sink node docking into a DatasetProcessor's sink slot.
 @confluid.configurable(category="sink")
-class ZarrGroupSink(Storage, DataSink):
+class ZarrGroupSink(DatasetStorage, DataSink):
     """
     Stores each record as a unique group within a Zarr group.
     Supports variable lengths while keeping data in a single bundle.
@@ -172,7 +173,7 @@ class ZarrGroupSource(Storage, DataSource):
 
 # category="sink": surfaced by visual editors as a sink node docking into a DatasetProcessor's sink slot.
 @confluid.configurable(category="sink")
-class ZarrBatchSink(Storage, DataSink):
+class ZarrBatchSink(DatasetStorage, DataSink):
     """
     Optimized for uniform data. Appends records into a single large Zarr array.
     """

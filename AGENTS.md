@@ -368,6 +368,10 @@ Each is a record of `docs/architecture.md`, by number.
 - Every backend implements `DataSource` / `DataSink` (`storage/base.py`); a new sink ships its matching source in the
   same change. The layout is `typedrecord-v1` with no legacy read path: an old store raises via
   `require_record_format`. A metadata scan never loads an array; `SupportsMetadataScan` is structural.
+- **What a sink writes is its type:** every `category="sink"` class is exactly ONE of `DatasetStorage`,
+  `AnnotationStorage`, `ReportStorage`, `FileStorage`, `ToolOutputStorage` (`storage/base.py`); a host asks
+  `issubclass(sink, DatasetStorage)`, never a sink's settings. A new sink picks its type in the same change; sources
+  stay a plain `Storage` (`tests/test_sink_kinds.py`, [`docs/storage.md`](docs/storage.md)).
 - Array sinks convert through `to_numpy`; zarr uses `create_array(..., overwrite=True)`, never `create_dataset`.
   `read_record_group(group, slices=…)` is the one HDF5 row decoder (`tests/test_typed_storage.py`).
 - **`DerivedStore` and `Derive` (§36, §43, §45, `tests/test_derived_store.py`):** values are kept by producer, output

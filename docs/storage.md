@@ -88,6 +88,30 @@ edits (see [record-model.md](record-model.md#storage--the-record-key-group-layou
 > package — e.g. a waveform-recording format pair lives in the signal-domain package, not here. The
 > engine never couples to a specific format.
 
+## What a sink writes: its type
+
+Every sink is exactly one of five subclasses of `Storage` (`storage/base.py`). The type says what lands on disk:
+
+| type | what the sink writes | here |
+|---|---|---|
+| `DatasetStorage` | every record it is given, as a dataset a source reads back | `HDF5Sink`, `ZarrGroupSink`, `ZarrBatchSink`, `DirectorySink` |
+| `AnnotationStorage` | the records' annotations, back into the recordings they came from | — |
+| `ReportStorage` | one summary of the run, not its records | `GroupsFileSink` |
+| `FileStorage` | copies of the files the records name | `GroupedFilesSink` |
+| `ToolOutputStorage` | what ONE source or tool makes, named from that producer's own entries | — |
+
+A program that needs "a sink that writes this dataset" asks the type, not a sink's settings:
+
+```python
+from recordstream.storage.base import DatasetStorage
+
+issubclass(ZarrGroupSink, DatasetStorage)    # True: writes every record, read back by ZarrGroupSource
+issubclass(GroupsFileSink, DatasetStorage)   # False: it writes one JSON file of groups
+```
+
+A domain package's sink takes one of the five too. Each type is a `Storage`, so a run opens and closes the sink as
+before. Sources stay a plain `Storage`.
+
 ## What a run deletes
 
 A sink that replaces what it holds says so before a run, through `planned_changes()`: a line for each thing that is
