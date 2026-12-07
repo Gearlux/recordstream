@@ -359,6 +359,19 @@ class TestTheViewIsConfigured:
         back = confluid.load(confluid.dump(ImageView(entry="crop", picture="spectrum")))
         assert isinstance(back, ImageView) and (back.entry, back.picture) == ("crop", "spectrum")
 
+    def test_a_view_states_the_colormap_its_planes_are_drawn_in(self) -> None:
+        """Every view carries ``colormap``: what draws its payload asks ``rgb(view.colormap)``."""
+        assert (View().colormap, ImageView().colormap, StripView().colormap) == ("viridis", "viridis", "viridis")
+        record = {"heat": Image(_numbers(6, 8))}
+        view = ImageView(entry="heat", colormap="plasma")
+        raster = view.render(record)
+        assert np.array_equal(raster.rgb(view.colormap), raster.rgb("plasma"))
+        assert not np.array_equal(raster.rgb(view.colormap), raster.rgb())  # CON: recordstream's own colours
+
+    def test_its_colormap_comes_back_from_yaml(self) -> None:
+        back = confluid.load(confluid.dump(ImageView(entry="heat", colormap="magma")))
+        assert isinstance(back, ImageView) and back.colormap == "magma"
+
 
 @configurable(category="view")
 class StripView(View):

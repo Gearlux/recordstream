@@ -134,7 +134,8 @@ contract: !class:recordstream.ops.contract.GraphContract
     view: !ref:drawn_by             # leave this line out and the host picks a view itself
 ```
 
-The host reads the built view from `contract.delivered["view"]` and calls its `render(record, size=…)`. Wired, the
+The host reads the built view from `contract.delivered["view"]`, calls its `render(record, size=…)` and colours
+the answer in the view's `colormap` (`raster.rgb(view.colormap)`). Wired, the
 slot must hold a drawing view (a subclass of `recordstream.views.View`); anything else is refused. In a graph's
 drawing a view's card offers a `View`, and only a view meets the slot.
 

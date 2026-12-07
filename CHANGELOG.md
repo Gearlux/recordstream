@@ -18,6 +18,9 @@ All notable changes to this project are documented here. The format follows
   into it, with its settings. A host draws the graph's records through `contract.delivered["view"]`; a graph that
   wires none leaves the choice to the host. What is no drawing view is refused there, and a view's card offers a
   `View` in a graph's drawing (`View.sockets`). The Rust crate knows the kind.
+- **A view states the colormap its planes are drawn in** ([docs/views.md](docs/views.md)): `View(colormap=)`,
+  `viridis` by default, carried by every view — `ImageView(colormap="plasma")`. What draws a view's payload asks
+  `render(record).rgb(view.colormap)`, so the colours are a setting of the view, written in a graph beside its others.
 - **An `app:` input may name a node** ([docs/settings.md](docs/settings.md)): `[kept, values]` is a setting of the
   flow step or top-level object `kept` alone, so two nodes of one class are given settings apart; `[Class, param]`
   still gives one on every node of the class. A word that is both a node's name and a class is a located problem, and

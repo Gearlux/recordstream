@@ -413,8 +413,9 @@ Usage: [`docs/views.md`](docs/views.md). Say which "view" is meant: a view SOURC
 
 - **A record is drawn in steps (§38, `tests/test_payloads.py`, `tests/test_views.py`):** a view answers a payload
   (`ImageView.render` → `Raster`), coloured afterwards (`Raster.rgb`), its masks tinted (`Raster.tinted`), its boxes
-  outlined (`Raster.outlined`). A view never takes a colormap or a range; a reader that tints or outlines calls
-  these — never a palette, a blend or a box-to-cell reading of its own.
+  outlined (`Raster.outlined`). A view's `render` never applies a colormap or a range: the view STATES the colormap its planes are
+  meant for (`View.colormap`) and the reader colours with it (`rgb(view.colormap)`); a reader that tints or outlines
+  calls these — never a palette, a blend or a box-to-cell reading of its own.
 - **The pixels are the one renderer's:** `render(record).rgb(colormap)` is byte for byte `value_to_image(...)`,
   but for the three differences §38 names. Which way an array's planes run is asked in `describe.py` alone
   (`raster_size`, `raster_of`); a change to `ops.image._render_rgb`'s reading is a change to both

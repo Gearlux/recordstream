@@ -180,6 +180,14 @@ A picture in colour is its own pixels whatever the colormap. A picture of one pl
 as 0 and 255) is coloured through the colormap over its own range, like values; `rgb("gray", low=0, high=255)` on a
 `uint8` plane draws it as stored.
 
+A view states the colormap its planes are meant to be drawn in — `colormap`, a setting every view carries,
+`viridis` unless given. A host that draws a view's payload asks for those colours:
+
+```python
+view = ImageView(entry="heat", colormap="plasma")
+view.render(record).rgb(view.colormap)   # the colours the view states
+```
+
 A cell holding no number (NaN) is drawn in the first colour, an infinite one in the colour at its end of the range.
 `data` keeps both as they are.
 

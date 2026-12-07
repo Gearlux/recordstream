@@ -32,6 +32,7 @@ from recordstream.describe import DEFAULT_PICTURE, Field, default_picture, descr
 from recordstream.exceptions import RecordstreamError
 from recordstream.frames import IDENTITY, FrameMap
 from recordstream.items import Boxes, Mask, Record, is_class_id
+from recordstream.ops.image import Colormap
 from recordstream.payloads import Axis, Overlay, Raster, RasterKind
 
 #: A set of boxes' per-box lists, named for ONE box (``Boxes`` names its lists in the plural).
@@ -305,13 +306,16 @@ class View:
 
     Args:
         entry: The record entry to draw.
+        colormap: The colormap a plane of values it draws is coloured in: what draws its payload asks
+            ``render(record).rgb(view.colormap)``. A picture in colour is its own pixels.
     """
 
     #: What a graph's drawing wires a view as: into a contract's ``View`` slot (``optional: {view: View}``).
     sockets: ClassVar[Dict[str, str]] = {"object": "View"}
 
-    def __init__(self, entry: str = "") -> None:
+    def __init__(self, entry: str = "", colormap: Colormap = "viridis") -> None:
         self.entry = entry
+        self.colormap = colormap
 
     @classmethod
     def draws(cls, field: Field) -> bool:
@@ -338,10 +342,11 @@ class ImageView(View):
         entry: The record entry to draw; blank (default) draws the record's default picture.
         picture: The entry holding the record's default picture — the one drawn when ``entry`` is blank, and
             where a set of boxes stating no picture's size lies. A record without it takes its first ``Image``.
+        colormap: The colormap a picture of one plane is coloured in.
     """
 
-    def __init__(self, entry: str = "", picture: str = DEFAULT_PICTURE) -> None:
-        super().__init__(entry=entry)
+    def __init__(self, entry: str = "", picture: str = DEFAULT_PICTURE, colormap: Colormap = "viridis") -> None:
+        super().__init__(entry=entry, colormap=colormap)
         self.picture = picture
 
     @classmethod

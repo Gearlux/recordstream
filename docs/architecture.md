@@ -2373,7 +2373,9 @@ same questions. Measured with the same records through all three:
 - **A drawing view answers a PAYLOAD.** `ImageView.render` → a `Raster`: the pixels or the measured values before
   any colour, the two axes its cells lie on, the plane's range, and what lies on it as `Overlay`s.
 - **The payload is coloured afterwards**: `Raster.rgb(colormap, low, high)`, then its masks tinted (`Raster.tinted`)
-  and its boxes outlined (`Raster.outlined`). A reader that tints or outlines calls these (user ruling: masks are
+  and its boxes outlined (`Raster.outlined`). A view STATES the colormap its planes are meant for
+  (`View.colormap`, a setting like its others, `viridis` unless given) and its `render` never applies it: the
+  reader colours with `rgb(view.colormap)`, or with another colormap of its own choice. A reader that tints or outlines calls these (user ruling: masks are
   tinted and boxes outlined on the payload).
 - **`describe_record` answers, per entry, what both steps and every viewer need**: the raster's size, the classes a
   value carries, and the picture a set of boxes lies on.
@@ -2419,7 +2421,8 @@ raster.rgb("viridis", low=-90.0, high=-40.0)      # coloured again over another,
 ```
 
 **What you may change.** Add a payload when a view needs one, another view beside `ImageView`, a setting on a view.
-Not a colormap or a range on a view (that is the second step), not a second colormap table or quantizer, not a
+Not a `render` that colours, nor a range on a view (colouring is the second step; a view only states its
+colormap), not a second colormap table or quantizer, not a
 palette or a blend of a reader's own, and not a fourth reading of an array's planes: change the renderer's and
 `describe.py`'s together. Pins: `tests/test_payloads.py`, `tests/test_views.py`.
 
@@ -3651,7 +3654,8 @@ contract: !class:recordstream.ops.contract.GraphContract
 ```
 
 **What you may change.** The slot's name in a host's graphs (the kind is what is checked). Not: a view setting on
-the contract, a colormap or a range on the slot (§38: a payload is coloured afterwards), a required `View` output
+the contract, a colormap or a range on the slot (§38: a payload is coloured afterwards, in the colormap the view
+states), a required `View` output
 where a host has its own answer. Pins: `tests/test_graph_contract.py::TestAViewSlot`,
 `tests/test_flow_document_wires.py::TestAViewSlot`. Usage:
 [graph-contract.md](graph-contract.md#the-view-a-graphs-records-are-drawn-by-view).
