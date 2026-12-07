@@ -59,7 +59,8 @@ StopRequest = Callable[[], bool]
 
 #: What a caller is told while a run waits for the machine: a JSON-safe mapping of plain numbers saying what it waits
 #: for (``reason``, and for ``"memory"``: ``available``, ``reserve`` and ``own_reserve`` in bytes, ``record`` the index
-#: not started, ``seconds`` waited so far) — and ``None`` once the run goes on.
+#: not started, ``seconds`` waited so far, and ``resume`` — how the run is resumed — where who answers its reserve
+#: question said so) — and ``None`` once the run goes on.
 PauseListener = Callable[[Optional[Mapping[str, Any]]], None]
 
 #: The question a caller hands a run whose memory reserve it may lower: ``() -> Optional[int]``, the free bytes the
@@ -174,12 +175,17 @@ class ProgressReporting:
 
     #: Set by the executor via :meth:`set_reserve_request`; ``None`` ⇒ the run keeps its own memory reserve.
     _reserve_request: Optional[ReserveRequest] = None
+    #: How the one who answers the reserve question resumes a paused run, as handed in with it; ``None`` ⇒ unsaid.
+    _reserve_how: Optional[Mapping[str, Any]] = None
 
-    def set_reserve_request(self, request: Optional[ReserveRequest]) -> None:
+    def set_reserve_request(self, request: Optional[ReserveRequest], how: Optional[Mapping[str, Any]] = None) -> None:
         """Hand the run (or clear, with ``None``) the question it asks while it reads the machine's memory: "which
         reserve?" — the free bytes it must leave the machine. An answer only LOWERS the run's own reserve: ``None``,
-        or one that is not lower, keeps it. Idempotent."""
+        or one that is not lower, keeps it. ``how`` is a JSON-safe mapping saying how the caller resumes a paused
+        run (a terminal's: ``{"by": "terminal", "key": "Enter", "share": 0.5}``); the run tells it with a pause, as
+        its ``resume``, so who reads the pause knows where the run is resumed. Idempotent."""
         self._reserve_request = request
+        self._reserve_how = dict(how) if request is not None and how else None
 
     def _reserve_requested(self) -> Optional[int]:
         """The reserve the injected question asks for, in bytes; ``None`` when none was injected or it asks none.

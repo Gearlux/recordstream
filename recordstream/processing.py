@@ -485,16 +485,18 @@ def _records_from_workers(
                         f"{memory} — still paused before record {next_index}, for {_duration(now - paused_at)}."
                     )
                 if host is not None:
-                    host._report_pause(
-                        {
-                            "reason": "memory",
-                            "available": reading.available,
-                            "reserve": reserve,
-                            "own_reserve": own_reserve,
-                            "record": next_index,
-                            "seconds": now - paused_at,
-                        }
-                    )
+                    pause: Dict[str, Any] = {
+                        "reason": "memory",
+                        "available": reading.available,
+                        "reserve": reserve,
+                        "own_reserve": own_reserve,
+                        "record": next_index,
+                        "seconds": now - paused_at,
+                    }
+                    how = getattr(host, "_reserve_how", None)
+                    if how:  # where the run is resumed, as who answers its reserve question said
+                        pause["resume"] = dict(how)
+                    host._report_pause(pause)
             else:
                 if paused_at is not None:
                     logger.info(

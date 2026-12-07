@@ -383,6 +383,9 @@ Each is a record of `docs/architecture.md`, by number.
   (`ProgressReporting.set_pause_listener`) and asks it which reserve to keep (`set_reserve_request`), and an
   answer only lowers the machine's own. How far a caller lowers it is the caller's rule: no factor or floor of
   it here. A paused run still asks the stop question (`tests/test_processing_workers.py::TestTheMemoryGuard`).
+  `recordstream run` in a terminal is one such caller (`recordstream/terminal.py`: Enter halves the reserve of a
+  paused run; only a terminal's input is read; the pause carries `resume`, the `how` of `set_reserve_request` —
+  `tests/test_terminal_resume.py`).
 - **A workflow is planned before it runs (§32, `tests/test_workflow_steps.py`, `tests/test_cli_dry_run.py`):**
   `plan() -> Plan` is JSON-safe; every step's checks are made before the first step runs (except
   `checked_first: false`); a dry run changes nothing and exits 1 exactly when a real run would stop. `RunConfig`

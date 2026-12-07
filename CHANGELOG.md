@@ -13,6 +13,11 @@ All notable changes to this project are documented here. The format follows
   `set_reserve_request` is the question the run asks about its reserve, and an answer lowers the machine's own,
   so a program that started the run can let it go on. A paused run now also answers a stop request. `Sequence`,
   `Conditional`, `Switch` and `RunStatus` hand both to the step they run ([docs/runnable.md](docs/runnable.md)).
+- **A run paused for low memory is resumed from its terminal.** `recordstream run` in a terminal says, when the
+  run pauses, that Enter goes on with half the reserve, and Enter does so — again for a run still under the
+  lowered reserve. A run whose input is no terminal is left alone. The pause a run tells now carries `resume`
+  (how it is resumed, the new `how=` of `set_reserve_request`), so a `RunStatus` file says that the terminal
+  takes Enter (`recordstream.terminal`, [docs/runnable.md](docs/runnable.md)).
 - **A run's status file says a pause.** While the step of a `RunStatus` waits for the machine, the file holds
   `paused` — what the step told its listener — and `run_status` answers it, so a reader that did not start the
   run sees why it stands still; it is gone once the run goes on or ends.

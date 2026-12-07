@@ -1853,7 +1853,9 @@ on 64 GB, drove an 18 GB machine past 80 GB).
   tells its caller of the pause and asks it which reserve to keep (`ProgressReporting.set_pause_listener`,
   `set_reserve_request`): the reserve guards the machine, and the person at the machine may judge a lower one
   enough. The answer only lowers it — a caller never makes a run pause sooner — and what the lowered value is
-  (a half, a fixed number) is the caller's rule, never this package's.
+  (a half, a fixed number) is the caller's rule, never the processor's. `recordstream run` in a terminal is such
+  a caller (`recordstream.terminal`): Enter halves the reserve a paused run is under, and the run tells with its
+  pause how it is resumed (`resume`, the `how` handed in with the reserve question), so its status file says it.
 - **The loop waits only on the records still building.** Waiting on every record handed out made
   `wait(FIRST_COMPLETED)` return at once whenever a record built ahead of the first was done: measured, 729 407
   plans asked in 9.6 s and 1.2 records built at a time on 8 workers.

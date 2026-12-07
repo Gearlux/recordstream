@@ -29,6 +29,7 @@ from confluid.report import ConfigurationReport
 from liquifai import LiquifyApp
 from loggair import get_logger
 
+from recordstream.terminal import listen_on
 from recordstream.workflow import Plan, PlanFormat, StepFailed, WorkflowError, plan_lines, plan_of
 
 logger = get_logger(__name__)
@@ -173,6 +174,7 @@ def run(runnable: Any, dry_run: bool = False, plan_format: PlanFormat = "text") 
         logger.error(f"The injected runnable ({label}) does not implement 'run()'.")
         return
     logger.info(f"recordstream running: {label}")
+    listen_on(runnable)  # in a terminal, Enter resumes a run paused for the machine's memory
     try:
         run_method()
     except WorkflowError as stopped:

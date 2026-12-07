@@ -376,7 +376,8 @@ def _run(
             value = pause_listener
         setter = getattr(runnable, hook, None)
         if value is not None and callable(setter):
-            setter(value)
+            how = getattr(host, "_reserve_how", None) if hook == "set_reserve_request" else None
+            setter(value, how) if how else setter(value)
     run()
 
 

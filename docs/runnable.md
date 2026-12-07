@@ -191,7 +191,8 @@ Orthogonal to entry points, a runnable may inherit two stateless mixins:
   `reserve` and `own_reserve` in bytes, `record`, `seconds`), about twice a second, and with `None` once it goes
   on. `set_reserve_request(lambda: bytes)` is the question the run asks about the reserve it keeps: an answer
   LOWERS the machine's own (`None`, or one that is not lower, keeps it), so a caller lets a paused run go on by
-  answering a lower one. A paused run still asks the stop question, and ends there on yes. The workflow classes
+  answering a lower one; `how=` beside it is a mapping saying how the caller resumes a paused run, told with the
+  pause as its `resume`. A paused run still asks the stop question, and ends there on yes. The workflow classes
   hand both to the step they run.
 
 Pins: `tests/test_runnable.py` / `tests/test_entrypoint.py` / `tests/test_stop_request.py`.
@@ -301,7 +302,21 @@ A run paused for good is the person's to move: free memory on the machine, stop 
 reserve. A program that started the run does the last two through the run's hooks (`set_stop_request`,
 `set_reserve_request`, above), and is told of the pause through `set_pause_listener`. A run kept by a
 `RunStatus` says its pause in its status file too (`paused`, what the step told, gone once it goes on), so a
-reader that did not start the run — it runs in a terminal — sees it. A lowered reserve is logged:
+reader that did not start the run — it runs in a terminal — sees it.
+
+A run started with `recordstream run` in a terminal is resumed there (`recordstream.terminal`). When it pauses,
+one line says what Enter does; Enter halves the reserve the run is paused under, and a run still under the
+lowered reserve says so again and takes another Enter. Enter while the run goes is nothing, and Ctrl-C stops the
+run as before. Only a run whose input is a terminal is listened to — a pipe, a scheduler or a program that
+started the run keeps its input:
+
+```text
+Paused: 1.5 GB free, under the 2.0 GB reserve. Press Enter to go on with half the reserve (1.0 GB); Ctrl-C stops the run.
+```
+
+Such a run tells with its pause how it is resumed — `resume: {by: terminal, key: Enter, share: 0.5}`, the `how`
+of `set_reserve_request(request, how=...)` — so its status file says it and a page reading the file can send the
+person to the terminal. A lowered reserve is logged:
 
 ```text
 Memory: the reserve is 1.0 GB, as asked — the machine's own is 2.0 GB.
