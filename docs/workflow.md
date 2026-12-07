@@ -57,6 +57,36 @@ steps of the document too:
 | `ReplaceFolder(path, marker, parents)` | a folder without `marker` is deleted and made again with the marker in it; a folder holding it is kept, so a re-run after an interruption resumes into it. A filesystem root, the home folder and a folder whose parent is missing are refused — `parents: true` makes the missing parents instead |
 | `RunConfig(config, scopes, settings, name, hint, checked_first, environment, forward)` | runs `recordstream run <config> --scope <s> key=value` in its own process; a failed run stops the workflow with its exit status. `environment: {NAME: value}` sets a variable for that process where the machine leaves it unset (a machine's own value wins); the dry run names what it sets. `forward: false` keeps the keys typed on the workflow's command line (below) from reaching it |
 
+## A run that says how it went: `RunStatus`
+
+A run started in a terminal is invisible to the program that offered it. `RunStatus(step, path)` runs one runnable
+and keeps a JSON file that says how the run goes, for a reader that did not start it:
+
+```yaml
+write: !class:recordstream.processing.DatasetProcessor
+  stream: !ref:stream
+  sink: !ref:sink
+runnable: !class:recordstream.workflow.RunStatus
+  step: !ref:write
+  path: /data/derived/drones-v1.run.json
+```
+
+| When | `status` | With |
+|---|---|---|
+| the run starts | `running` | `started`, `pid`, `host` |
+| while it goes, about once a second | `running` | `records` done, `total` |
+| the step returns | `success` | `records`, `ended` |
+| the step raises | `failed` | `reason`; the error is raised again |
+| the run is asked to stop, or interrupted from the keyboard | `stopped` | `records` so far |
+
+`counts` holds the records of each step of a `Sequence`, in order (`records` is their sum); a step that reports no
+progress — a source with no length — counts nothing. Keep the file beside the folder the run writes, not in it: a
+sink may empty its folder when it opens.
+
+A run that is killed cannot write, so its file still says `running`. Read the file with `run_status(path)`: it
+answers `interrupted`, with a `reason`, when the process that wrote `running` no longer runs on this machine (`{}`
+for no file). A second run on the same file is refused while the first one's process lives.
+
 The conditions say what they check: `EnvSet(name)` (an environment variable is set), `FreeSpace(path, gigabytes)`
 (measured on the nearest folder that exists, so `path` may be the folder a run will make), `HasFiles(path,
 pattern)`, `PathExists(path)`, and `Not` / `AllOf` / `AnyOf` over them.

@@ -106,6 +106,13 @@ of a list `stream.ops[1]`, a nested marker by its path (`stream.source`), a step
 [subgraph](graph.md#subgraphs-a-flow-used-as-one-op) `prep/grey`. A parameter another node is wired into (a stream's
 `source`, a subgraph's `steps`) is not listed, and neither is `requires`, the gate a branch sets. Nothing is built.
 
+## Running a graph with its settings
+
+`recordstream run <graph>` runs the graph with the settings file beside it: each line of `<graph>.settings.yaml` is
+laid over the loaded document before the runnable is built, so the command runs what a host that loads the two
+runs. A line that is none of the graph's settings ends the command with its `file:line:col`, and nothing runs. A
+graph with no settings file runs as it is.
+
 ## Reading and setting a setting in the text
 
 ```python

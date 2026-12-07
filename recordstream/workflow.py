@@ -68,14 +68,18 @@ import os
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
+import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
-from typing import Any, ClassVar, Dict, Iterator, List, Literal, Optional, Tuple
+from typing import Any, Callable, ClassVar, Dict, Iterator, List, Literal, Optional, Tuple
 
+import psutil
 from annotated_types import Interval
 from confluid import configurable, flow
 from confluid.fluid import Fluid
@@ -403,10 +407,20 @@ class Sequence(TorchRunner, ProgressReporting):
                 raise RequirementNotMet(f"[{index}/{total}] {plan.title}: {plan.first_failure}")
         for index, step in enumerate(selected, start=1):
             logger.info(f"Sequence step {index}/{total}: {plans[index - 1].title}")
+            if self._step_listener is not None:
+                self._step_listener(index, total, plans[index - 1].title)
             _run(step, self._progress_callback, self._stop_request)
             if self._stop_requested():
                 logger.info(f"Sequence stopped as asked after step {index}/{total}.")
                 break
+
+    #: Told ``(index, total, title)`` as each step starts (:meth:`set_step_listener`); ``None``: nobody asks.
+    _step_listener: Optional[Callable[[int, int, str], None]] = None
+
+    def set_step_listener(self, listener: Optional[Callable[[int, int, str], None]]) -> None:
+        """Hand the workflow (or clear, with ``None``) what it tells as each step starts: its place, the number of
+        steps and its title — so what counts a run's progress (:class:`RunStatus`) counts each step on its own."""
+        self._step_listener = listener
 
     def forward_flags(self, flags: Dict[str, Any]) -> None:
         """Hand ``flags`` — command-line keys the workflow does not use itself — to every step that starts a run."""
@@ -999,8 +1013,149 @@ class RunConfig:
             raise StepFailed(f"{self.label}: {display_command(command)} ended with exit {returncode}", returncode)
 
 
+#: What a run's status file says while and after it runs; a reader adds :data:`INTERRUPTED`.
+RUNNING, SUCCESS, FAILED, STOPPED = "running", "success", "failed", "stopped"
+#: What :func:`run_status` says of a run whose file still says ``running`` and whose process is gone.
+INTERRUPTED = "interrupted"
+#: How often, in seconds, a running run writes its status again.
+_STATUS_EVERY = 1.0
+
+
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _lives(said: Dict[str, Any]) -> Optional[bool]:
+    """Whether the process a status names still runs: ``None`` where this machine cannot tell (another machine's)."""
+    if said.get("host") != socket.gethostname():
+        return None
+    try:
+        process = psutil.Process(int(said.get("pid") or 0))
+        return abs(process.create_time() - float(said.get("created") or 0.0)) < 1.0
+    except (psutil.Error, ValueError, TypeError):
+        return False
+
+
+def run_status(path: Any) -> Dict[str, Any]:  # path: a str or a Path
+    """What the status file ``path`` of a :class:`RunStatus` says, as a reader should take it: ``{}`` for no file
+    (or one that is no status), and a ``running`` whose process no longer runs on this machine answered as
+    ``interrupted`` with a ``reason`` — the run was killed before it could say how it ended. Nothing is written."""
+    try:
+        said = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(said, dict) or "status" not in said:
+        return {}
+    if said["status"] == RUNNING and _lives(said) is False:
+        return {**said, "status": INTERRUPTED, "reason": f"the process that ran it ({said.get('pid')}) no longer runs"}
+    return said
+
+
+@configurable
+class RunStatus(TorchRunner, ProgressReporting):
+    """Run one runnable and keep a file that says how the run goes — for a reader that did not start it.
+
+    The file is JSON: ``status`` (``running``, then ``success``, ``failed`` or ``stopped``), ``started``, ``ended``,
+    ``pid``, ``host``, ``records`` (what the step reported done), ``counts`` (the same per step of a
+    :class:`Sequence`, in order), ``total`` and, for a run that failed, ``reason``. It is written when the run
+    starts, about once a second while it goes, and when it ends; a step that raises is ``failed`` and its error is
+    raised again. A run that is killed leaves ``running``: :func:`run_status` reads that as ``interrupted``. A second
+    run on the same file is refused while the first one's process lives. Keep the file beside the folder the run
+    writes, not in it: a sink may empty its folder when it opens.
+
+    Args:
+        step: The runnable to run (or a deferred ``!ref:`` / ``!class:`` marker) — a ``DatasetProcessor``, a Sequence.
+        path: The status file, written with its folders; empty is refused when the run starts.
+    """
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "runnable"
+
+    def __init__(self, step: Any = None, path: str = "") -> None:
+        self.step = step
+        self.path = path
+
+    def forward_flags(self, flags: Dict[str, Any]) -> None:
+        """Hand ``flags`` — command-line keys the status does not use itself — to its step."""
+        self.step = _forward(self.step, flags)
+
+    def plan(self) -> Plan:
+        """The step's plan and the file the run keeps, nothing run or written."""
+        self.step = _resolve(self.step)
+        return Plan(
+            title=type(self).__name__,
+            actions=[f"keep the run's status in {self.path}"] if self.path else [],
+            checks=[] if self.path else [Check("a status file is named", False, "set path")],
+            steps=[plan_of(self.step)] if self.step is not None else [],
+        )
+
+    def run(self) -> None:
+        if not self.path:
+            raise WorkflowError("RunStatus: no path for the status file — set path")
+        file = Path(self.path)
+        before = run_status(file)
+        if before.get("status") == RUNNING and _lives(before):
+            raise WorkflowError(
+                f"RunStatus: {file} says a run is already running (process {before.get('pid')}) — "
+                "wait for it or stop it"
+            )
+        said: Dict[str, Any] = {
+            "status": RUNNING,
+            "started": _now(),
+            "pid": os.getpid(),
+            "created": psutil.Process().create_time(),
+            "host": socket.gethostname(),
+            "records": 0,
+            "counts": [],
+            "total": None,
+        }
+        counts: List[int] = said["counts"]
+        written = [0.0]
+
+        def keep() -> None:
+            said["records"] = sum(counts)
+            said["updated"] = _now()
+            file.parent.mkdir(parents=True, exist_ok=True)
+            held = file.with_name(f".{file.name}.writing")
+            held.write_text(json.dumps(said, indent=2))
+            os.replace(held, file)
+            written[0] = time.monotonic()
+
+        def report(value: float, total: Optional[float], desc: str = "") -> None:
+            if not counts:  # a lone runnable: its one count
+                counts.append(0)
+            counts[-1] = int(value)
+            said["total"] = int(total) if total else None
+            if time.monotonic() - written[0] >= _STATUS_EVERY:
+                try:
+                    keep()
+                except OSError:  # the status is not the run: a write that fails now is tried again at the next one
+                    logger.debug(f"RunStatus: {file} could not be written", exc_info=True)
+            self._report_progress(value, total, desc)
+
+        self.step = _resolve(self.step)
+        listened = getattr(self.step, "set_step_listener", None)
+        if callable(listened):  # a Sequence: each of its steps is counted on its own
+            listened(lambda index, total, title: counts.append(0))
+        keep()
+        try:
+            _run(self.step, report, self._stop_request)
+        except KeyboardInterrupt:
+            said.update(status=STOPPED, ended=_now(), reason="interrupted from the keyboard")
+            keep()
+            raise
+        except BaseException as exc:
+            said.update(status=FAILED, ended=_now(), reason=str(exc) or type(exc).__name__)
+            keep()
+            raise
+        said.update(status=STOPPED if self._stop_requested() else SUCCESS, ended=_now())
+        keep()
+
+
 __all__ = [
     "Sequence",
+    "RunStatus",
+    "run_status",
     "Conditional",
     "Switch",
     "PathExists",

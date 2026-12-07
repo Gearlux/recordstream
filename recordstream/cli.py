@@ -22,7 +22,7 @@ Example::
 import inspect
 import json
 import sys
-from typing import Any
+from typing import Any, Dict
 
 from confluid import collect_report
 from confluid.report import ConfigurationReport
@@ -96,9 +96,33 @@ def materialize_runnable(runnable: Any) -> Any:
     return flow(runnable)
 
 
+def _settings_beside(document: Any) -> Dict[str, Any]:  # document: the loaded config, which this does not read
+    """The settings of the config that runs — the lines of ``<config>.settings.yaml`` beside it — as the keys the
+    command lays over the loaded document: ``{}`` with no such file. A line that is none of the config's settings ends
+    the command with its ``file:line:col``, as every host that loads a graph with its settings refuses it."""
+    from liquifai.context import get_context
+
+    from recordstream.flow import settings as held
+
+    del document
+    context = get_context()
+    config = getattr(context, "config_path", None) if context is not None else None
+    if config is None or held.is_settings_file(config):
+        return {}
+    file = held.settings_path(config)
+    if not file.is_file():
+        return {}
+    declared = held.declared_settings(config.read_text(), config, held.setting_nodes(config), gate=held.GATE_PARAM)
+    entries, refused = held.read_settings(file.read_text(), file, declared, held.graph_name(file))
+    if refused:
+        print("\n".join(f"Error: {message}" for message, _loc in refused), file=sys.stderr, flush=True)
+        raise SystemExit(1)
+    return {field.key: value for field, value in entries}
+
+
 # flow_mode="manual" because materialize_runnable() does the building itself: liquifai's auto deep-flow would
 # bare-flow the node and drop every broadcast top-level key (see that function's docstring).
-@app.script_command(flow_mode="manual", default=True)
+@app.script_command(flow_mode="manual", default=True, config_keys=_settings_beside)
 def run(runnable: Any, dry_run: bool = False, plan_format: PlanFormat = "text") -> None:
     """Run the object a config binds under its top-level `runnable:` key.
 

@@ -80,6 +80,15 @@ All notable changes to this project are documented here. The format follows
   `ReportStorage`, `GroupedFilesSink` a `FileStorage`. A program that needs a sink writing a dataset asks
   `issubclass(sink, DatasetStorage)`.
 
+- **A run says how it went** ([docs/workflow.md](docs/workflow.md)): `recordstream.workflow.RunStatus(step, path)`
+  runs one runnable and keeps a JSON status file — `running` with the records done, then `success`, `failed` (with
+  the reason, the error raised again) or `stopped`. `run_status(path)` reads it and answers `interrupted` for a run
+  whose process is gone. A `Sequence` tells a listener as each step starts (`set_step_listener`), so each step is
+  counted on its own.
+- **`recordstream run <graph>` runs the graph with its settings file** ([docs/settings.md](docs/settings.md)): the
+  lines of `<graph>.settings.yaml` beside the config are laid over it; a line that is none of its settings is
+  refused at its `file:line:col`.
+
 ### Changed
 - **A summary leaves out a record without its entry** ([docs/views.md](docs/views.md)): `ClassCounts`, `Histogram`
   and `BoxSizes` fold the records that carry the entry, so a dataset half labelled is counted by the half that is.

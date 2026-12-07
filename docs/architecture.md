@@ -3605,6 +3605,102 @@ payload, a mapped payload made writable in the file. Pins: `tests/test_typed_sto
 `::test_every_payload_of_a_file_is_a_view_of_one_mapping`, `::test_a_compressed_payload_is_read`,
 `::test_getitem_answers_each_record_by_position`).
 
+## 63. A graph may state the view its records are drawn by (`GraphContract`, the slot kind `View`)
+
+**Context.** A host that shows a dataset's records drew each one by a view it looked up itself: `ImageView` for a
+picture, else the first view `views_for` offers for one of the record's entries. Nothing a person could read or
+edit said which view that was, and the view ran with its constructor's defaults — a view with settings (a
+transform's size, a window) could not be given them for one dataset. The dataset is a graph, and a graph already
+says what it delivers through its contract.
+
+**Decision.**
+
+- `View` is a graph slot kind (`GRAPH_SLOT_KINDS`). A contract declares `optional: {view: View}` and the graph
+  wires a drawing view into it — a node like any other, its settings written on it and offered through the
+  graph's `app:` inputs.
+- The slot is optional (§27): the host's answer for a graph that wires none is the lookup it had, `views_for`.
+- `check()` refuses a wired value that is no `recordstream.views.View`.
+- `View` declares `sockets = {"object": "View"}` (§57), so every drawing view's card offers a `View` in a graph's
+  drawing and only a view meets the slot.
+- The contract reads nothing of the view and has no accessor for it: the host takes `delivered["view"]` and calls
+  `render`.
+
+**Consequences.**
+
+- Which view draws a dataset, and with which settings, is a line of the dataset's graph and a setting of its
+  settings file; two datasets of one item type may be drawn differently.
+- A view stays out of a canvas's palette (§25); it enters a graph by being written into it, as a source template
+  does.
+- The Rust crate's `GRAPH_SLOT_KINDS` holds the kind, and its refusal of an unknown kind lists it.
+
+**Example.**
+
+```yaml
+drawn_by: !class:recordstream.views.ImageView
+  entry: heat
+contract: !class:recordstream.ops.contract.GraphContract
+  name: heat maps
+  outputs: {stream: Stream}
+  optional: {view: View}
+  delivered:
+    stream: !ref:stream
+    view: !ref:drawn_by
+```
+
+**What you may change.** The slot's name in a host's graphs (the kind is what is checked). Not: a view setting on
+the contract, a colormap or a range on the slot (§38: a payload is coloured afterwards), a required `View` output
+where a host has its own answer. Pins: `tests/test_graph_contract.py::TestAViewSlot`,
+`tests/test_flow_document_wires.py::TestAViewSlot`. Usage:
+[graph-contract.md](graph-contract.md#the-view-a-graphs-records-are-drawn-by-view).
+
+## 64. A run keeps its own status; `recordstream run` runs a graph with its settings (`workflow.RunStatus`, `cli.run`)
+
+**Context.** A program that makes a graph — a dataset's version, with its sink — could run it only itself: it knew
+whether the run ended because it had started it, and kept that knowledge in a file of its own. The same graph run
+with `recordstream run` in a terminal wrote the same data and left the program saying "not written"; it then refused
+to write into a folder holding files it had not written. Two things were missing. Nothing in a run said how it went.
+And `recordstream run` ignored `<graph>.settings.yaml` (measured: a `sink.path` line there, and the run still wrote
+into the graph's folder), so a terminal ran another graph than the program did.
+
+**Decision.**
+
+- **`RunStatus(step, path)` is a runnable around a runnable.** It writes `path` when the run starts (`running`, its
+  process and machine), about once a second while it goes (the records its step reports), and when it ends:
+  `success`, `failed` with the reason — the error raised again — or `stopped` (asked to stop, or interrupted from
+  the keyboard). The file is replaced whole each time, never appended to.
+- **Truth and estimate.** What the run did is the truth only the run has, so the run writes it. What no run can
+  write is its own death: a killed process leaves `running`. `run_status(path)` is the reader's side: `running` by
+  a process that no longer runs on this machine — the same process id AND start time — is answered `interrupted`.
+  On another machine the reader cannot tell, and `running` stays.
+- **One run per file.** A second `RunStatus` on a file whose run lives is refused before its step runs.
+- **Steps are counted apart.** A `Sequence` tells a listener as each step starts (`set_step_listener`); `RunStatus`
+  opens a count per step (`counts`). The progress callback is left as it was: it reports one step's records and
+  carries no step boundary — two steps of one record each cannot be told apart from it.
+- **`recordstream run` lays the settings file over the graph.** The run command's `config_keys` reads
+  `<config>.settings.yaml`, checks it with `read_settings` and adds each setting under its full key. A line that is
+  no setting of the graph ends the command at its `file:line:col`.
+
+**Rejected.**
+
+- Judging a run by its output folder (records counted, a marker file a sink leaves): a run that failed half-way and
+  one that ended look alike, and each sink would need its own rule.
+- A status written by the program that starts the run: it covers only the runs that program starts.
+- The status file inside the sink's folder: a sink may empty its folder when it opens.
+- A step boundary sent through the progress callback (a report of zero): a canvas's progress bar is fed by that
+  callback, and `tests/test_workflow.py` pins what a `Sequence` forwards.
+
+**Consequences.**
+
+- A graph that holds a `RunStatus` under `runnable:` is run the same way by a program and by a person; the program
+  reads the file and needs no command of its own.
+- A step that reports no progress (a source with no length) is counted as zero records.
+- Every graph with a settings file beside it now runs with it from the command line.
+
+**What you may change.** The file's extra fields, how often a running run writes. Not: a status inferred from a
+folder, a reader that checks a process itself, a second way to merge a settings file. Pins:
+`tests/test_run_status.py`, `tests/test_cli_settings.py`. Usage: [workflow.md](workflow.md),
+[settings.md](settings.md).
+
 ## 65. A source read several times gives each copy its own id; an op may say what kind of step it is (`sources.RepeatSource`, `role=`)
 
 **Context.** An augmented dataset holds more records than its source: each record several times, each time through
