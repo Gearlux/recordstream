@@ -491,6 +491,11 @@ ClassCounts(entry="boxes").summarize(part).rows()[1]     # {'class': 'dog', 'box
 BoxSizes(entry="boxes").summarize(part).ids              # ['pets#3@boxes.0', 'pets#3@boxes.1', 'pets#3@boxes.2']
 ```
 
+A record without the entry — a picture not labelled yet — is left out, and the rest are counted: of four pictures
+of which two carry `boxes`, `ClassCounts` counts the boxes of those two. The records without it are a dataset of
+their own, as the [sources page](sources.md) shows (`FilterSource` with `drop_missing`, taken out of the whole by a
+`DifferenceSource`).
+
 The summaries are the classes registered under the discovery category `summary`, found as the views are. One of
 your own says which entries it reads (`reads(field)`) and folds a dataset (`summarize(source)`), and is registered
 with `@configurable(category="summary")`; its settings are its constructor parameters.
@@ -499,7 +504,7 @@ A summary refuses with a `SummaryError` — a `RecordstreamError` and a `ValueEr
 
 | asked | the refusal |
 | --- | --- |
-| an entry the records lack | `record 0 has no entry 'nope' — it has: boxes, image, label, sharpness` |
+| an entry no record holds | `no record has an entry 'nope' — record 0 has: boxes, image, label, sharpness` |
 | an entry of another kind | `record 0 holds a float under 'sharpness' — BoxSizes reads a set of boxes` |
 | a histogram of what is no number | `record 0 holds a Label under 'label' — a histogram counts one number a record` |
 | boxes without labels, counted by class | `the boxes of record 0 under 'boxes' carry no labels` |

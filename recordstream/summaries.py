@@ -69,18 +69,22 @@ class Summary:
         )
 
     def _walk(self, source: Any, keys: Collection[str]) -> Iterator[Tuple[int, Record]]:  # any source
-        """Every record of ``source`` with its place, holding ``keys`` only; a record without the entry is refused
-        with what it does hold."""
+        """Every record of ``source`` that holds the entry, with its place in ``source``, holding ``keys`` only. A
+        record without the entry is left out — one not labelled yet; an entry NO record holds is refused with what
+        the first record does hold, so a misspelled entry is never an empty answer."""
+        records = holding = 0
         for place, record in enumerate(project(source, keys)):
+            records += 1
             if self.entry not in record:
-                try:
-                    held = ", ".join(sorted(str(key) for key in source[place]))
-                except Exception:  # noqa: BLE001 - a source read by walking only: the refusal names the entry alone
-                    held = ""
-                raise SummaryError(
-                    f"record {place} has no entry {self.entry!r}" + (f" — it has: {held}" if held else "")
-                )
+                continue
+            holding += 1
             yield place, record
+        if records and not holding:
+            try:
+                held = ", ".join(sorted(str(key) for key in source[0]))
+            except Exception:  # noqa: BLE001 - a source read by walking only: the refusal names the entry alone
+                held = ""
+            raise SummaryError(f"no record has an entry {self.entry!r}" + (f" — record 0 has: {held}" if held else ""))
 
     def _other(self, place: int, value: Any, wanted: str) -> SummaryError:  # any record value
         return SummaryError(f"record {place} holds a {type(value).__name__} under {self.entry!r} — {wanted}")

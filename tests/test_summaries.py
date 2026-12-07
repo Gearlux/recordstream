@@ -177,8 +177,9 @@ class TestASummaryRunsOnWhatItIsHanded:
         Histogram(entry="score").summarize(source)
         assert source.asked == [{"boxes"}, {"score"}] and source.read_in_full == 0
 
-    def test_an_entry_the_records_lack_is_refused_with_what_they_hold(self) -> None:
-        with pytest.raises(SummaryError, match=r"record 0 has no entry 'nope' — it has: boxes, image, label, score"):
+    def test_an_entry_no_record_holds_is_refused_with_what_the_first_holds(self) -> None:
+        refusal = r"no record has an entry 'nope' — record 0 has: boxes, image, label, score"
+        with pytest.raises(SummaryError, match=refusal):
             ClassCounts(entry="nope").summarize(_Source(_records()))
 
     def test_an_entry_of_another_kind_is_refused(self) -> None:
@@ -191,6 +192,37 @@ class TestASummaryRunsOnWhatItIsHanded:
         forms = [payload_json(summary.summarize(source)) for summary in answers]
         assert [form["payload"] for form in forms] == ["table", "series", "scatter"]
         json.dumps(forms, allow_nan=False)
+
+
+def _half_labelled() -> List[Dict[str, Any]]:
+    """Four pictures, the second and the last not labelled yet: they carry no boxes, no label and no score."""
+    labelled = _records()
+    return [labelled[0], {}, labelled[3], {}]
+
+
+class TestARecordWithoutTheEntryIsLeftOut:
+    def test_the_boxes_and_the_labels_of_the_records_that_hold_them_are_counted(self) -> None:
+        source = _Source(_half_labelled())
+        boxes = ClassCounts(entry="boxes").summarize(source)
+        assert boxes.columns == {"class": ["cat", "dog", "bird"], "boxes": [2, 3, 0], "records": [2, 2, 0]}
+        assert ClassCounts(entry="label").summarize(source).columns == {"class": CLASSES, "records": [2, 0, 0]}
+
+    def test_a_number_is_spread_over_the_records_that_hold_it(self) -> None:
+        series = Histogram(entry="score", bins=2).summarize(_Source(_half_labelled()))
+        assert series.lines["records"].tolist() == [1, 1]
+
+    def test_a_box_is_named_by_its_records_place_in_the_whole_dataset(self) -> None:
+        scatter = BoxSizes(entry="boxes").summarize(_Source(_half_labelled()))
+        assert scatter.ids == [f"set#0@boxes.{box}" for box in range(2)] + [f"set#2@boxes.{box}" for box in range(3)]
+
+    def test_a_record_a_cheap_answer_leaves_the_entry_out_of_is_never_read_whole(self) -> None:
+        source = _Projecting(_half_labelled())
+        assert ClassCounts(entry="boxes").summarize(source).columns["boxes"] == [2, 3, 0]
+        assert source.read_in_full == 0
+
+    def test_an_entry_no_record_holds_is_still_refused(self) -> None:
+        with pytest.raises(SummaryError, match=r"no record has an entry 'boxes' — record 0 has: image"):
+            ClassCounts(entry="boxes").summarize(_Source([{}, {}]))
 
 
 class TestWhichSummariesADatasetAllows:

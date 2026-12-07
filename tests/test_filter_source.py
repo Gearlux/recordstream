@@ -9,7 +9,7 @@ from recordstream.formats import ABSENT, STAND_IN
 from recordstream.ops.structure import RenameField
 from recordstream.projection import project
 from recordstream.record_id import has_record_keys, record_ids
-from recordstream.sources import FilterSource
+from recordstream.sources import DifferenceSource, FilterSource, IdentifiedSource
 
 
 class _Archive:
@@ -94,6 +94,27 @@ class TestTheRecordsKept:
 
     def test_no_record_carrying_the_entry_is_an_empty_view_not_an_error(self) -> None:
         assert len(FilterSource(source=_animals("cat", "dog"), key="boxes", drop_missing=True)) == 0
+
+
+class TestTheRecordsWithoutTheEntry:
+    """No setting of its own: the whole less the records ``drop_missing`` keeps, compared by record id."""
+
+    def _without(self, source: Any, key: str) -> DifferenceSource:
+        named = IdentifiedSource(source=source)
+        return DifferenceSource(
+            source=named, remove=FilterSource(source=named, key=key, drop_missing=True), key="record_id"
+        )
+
+    def test_they_are_the_whole_less_the_ones_carrying_it_decided_without_a_full_read(self) -> None:
+        source = _animals("cat", "dog", "cat", "bird", boxed=[1, 2])
+        without = self._without(source, "boxes")
+        assert without.indices == [0, 3] and source.reads == []
+        assert [record["animal"].value for record in without] == ["cat", "bird"]
+        assert [record["record_id"] for record in without] == ["zoo#r0", "zoo#r3"]
+
+    def test_every_record_carrying_it_leaves_none_and_none_carrying_it_leaves_all(self) -> None:
+        assert self._without(_animals("cat", "dog", boxed=[0, 1]), "boxes").indices == []
+        assert self._without(_animals("cat", "dog"), "boxes").indices == [0, 1]
 
 
 def _drones() -> List[Dict[str, Any]]:

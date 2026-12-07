@@ -275,7 +275,9 @@ Each is a record of `docs/architecture.md`, by number.
   read from a trainer. `GroupedFilesSink` copies, never moves. The pick lives once, in `_PickOfGroup`.
 - **`FilterSource` (§61, `tests/test_filter_source.py`)** keeps records by ONE entry, decided once from the source's
   projection; a value no record holds is refused, never an empty dataset. A domain's own filter setting on a source
-  (a class, "annotated only") is this source over it, never a knob of the domain source.
+  (a class, "annotated only") is this source over it, never a knob of the domain source. The records WITHOUT an
+  entry are the whole less the ones `drop_missing` keeps (`DifferenceSource` by record id), never a setting of
+  their own (`::TestTheRecordsWithoutTheEntry`).
 - **`DifferenceSource` (§31, `tests/test_difference_source.py`)** compares ONE entry by a closed `compare`; a
   domain's notion of "the same record" is an entry a domain source writes, never a new `compare` spelling.
 - **Draws (§24, `tests/test_draws.py`, `tests/test_draw_source.py`, `tests/test_remembered.py`):** the generator is
@@ -409,7 +411,9 @@ Usage: [`docs/views.md`](docs/views.md). Say which "view" is meant: a view SOURC
   view — the caller keeps the `HeldPicture`.
 - **Views and summaries are found by category (§42, §46, `tests/test_summaries.py`):** `category="view"` on a
   `View`, `category="summary"` on a `Summary`; `views_for` / `summaries_for` ask the registered classes. No
-  `register_view`, no list kept anywhere. A summary reads through `projection.project` with the one entry it names.
+  `register_view`, no list kept anywhere. A summary reads through `projection.project` with the one entry it names,
+  and leaves out a record without it: only an entry NO record holds is refused
+  (`::TestARecordWithoutTheEntryIsLeftOut`).
 - **What is no picture says what it is (§46):** `Series`, `Scatter` and `Table` are checked where they are built
   (`PayloadError`) and written by `payload_json` as ONE JSON form each. Never hand a reader bare arrays to tell
   apart by shape, never a second JSON form; a `Raster` has none.

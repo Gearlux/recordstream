@@ -2816,6 +2816,12 @@ Rejected:
 - `BoxSizes` names a point as `BoxesToRecords` names the record of that box (`derived_id`, `box_region`, §40), so a
   point leads to its box.
 - `Histogram` holds every number it reads before it bins them: one float a record.
+- A record without the entry is left out and the rest are folded: a dataset half labelled is counted by the half
+  that is. Only an entry NO record holds is refused, with what the first record holds, so a misspelled entry is
+  never an empty answer. The first summaries refused the first record without the entry, which made a half-labelled
+  dataset and a misspelled entry the same refusal. The records left out are a dataset of their own, by the sources
+  there are: the whole less the ones `FilterSource` keeps with `drop_missing` (`DifferenceSource` by record id,
+  §61).
 
 **Example.**
 
@@ -2828,7 +2834,8 @@ payload_json(BoxSizes(entry="boxes").summarize(pictures))["payload"]        # 's
 
 **What you may change.** Add a summary, or a field a payload needs to be drawn without guessing (`Series.step` is
 one: the width of the bins its values count). Not a second JSON form for a payload, not bare arrays handed to a
-reader, and not a payload built without its checks. Pins: `tests/test_payloads.py`, `tests/test_summaries.py`.
+reader, not a payload built without its checks, and not a record refused for an entry it does not carry. Pins:
+`tests/test_payloads.py`, `tests/test_summaries.py`.
 
 ## 47. Which box a record is, is read by its parent's id (`box_of`)
 

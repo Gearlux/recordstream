@@ -628,6 +628,21 @@ annotated: !class:recordstream.sources.filter.FilterSource
   list); values with no `key`.
 - It is a view: record ids, `produces` and a key-restricted walk pass through to `source`.
 
+The records WITHOUT an entry — the pictures not labelled yet — need no setting of their own: they are the whole less
+the ones `drop_missing` keeps, compared by record id.
+
+```yaml
+named: !class:recordstream.sources.identified.IdentifiedSource
+  source: !ref:animals
+not_labelled: !class:recordstream.sources.difference.DifferenceSource
+  source: !ref:named
+  remove: !class:recordstream.sources.filter.FilterSource
+    source: !ref:named
+    key: boxes
+    drop_missing: true
+  key: record_id
+```
+
 ## Drawing a generator's settings (`DrawSource`)
 
 A generator — an `Algorithm` with no record inputs whose settings describe one example — gives the

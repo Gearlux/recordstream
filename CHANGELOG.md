@@ -75,6 +75,10 @@ All notable changes to this project are documented here. The format follows
   `issubclass(sink, DatasetStorage)`.
 
 ### Changed
+- **A summary leaves out a record without its entry** ([docs/views.md](docs/views.md)): `ClassCounts`, `Histogram`
+  and `BoxSizes` fold the records that carry the entry, so a dataset half labelled is counted by the half that is.
+  Before, the first record without it was refused. An entry NO record holds is still refused: `no record has an
+  entry 'nope' — record 0 has: boxes, image, label, sharpness`.
 - **`HDF5Source` maps the file and answers by position** ([docs/storage.md](docs/storage.md)): it maps the file once
   when it opens, and a payload stored uncompressed (`HDF5Sink(compression=None)`) is a read-only view of that mapping,
   read only where used — a window cut from a long stored array reads only its own bytes. A compressed payload is read
