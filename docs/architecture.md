@@ -3724,7 +3724,10 @@ ops are such steps and of which kind, short of keeping a list of class names.
   source by place. That rule cannot hold here: a place read twice would give one id twice. The first time's
   records keep the source's ids, so a dataset read once is unchanged; a record of time `k` is `<id>~<k>`.
   `record_ids_are_keys` follows the source.
-- **`project()`** walks the source's own key-restricted walk once per time.
+- **A record read again carries `copy`**, the time it is read (`k` for time `k`, none the first time). An op
+  seeded from the record — the same record, the same values, as a reproducible tool wants — would otherwise make
+  every copy alike; it adds `copy` to what it seeds from. An op drawing from a running generator needs nothing.
+- **`project()`** walks the source's own key-restricted walk once per time, and adds `copy` only when asked for it.
 - **An op may carry a `role`** in its decorator: `preprocess` (every record made alike, nothing drawn) or
   `augment` (drawn at random per record). It is a registry tag beside `category` and `group`, read with
   `list_classes(category="op", role=...)`. It changes nothing in how the op is built or run.
@@ -3733,6 +3736,8 @@ ops are such steps and of which kind, short of keeping a list of class names.
 - An augmented dataset is a graph of existing parts: the source, a `RepeatSource`, a stream of ops, an op inside
   `RandomApply` where it applies to a share of the records.
 - The copies are reproducible only as far as the ops' own seeds are: `RepeatSource` draws nothing.
+- The first time's records are the source's own, unchanged; a record of a later time has one entry more, which a
+  sink writing every entry of a record writes too.
 - A view over a `RepeatSource` (a split, a filter) sees `times` × the records, each with its own id; splitting
   after repeating can put copies of one record in two splits. Repeat after the split.
 - An op with no `role` is offered by no host as a step; it still runs in any graph.

@@ -276,7 +276,8 @@ Each is a record of `docs/architecture.md`, by number.
   read from a trainer. `GroupedFilesSink` copies, never moves. The pick lives once, in `_PickOfGroup`.
 - **`RepeatSource` (§65, `tests/test_repeat_source.py`)** reads an indexable source `times` times over; the first
   time's records keep their ids, a record of time `k` is `<id>~<k>` — it writes its own `record_ids()`, since a
-  repeated place must not repeat an id. AN OP MAY SAY WHAT KIND OF STEP IT IS: `@configurable(category="op",
+  repeated place must not repeat an id — and a record read again carries `copy` (the time, from 1), which an op
+  seeded from the record adds to its seed so each copy is drawn on its own. AN OP MAY SAY WHAT KIND OF STEP IT IS: `@configurable(category="op",
   role="preprocess"|"augment")` — `preprocess` for an op that makes every record alike (a resize), `augment`
   for one that draws at random per record. The mark changes nothing in how the op runs; a host lists the ops of a
   role from the registry (`get_registry().list_classes(category="op", role=...)`).

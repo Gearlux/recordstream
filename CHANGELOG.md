@@ -9,7 +9,8 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - **`RepeatSource` reads a source several times** ([docs/sources.md](docs/sources.md)): every record of an
   indexable source `times` times over, each copy under an id of its own (`<id>~<k>`), so a stream of random ops
-  writes an augmented dataset of `times` × the records.
+  writes an augmented dataset of `times` × the records. A record read again carries `copy` (which time it is),
+  for an op that seeds its draws from the record.
 - **An op may say what kind of step it is**: `@configurable(category="op", role="preprocess")` or
   `role="augment"`, so a host can offer the ops of a role from the registry. `ResizeDetection` is marked
   `preprocess`.

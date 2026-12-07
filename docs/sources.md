@@ -668,6 +668,9 @@ stream: !class:recordstream.core.stream.Stream
 
 - The first time's records keep their ids. A record of time `k` (counted from 0) has the id `<id>~<k>`, so a sink
   that names what it writes by the record's id writes every copy and overwrites none.
+- A record read again says which copy it is: the entry `copy`, `1` the second time, `2` the third; the first
+  time's records carry none. An op that draws its values from the record itself (a seed and the record's file)
+  reads it, so each copy is drawn on its own, and the same copy the same way every run.
 - Nothing is copied: a record is read from the source each time it is asked for.
 - `times: 1` is the source as it is. A `times` below 1, or a source that cannot be indexed, is refused at first
   use.

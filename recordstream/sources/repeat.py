@@ -7,6 +7,9 @@ from confluid import configurable
 from recordstream.items import Record
 from recordstream.sources.base import _guard_live_source, _pass_through
 
+#: The entry a record read again carries: which time it is, counted from 1 (the first time's records carry none).
+COPY = "copy"
+
 
 @configurable(category="source")
 class RepeatSource:
@@ -16,6 +19,10 @@ class RepeatSource:
     copy, so a dataset of 100 records read 3 times is written as 300. The first time's records keep their ids; a
     record of time ``k`` (counted from 0) is named ``<id>~<k>``, so a sink that names what it writes by the record's
     id writes every copy. With ``times: 1`` the source is read as it is.
+
+    A record read again also SAYS which copy it is: the entry ``copy`` (:data:`COPY`), ``k`` for time ``k``, none the
+    first time. An op that draws its values from the record itself — a seed and the record's file — reads it, so
+    each copy is drawn on its own and the same copy the same way every run.
 
     Nothing is copied: a record is read from ``source`` each time it is asked for.
 
@@ -71,15 +78,24 @@ class RepeatSource:
         from recordstream.projection import project_indices
 
         count = len(self.indices) // self.times
-        for _ in range(self.times):
-            yield from project_indices(self.source, keys, self.indices[:count])
+        for time in range(self.times):
+            for record in project_indices(self.source, keys, self.indices[:count]):
+                yield self._copy(record, time) if COPY in keys else record
+
+    @staticmethod
+    def _copy(record: Any, time: int) -> Any:
+        """``record`` as time ``time`` hands it on: itself the first time, then with its :data:`COPY` entry."""
+        return {**record, COPY: time} if time and isinstance(record, dict) else _pass_through(record)
 
     def __iter__(self) -> Iterator[Record]:
-        for index in self.indices:
-            yield _pass_through(self.source[index])
+        count = len(self.indices) // self.times
+        for at, index in enumerate(self.indices):
+            yield self._copy(self.source[index], at // count if count else 0)
 
     def __getitem__(self, index: int) -> Any:
-        return _pass_through(self.source[self.indices[index]])
+        count = len(self.indices) // self.times
+        at = range(len(self.indices))[index]
+        return self._copy(self.source[self.indices[at]], at // count if count else 0)
 
     def __len__(self) -> int:
         return len(self.indices)

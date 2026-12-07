@@ -53,6 +53,15 @@ def test_each_copy_has_an_id_of_its_own_and_the_first_keeps_the_records() -> Non
     assert len(set(ids)) == 6
 
 
+def test_a_record_read_again_says_which_copy_it_is() -> None:
+    repeated = RepeatSource(source=Letters(), times=3)
+    assert ["copy" in record for record in repeated][:3] == [False, False, False]  # the first time: as it is read
+    assert [record.get("copy") for record in repeated] == [None, None, None, 1, 1, 1, 2, 2, 2]
+    assert repeated[7] == {"letter": "b", "copy": 2}
+    projected = RepeatSource(source=Letters(), times=2).project(["letter"])
+    assert [record["letter"] for record in projected] == list("abcabc")
+
+
 def test_nothing_is_read_at_construction() -> None:
     letters = Letters()
     RepeatSource(source=letters, times=4)
