@@ -3817,7 +3817,6 @@ config wants the same steps at its own values — one file, used in several plac
 - A setting no step reads does nothing, without a word.
 - A `!ref:` to something that is not a setting is left as written and answered when the `flow:` is built: it can
   name a step of the flow, never a top-level object of the file, which is not built.
-- A text interpolation (`"${level}"`) inside a step is not a `!ref:` and is not filled from the settings.
 - A folder of pipeline files that name each other by file name can be moved or shipped as one.
 - The Rust crate has no `PipelineFile`: it is no kernel grammar (docs/rust.md lists it).
 
