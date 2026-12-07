@@ -470,6 +470,31 @@ class TestRefusals:
         with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
             DatasetProcessor(stream=stream, sink=sink, workers=2).run()
 
+    def test_auto_is_the_default(self) -> None:
+        assert DatasetProcessor().workers == "auto"
+
+    def test_auto_builds_a_source_that_cannot_be_indexed_in_the_running_process_and_says_so(self) -> None:
+        with _logged() as seen:
+            sink = _run("auto", source=OnlyIterable())
+        assert sink.records == [{"index": 0}]
+        said = [line for line in seen if line.startswith("workers: auto → the running process (")]
+        assert len(said) == 1 and "the source (OnlyIterable) cannot be indexed" in said[0]
+
+    def test_auto_builds_a_stream_with_a_parallel_op_in_the_running_process(self) -> None:
+        ops = [Parallel(ops=[SlowFirst(seconds=0.0)], workers=2)]
+        with _logged() as seen:
+            sink = _run("auto", ops=ops)
+        assert [record["index"] for record in sink.records] == list(range(12))
+        assert any("op 0 of the stream (Parallel) starts workers of its own" in line for line in seen)
+
+    def test_auto_builds_a_stream_that_batches_records_in_the_running_process(self) -> None:
+        sink = ListSink()
+        with _logged() as seen:
+            DatasetProcessor(stream=Stream(source=IndexedRecords(), chunk_size=4), sink=sink, workers="auto").run()
+        built = [one for batch in sink.records for one in (batch if isinstance(batch, list) else [batch])]
+        assert len(built) == 12 and {one["pid"] for one in built} == {os.getpid()}
+        assert any("a stream that batches its records (chunk_size 4)" in line for line in seen)
+
     def test_fewer_than_one_worker_is_refused(self) -> None:
         with pytest.raises(ValidationError, match="greater than or equal to 1"):  # the range mark, at construction
             DatasetProcessor(workers=0)

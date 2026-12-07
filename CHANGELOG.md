@@ -95,6 +95,11 @@ All notable changes to this project are documented here. The format follows
   refused at its `file:line:col`.
 
 ### Changed
+- **`DatasetProcessor` chooses its workers by default** ([docs/runnable.md](docs/runnable.md)): `workers` defaults
+  to `auto`, no longer `1`. A config that names no `workers` now builds its records in spawn workers, as many as the
+  machine holds. A stream that cannot be built on workers (a source that cannot be indexed, a `Parallel` op, a
+  `chunk_size`) is built in the running process and the log says why; a count that was asked for is refused as
+  before. A stream with an op that keeps state from record to record needs `workers: 1`.
 - **A summary leaves out a record without its entry** ([docs/views.md](docs/views.md)): `ClassCounts`, `Histogram`
   and `BoxSizes` fold the records that carry the entry, so a dataset half labelled is counted by the half that is.
   Before, the first record without it was refused. An entry NO record holds is still refused: `no record has an

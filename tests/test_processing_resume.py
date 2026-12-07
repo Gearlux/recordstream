@@ -70,7 +70,7 @@ class PlainSink:
 
 def test_resume_builds_only_the_records_the_sink_does_not_hold() -> None:
     source, sink = Numbered(6), ResumableSink(held=4)
-    DatasetProcessor(stream=Stream(source), sink=sink, start="resume").run()
+    DatasetProcessor(stream=Stream(source), sink=sink, start="resume", workers=1).run()  # built here, to count them
     assert [record["index"] for record in sink.records] == [4, 5]
     assert source.built == [4, 5]
 

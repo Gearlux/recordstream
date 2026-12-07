@@ -70,13 +70,13 @@ def _indices(records: List[Record]) -> List[int]:
 
 def test_stop_builds_only_the_records_before_it() -> None:
     source = CountedRecords(8)
-    assert _indices(_run(source, stop=3)) == [0, 1, 2]
+    assert _indices(_run(source, stop=3, workers=1)) == [0, 1, 2]  # built here, to count them
     assert source.built == [0, 1, 2]
 
 
 def test_start_and_stop_together_build_the_slice_between_them() -> None:
     source = CountedRecords(8)
-    assert _indices(_run(source, start=2, stop=5)) == [2, 3, 4]
+    assert _indices(_run(source, start=2, stop=5, workers=1)) == [2, 3, 4]  # built here, to count them
     assert source.built == [2, 3, 4]
 
 

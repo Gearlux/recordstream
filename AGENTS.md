@@ -477,7 +477,10 @@ Usage: [`docs/views.md`](docs/views.md). Say which "view" is meant: a view SOURC
 - A graph root's slot the host answers itself is `optional`, a record entry `optional_records`.
 - A `Grid`'s unit is in the value, never a `unit` knob; a graph takes one as a `Quantity`.
 - No file here names a signal-domain project or a private bridge (`tests/test_no_private_names.py`).
-- `DatasetProcessor`'s default stays `workers: 1`. `FileSelection` is the one place a run's files are limited. A group
+- `DatasetProcessor`'s default is `workers: auto`, and `auto` never refuses a stream: one that cannot be built on
+  workers is built in the running process, with the reason in the log; only a count that was asked for is refused
+  (`tests/test_processing_workers.py`). A test that counts what is built in its own process says `workers=1`.
+  `FileSelection` is the one place a run's files are limited. A group
   folder is one record, another file of it per epoch.
 - A sink says what a run changes on disk; a run is stopped by a question; floors state what is tested — each release
   raises its workspace floors to the newest releases and runs the suite there, and a dependent's next release raises its

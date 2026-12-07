@@ -59,7 +59,7 @@ def _run(source: Any, **settings: Any) -> List[Record]:
 
 def test_start_builds_only_the_records_from_it_on() -> None:
     source = CountedRecords(8)
-    records = _run(source, start=5)
+    records = _run(source, start=5, workers=1)  # built here, to count them
     assert [record["index"] for record in records] == [5, 6, 7]
     assert source.built == [5, 6, 7]
 

@@ -123,9 +123,11 @@ class DatasetProcessor(ProgressReporting):
         progress_desc: Optional label for the progress bar (defaults to
             ``"DatasetProcessor"``). Ignored when ``show_progress`` is ``False``.
         workers: How many spawn processes build the records at once — record i is source[i] through the ops,
-            the sink gets them in order; 1 (default) builds them here, one at a time; ``auto`` builds one record to
-            measure it, then as many as the machine's memory, cores and GPU hold. Above 1 no record starts while
-            free memory is under the reserve the run leaves the machine.
+            the sink gets them in order; ``auto`` (default) builds one record to measure it, then as many as the
+            machine's memory, cores and GPU hold, and builds here a stream that cannot be built on workers (a
+            source that cannot be indexed, an op with workers of its own, a stream that batches); 1 builds them
+            here, one at a time. Above 1 no record starts while free memory is under the reserve the run leaves
+            the machine.
         start: The first source index built — a run resumed where its sink stopped builds source[start:] and never
             the records before; 0 (default) builds every record; ``resume`` asks the sink how many records it
             already holds (its ``resume_index()``), when the run starts. The source must be indexable.
@@ -142,7 +144,7 @@ class DatasetProcessor(ProgressReporting):
         sink: Optional[Any] = None,
         show_progress: bool = False,
         progress_desc: Optional[str] = None,
-        workers: Workers = 1,
+        workers: Workers = "auto",
         start: Start = 0,
         stop: Optional[Annotated[int, Interval(ge=0)]] = None,
     ) -> None:
@@ -169,6 +171,13 @@ class DatasetProcessor(ProgressReporting):
         stream = _within(stream, _start_index(self.start, sink), self.stop)
         total = _stream_total(stream)
         desc = self.progress_desc or "DatasetProcessor"
+        if workers == "auto":
+            # ``auto`` picks: a stream that cannot be built on workers is built here, as ``workers: 1`` builds it. A
+            # count that was asked for is refused instead (:func:`_records_from_workers`).
+            unfit = _unfit_for_workers(stream, workers)
+            if unfit:
+                logger.info(f"workers: auto → the running process ({unfit})")
+                workers = 1
         records: Iterable[Any] = stream if workers == 1 else _records_from_workers(stream, workers)
         iterator = self._wrap_progress(records, total)
         stopped = False  # a caller's stop request, read after each record (ProgressReporting.set_stop_request)
@@ -336,6 +345,28 @@ def _within(stream: Stream, start: int, stop: Optional[int]) -> Stream:
     return sliced
 
 
+def _unfit_for_workers(stream: Stream, workers: Union[int, Literal["auto"]]) -> str:
+    """Why ``stream`` cannot be built on workers, in words — ``""`` when it can: a source that cannot be indexed, an
+    op that starts workers of its own, a stream that batches its records. ``workers: auto`` then builds in the
+    running process; a count that was asked for is refused with this reason."""
+    source = stream.source
+    if not (hasattr(source, "__len__") and hasattr(source, "__getitem__")):
+        return (
+            f"workers={workers} builds each record in a worker from its index, and the source "
+            f"({type(source).__name__}) cannot be indexed — give it len() and [i], or set workers: 1"
+        )
+    for position, op in enumerate(stream.ops):
+        if callable(getattr(op, "stream", None)):  # a stream-level op (Parallel) runs a pool of its own
+            return (
+                f"workers={workers}, and op {position} of the stream ({type(op).__name__}) starts "
+                "workers of its own — a worker cannot start workers; set workers: 1 or take the Parallel out"
+            )
+    chunk_size = int(getattr(stream, "_chunk_size", 0) or 0)
+    if chunk_size > 0:
+        return f"workers={workers} and a stream that batches its records (chunk_size {chunk_size}) — set workers: 1"
+    return ""
+
+
 def _records_from_workers(stream: Stream, workers: Union[int, Literal["auto"]]) -> Iterator[Record]:
     """The stream's records, record ``i`` built as ``source[i]`` through the ops in a spawn worker, yielded in index
     order — what iterating the stream gives, record for record.
@@ -349,24 +380,9 @@ def _records_from_workers(stream: Stream, workers: Union[int, Literal["auto"]]) 
     workers ended.
     """
     source = stream.source
-    name = type(source).__name__
-    if not (hasattr(source, "__len__") and hasattr(source, "__getitem__")):
-        raise ValueError(
-            f"DatasetProcessor: workers={workers} builds each record in a worker from its index, and the source "
-            f"({name}) cannot be indexed — give it len() and [i], or set workers: 1"
-        )
-    for position, op in enumerate(stream.ops):
-        if callable(getattr(op, "stream", None)):  # a stream-level op (Parallel) runs a pool of its own
-            raise ValueError(
-                f"DatasetProcessor: workers={workers}, and op {position} of the stream ({type(op).__name__}) starts "
-                "workers of its own — a worker cannot start workers; set workers: 1 or take the Parallel out"
-            )
-    chunk_size = int(getattr(stream, "_chunk_size", 0) or 0)
-    if chunk_size > 0:
-        raise ValueError(
-            f"DatasetProcessor: workers={workers} and a stream that batches its records (chunk_size {chunk_size}) "
-            "— set workers: 1"
-        )
+    unfit = _unfit_for_workers(stream, workers)
+    if unfit:
+        raise ValueError(f"DatasetProcessor: {unfit}")
     steps, outputs = linear_steps(stream.ops)
     count = len(cast(Sized, source))  # an indexable source, checked above
     auto = workers == "auto"

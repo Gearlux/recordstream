@@ -191,7 +191,8 @@ Pins: `tests/test_runnable.py` / `tests/test_entrypoint.py` / `tests/test_stop_r
 
 ## A dataset run on several processes: `DatasetProcessor(workers=N)`
 
-`DatasetProcessor` — the source → ops → sink runnable — builds its records one at a time, in the
+`DatasetProcessor` — the source → ops → sink runnable — chooses by itself how many records it builds
+at once (`workers: auto`, the default, below). With `workers: 1` it builds them one at a time, in the
 running process. With `workers: N` it builds them in N spawn worker processes: record `i` is
 `source[i]` run through the stream's ops in one of them, and the sink, which stays in the running
 process, receives the records in index order. So the sink writes the files a sequential run
@@ -211,7 +212,8 @@ Measured with a signal generator whose record `i` is drawn from `(seed, i)` (32 
 5.8 s each, a 16-core machine): 184.5 s one at a time, 32.4 s on 8 workers, 26.4 s on 16 —
 every record the same, byte for byte.
 
-What a run with workers needs, and what it refuses before the first record:
+What a run with `workers: N` needs, and what it refuses before the first record (`workers: auto`
+builds such a stream in the running process instead):
 
 - **A source that can be indexed** — `len()` and `[i]`, with `source[i]` the record iteration
   gives at position `i`. An iterable-only source is refused:
@@ -246,6 +248,12 @@ reads the machine's free memory and starts the record only when all of it fits:
   workers hold is already missing from the free memory, and counted once);
 - the cores: a record that keeps 4 cores busy counts as 4;
 - when the records use CUDA, 90 % of the GPU's free memory.
+
+`auto` is the default: a config that names no `workers` runs so. A stream that cannot be built on
+workers — a source that cannot be indexed, a `Parallel` op, a `chunk_size` — is built in the running
+process, as `workers: 1` builds it, and the log says why (`workers: auto → the running process (…)`).
+An op that keeps state from record to record (a counter, a generator it draws from in turn) gives
+other values on workers: say `workers: 1` for such a stream.
 
 The count follows the free memory while the run goes, and the log says what decided it:
 

@@ -1827,7 +1827,7 @@ stopped part way was resumable only by a sink that skips what it holds (7248 cap
 to reach the 564 missing), and a fixed worker count is sized for one machine (8 workers of 4.1 GB records, right
 on 64 GB, drove an 18 GB machine past 80 GB).
 
-**Decision.** `DatasetProcessor(stream, sink, ..., workers=1, start=0, stop=None)`.
+**Decision.** `DatasetProcessor(stream, sink, ..., workers="auto", start=0, stop=None)`.
 
 - **`workers` above 1 sends each record's INDEX to a spawn worker**, which builds `source[i]` and runs the
   stream's ops on it (the compiled steps of `linear_steps`, the kernel of the sequential route). The source and
@@ -1877,7 +1877,10 @@ Rejected:
   to make room (its record would be built again); limiting a fixed count by the cores (that count is the user's
   call); `OMP_NUM_THREADS=1` in the workers (it changes speed).
 - Making a stateful op's values those of one process: which worker runs which record follows the timing. A
-  consumer with a stateful op keeps its default at one worker.
+  config with a stateful op says `workers: 1`.
+- `auto` refusing a stream that cannot be built on workers: `auto` is the default, so a config that names no
+  `workers` would stop running. It builds such a stream in the running process and logs why; a count that was
+  asked for is still refused.
 
 **Consequences.**
 
