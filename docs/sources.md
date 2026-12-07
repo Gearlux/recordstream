@@ -485,6 +485,23 @@ test_set: !class:recordstream.core.stream.Stream()
 
 Omit `test_fraction` for a plain two-way train/val split; omit both fractions and `train` is the whole source (`val`/`test` empty).
 
+**Balanced.** `balance` names the record entry that holds a record's classes — a set of boxes, a label. Every part then
+gets its share of every class:
+
+```python
+split = DatasetSplit(source=src, val_fraction=0.2, test_fraction=0.1, seed=42, balance="target")
+# 100 records of class a, 10 of class b  ->  train 70 + 7, val 20 + 2, test 10 + 1
+```
+
+- The records are cut class by class, the rarest class first. A record of several classes counts for the rarest one
+  it holds; records without a class (no boxes, or no such entry) are a group of their own.
+- One record of every class stays in `train`, so a class of a single record is never held out. What rounding leaves a
+  part short of is taken from the next class, so the parts together hold the shares asked.
+- It reads that entry of every record once, before the first record is given, through the source's own key-restricted
+  walk: a source that can read its labels alone decodes no picture for it.
+- It balances classes only. Records that belong together (pieces of one recording) may still land in two parts.
+- An entry no record holds is refused by name, with what record 0 does hold.
+
 **Select-one API.** Passing `split` makes the `DatasetSplit` *itself* iterate that one view (`split=None` ⇒ `train`), so it's directly usable as a single `source:`. `split` is the closed `Literal["train", "val", "test"]`, exported as `recordstream.SplitName`.
 
 ```yaml

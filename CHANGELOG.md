@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **A balanced split.** `DatasetSplit(balance="target")` gives every part its share of every class: the records
+  are cut class by class, the rarest first, a record of several classes counted for its rarest, and one record of
+  every class kept in `train`. `balance` is the record entry holding the classes (a set of boxes, a label); it is
+  read once per record through the source's key-restricted walk (`docs/sources.md`).
 - **A dataset sink says what reads its folder back.** `DatasetStorage.read_by` is the dotted name of the class a
   graph builds to read a folder the sink wrote (`DirectorySink` → `DirectorySource`, `HDF5Sink`, `ZarrGroupSink`
   and `ZarrBatchSink` their sources), so a host that is handed such a folder asks the sink's class what reads it.

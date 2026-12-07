@@ -1,7 +1,7 @@
 """``DatasetSplit`` — reproducible train/val/test views over an indexable source."""
 
 import random
-from typing import Any, Collection, Dict, Iterator, List, Literal, Optional, get_args
+from typing import Any, Collection, Dict, Hashable, Iterator, List, Literal, Optional, get_args
 
 from confluid import configurable
 
@@ -60,6 +60,18 @@ class DatasetSplit:
     **Select-one API.** Passing ``split`` makes the ``DatasetSplit`` itself iterate that one
     view (``split=None`` ⇒ ``train``), so it is directly usable as a single ``source:``.
 
+    **Balanced.** ``balance`` names the record entry that holds a record's classes (a set of boxes, a label). Every
+    part then gets its share of every class: the records are cut class by class, the rarest class first, a record
+    of several classes counted for the rarest one it holds, and the records without a class (no boxes, or no such
+    entry) as a group of their own. A class too small for its share stays in ``train`` — it never leaves it — and
+    what such classes are owed is taken from the next ones, so the parts together still hold the shares asked::
+
+        split = DatasetSplit(source=src, val_fraction=0.2, test_fraction=0.1, seed=42, balance="target")
+        # 100 records of class a, 10 of class b  ->  train 70 + 7, val 20 + 2, test 10 + 1
+
+    It reads that entry of EVERY record once, before the first record is given — through the source's own
+    key-restricted walk, so a source that can read its labels alone never decodes a picture for it.
+
     Omit ``test_fraction`` for a plain two-way train/val split; omit both fractions for a
     degenerate split where ``train`` is the whole source and ``val`` / ``test`` are empty.
 
@@ -72,6 +84,8 @@ class DatasetSplit:
         val_fraction: Fraction of records assigned to the ``val`` view. Must be in ``(0, 1)``.
         test_fraction: Fraction of records assigned to the ``test`` view. Must be in ``(0, 1)``.
         seed: Seed for the deterministic shuffle. Required when any fraction is set.
+        balance: Record entry holding a record's classes; set, every part gets its share of every class
+            (``None`` ⇒ one plain shuffle).
     """
 
     def __init__(
@@ -81,6 +95,7 @@ class DatasetSplit:
         val_fraction: Optional[float] = None,
         test_fraction: Optional[float] = None,
         seed: Optional[int] = None,
+        balance: Optional[str] = None,
     ) -> None:
         # Partial / zero-arg: store config only. All validation is deferred to first materialization
         # (``_validate``, invoked from ``_view``) so the source can be configured post-construction.
@@ -89,6 +104,7 @@ class DatasetSplit:
         self.val_fraction = val_fraction
         self.test_fraction = test_fraction
         self.seed = seed
+        self.balance = balance
         # Cache of materialized split views. Underscore-prefixed so confluid's
         # vars(obj)-based discovery / dump ignores it (the `train`/`val`/`test`
         # @property descriptors live on the class, not in vars(obj), so they never
@@ -127,6 +143,8 @@ class DatasetSplit:
         n = len(self.source)
         val_fraction = self.val_fraction or 0.0
         test_fraction = self.test_fraction or 0.0
+        if self.balance and (val_fraction or test_fraction):
+            return self._balanced(val_fraction, test_fraction)
         shuffled = list(range(n))
         if val_fraction or test_fraction:
             random.Random(self.seed).shuffle(shuffled)
@@ -138,6 +156,65 @@ class DatasetSplit:
             "val": shuffled[train_count : train_count + val_count],
             "test": shuffled[train_count + val_count :],
         }
+
+    def _groups(self) -> List[List[int]]:
+        """The source's indices grouped by class, the rarest class first: a record counts for the rarest class it
+        holds (:func:`~recordstream.summaries.classes_held` of its ``balance`` entry), one without a class for the
+        group of those. Refused where no record holds the entry, or where it holds something that names no class."""
+        from recordstream.projection import project
+        from recordstream.summaries import classes_held
+
+        entry = str(self.balance)
+        held: List[List[Hashable]] = []
+        holding = 0
+        for place, record in enumerate(project(self.source, {entry})):
+            classes: List[Hashable] = []
+            if entry in record:
+                holding += 1
+                named = classes_held(record[entry])
+                if named is None:
+                    raise ValueError(
+                        f"DatasetSplit balance={entry!r}: record {place} holds a {type(record[entry]).__name__} "
+                        "there — a balanced split reads a set of boxes or a label"
+                    )
+                classes = [name.item() if hasattr(name, "item") else name for name in named]
+            held.append(classes)
+        if held and not holding:
+            has = ", ".join(sorted(str(key) for key in self.source[0]))
+            raise ValueError(f"DatasetSplit balance={entry!r}: no record has that entry — record 0 has: {has}")
+        records: Dict[Hashable, int] = {}
+        for classes in held:
+            for name in dict.fromkeys(classes):
+                records[name] = records.get(name, 0) + 1
+        rarest_first = sorted(records, key=lambda name: (records[name], type(name).__name__, str(name)))
+        rank = {name: place for place, name in enumerate(rarest_first)}
+        groups: List[List[int]] = [[] for _ in range(len(rarest_first) + 1)]  # the last: records without a class
+        for index, classes in enumerate(held):
+            groups[min((rank[name] for name in classes), default=len(rarest_first))].append(index)
+        return [group for group in groups if group]
+
+    def _balanced(self, val_fraction: float, test_fraction: float) -> Dict[str, List[int]]:
+        """The partition with every class shared out: each group of :meth:`_groups` is shuffled and cut by the
+        fractions. What rounding leaves a part short of (or over) is carried into the next group, so the parts
+        together hold the shares asked; one record of a group always stays in ``train``."""
+        rng = random.Random(self.seed)
+        parts: Dict[str, List[int]] = {"train": [], "val": [], "test": []}
+        owed = {"val": 0.0, "test": 0.0}
+        for group in self._groups():
+            rng.shuffle(group)
+            free = len(group) - 1  # what may leave train
+            taken = 0
+            for part, fraction in (("val", val_fraction), ("test", test_fraction)):
+                want = len(group) * fraction + owed[part]
+                take = min(max(0, int(want + 0.5)), free)
+                owed[part] = want - take
+                free -= take
+                parts[part].extend(group[taken : taken + take])
+                taken += take
+            parts["train"].extend(group[taken:])
+        for mixed in parts.values():  # the classes mixed again: a walk never reads one class after the other
+            rng.shuffle(mixed)
+        return parts
 
     def _view(self, split: SplitName) -> "_SplitView":
         if split not in self._views:
