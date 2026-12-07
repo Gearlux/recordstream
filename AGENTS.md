@@ -427,7 +427,11 @@ Usage: [`docs/views.md`](docs/views.md). Say which "view" is meant: a view SOURC
   (`raster_size`, `raster_of`); a change to `ops.image._render_rgb`'s reading is a change to both
   (`tests/test_describe.py::TestWhichValuesHaveARaster`).
 - **Describing reads no pixel**, and a dataset is described from ONE record (`describe` → `DatasetSpec`, §42):
-  never a second record or a walk; an iterator is refused (`tests/test_describe.py`).
+  never a second record or a walk; an iterator is refused (`tests/test_describe.py`). What that record may lack is
+  said by the GRAPH: an entry its contract declares with a type (`optional_records`) is a field as its type
+  alone, read off the `WiredEntries` step `GraphContract.stream()` appends (`describe._contract_entries`) —
+  never a parameter of `describe`, never a source's `produces` merged into a dataset that has records
+  (`::TestWhatAGraphsContractDeclares`).
 - **Where a set of boxes or a mask lies is one rule** (`describe_record`'s `frame` / `canvas`, §38, §44). A mask's
   cells are the raster's, taken nearest, never interpolated; its rows are the classes the WHOLE mask holds.
 - **A part of a picture is the WHOLE picture resampled over it (§44):** never a crop resized, and a part of values
@@ -437,7 +441,8 @@ Usage: [`docs/views.md`](docs/views.md). Say which "view" is meant: a view SOURC
   `View`, `category="summary"` on a `Summary`; `views_for` / `summaries_for` ask the registered classes. No
   `register_view`, no list kept anywhere. A summary reads through `projection.project` with the one entry it names,
   and leaves out a record without it: only an entry NO record holds is refused
-  (`::TestARecordWithoutTheEntryIsLeftOut`).
+  (`::TestARecordWithoutTheEntryIsLeftOut`) — unless the graph's contract declares it, which is then counted as
+  none, a row of zeros per class the dataset names (`::TestAnEntryTheGraphsContractDeclares`).
 - **What is no picture says what it is (§46):** `Series`, `Scatter` and `Table` are checked where they are built
   (`PayloadError`) and written by `payload_json` as ONE JSON form each. Never hand a reader bare arrays to tell
   apart by shape, never a second JSON form; a `Raster` has none.

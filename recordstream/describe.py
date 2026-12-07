@@ -276,8 +276,9 @@ class DatasetSpec:
     Attributes:
         identity: The dataset's canonical URI (:func:`recordstream.dataset_uri`); ``None`` for one that names none.
         length: How many records it gives; ``None`` for one that can only be walked.
-        fields: Its entries, described from its FIRST record (:func:`describe_record`). A dataset without records
-            answers what its source declares (``produces``), as types alone.
+        fields: Its entries, described from its FIRST record (:func:`describe_record`). An entry the contract of
+            its graph declares with a type, and that record lacks, follows as its type alone. A dataset without
+            records answers what its source declares (``produces``), as types alone.
         class_names: The class names it carries — the stream's own, else those of the source it reads.
     """
 
@@ -320,6 +321,19 @@ def _declared(source: Any) -> Dict[str, Field]:  # any source
     return {}
 
 
+def _contract_entries(source: Any) -> Dict[str, Field]:  # any source
+    """The record entries the contract of the graph that delivered ``source`` declares with a type, as types
+    alone — read off the step :meth:`~recordstream.ops.contract.GraphContract.stream` hands them to; nothing for a
+    source no contract delivered. The contract speaks of the records as they leave the graph, after every op."""
+    from recordstream.ops.contract import ANY_TYPE, WiredEntries  # ops.contract imports the engine; keep it lazy
+
+    declared: Dict[str, Field] = {}
+    for op in getattr(source, "ops", None) or ():
+        if isinstance(op, WiredEntries):
+            declared.update({entry: Field(type=kind) for entry, kind in op.fields.items() if kind != ANY_TYPE})
+    return declared
+
+
 def _chain(source: Any) -> List[Any]:  # a source and every source it wraps
     """``source`` and what it reads through ``.source``, outermost first."""
     chain: List[Any] = []
@@ -336,6 +350,10 @@ def describe(source: Any, *, picture: str = DEFAULT_PICTURE) -> DatasetSpec:  # 
     ONE record is read — the first — and described (:func:`describe_record`); the rest comes from what the source
     already says of itself. A stream is described as its ops leave its records. A source still deferred in a config
     is built first, as the other free functions build it.
+
+    The first record may lack an entry the others carry (a picture not labelled yet). A graph says so in its
+    contract (``optional_records: {target: Boxes}``), and the stream that contract delivers is described with it: an
+    entry declared with a type and absent from the first record is listed as that type alone.
 
     Args:
         source: A source, a view of one, a stream or a list of records. An iterator is refused: reading it would
@@ -363,6 +381,8 @@ def describe(source: Any, *, picture: str = DEFAULT_PICTURE) -> DatasetSpec:  # 
         fields = _declared(source)
     elif isinstance(record, Mapping):
         fields = describe_record(dict(record), picture=picture)
+        for entry, declared in _contract_entries(source).items():
+            fields.setdefault(entry, declared)
     else:
         raise DescribeError(
             f"the first record is a {type(record).__name__}, not a record (a dict of entries) — describe reads "

@@ -12,8 +12,10 @@ from recordstream.describe import DatasetSpec, DescribeError, Field, default_pic
 from recordstream.exceptions import RecordstreamError
 from recordstream.frames import Frames
 from recordstream.items import Boxes, Image, Label, Mask, MultiLabel
+from recordstream.ops.contract import GraphContract
 from recordstream.ops.image import value_to_image
 from recordstream.ops.structure import CopyField
+from recordstream.summaries import ClassCounts, summaries_for
 
 RNG = np.random.default_rng(0)
 
@@ -322,6 +324,77 @@ class TestADataset:
     def test_a_source_still_deferred_in_a_config_is_built_first(self) -> None:
         document = load("source:\n  _target_: recordstream.sources.concat.ConcatSource\n  _partial_: true\n")
         assert describe(document["source"]) == DatasetSpec(identity=None, length=0, fields={}, class_names=None)
+
+
+class TestWhatAGraphsContractDeclares:
+    """A dataset is described from its first record, and that record may lack an entry the others carry — a
+    picture not labelled yet. The graph says what its records may carry in its contract; an entry declared there
+    with a type, and absent from the first record, is listed as that type alone."""
+
+    BOXES = Field(type="Boxes", classes=["cat", "dog"], frame="image", canvas=(48, 64))
+
+    def _unlabelled_first(self) -> list:
+        records = _records()
+        del records[0]["boxes"]  # the first picture is not labelled yet
+        return records
+
+    def _delivered(self, source: Any, **said: Any) -> Any:
+        """The stream a graph hands on: what its contract delivers, with the contract's entries."""
+        root = GraphContract(name="pictures", outputs={"stream": "Stream"}, delivered={"stream": Stream(source=source)})
+        for name, value in said.items():
+            setattr(root, name, value)
+        return root.stream()
+
+    def test_an_entry_the_first_record_lacks_is_listed_as_its_type(self) -> None:
+        stream = self._delivered(
+            self._unlabelled_first(), records={"image": "Image"}, optional_records={"boxes": "Boxes"}
+        )
+        fields = describe(stream).fields
+        assert fields["boxes"] == Field(type="Boxes")
+        assert list(fields) == ["image", "class", "file", "boxes"]  # the record's own first, as it holds them
+
+    def test_the_class_count_is_offered_for_it(self) -> None:
+        stream = self._delivered(self._unlabelled_first(), optional_records={"boxes": "Boxes"})
+        assert ClassCounts in summaries_for(describe(stream).fields)["boxes"]
+
+    def test_an_entry_the_first_record_carries_is_described_from_the_record(self) -> None:
+        stream = self._delivered(_records(), records={"image": "Image"}, optional_records={"boxes": "Boxes"})
+        assert describe(stream).fields["boxes"] == self.BOXES
+
+    def test_an_entry_wired_from_another_key_is_listed_under_the_roots_name(self) -> None:
+        stream = self._delivered(self._unlabelled_first(), optional_records={"target": "Boxes"})
+        assert "target" in describe(stream).fields and "boxes" not in describe(stream).fields
+        root = GraphContract(
+            name="pictures",
+            outputs={"stream": "Stream"},
+            optional_records={"target": "Boxes"},
+            delivered={"stream": Stream(source=_records()), "target": "boxes"},
+        )
+        assert describe(root.stream()).fields["target"] == self.BOXES  # carried: read from `boxes`, described
+
+    def test_still_exactly_one_record_is_read(self) -> None:
+        source = Listed(self._unlabelled_first())
+        describe(self._delivered(source, optional_records={"boxes": "Boxes"}))
+        assert source.read == [0]
+
+    def test_an_entry_declared_without_a_type_is_not_listed(self) -> None:
+        root = GraphContract(
+            name="pictures",
+            outputs={"stream": "Stream"},
+            optional_records={"target": "*"},
+            delivered={"stream": Stream(source=self._unlabelled_first()), "target": "boxes"},
+        )
+        assert "target" not in describe(root.stream()).fields  # no type to choose a view or a summary by
+
+    def test_a_stream_without_a_contract_is_described_from_its_first_record(self) -> None:
+        assert "boxes" not in describe(Stream(source=self._unlabelled_first())).fields
+
+    def test_what_a_source_declares_is_not_taken_for_a_dataset_with_records(self) -> None:
+        """A reader's ``produces`` says what it reads, not what the ops after it hand on: it answers for a dataset
+        without records only."""
+        source = Listed(self._unlabelled_first(), produces={"image": "Image", "boxes": "Boxes"})
+        assert "boxes" not in describe(source).fields
+        assert "boxes" not in describe(Stream(source=source)).fields
 
 
 class TestWhichPictureAMaskLiesOn:

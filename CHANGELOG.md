@@ -23,6 +23,12 @@ All notable changes to this project are documented here. The format follows
   into it, with its settings. A host draws the graph's records through `contract.delivered["view"]`; a graph that
   wires none leaves the choice to the host. What is no drawing view is refused there, and a view's card offers a
   `View` in a graph's drawing (`View.sockets`). The Rust crate knows the kind.
+- **A graph says what its first record may lack** ([docs/views.md](docs/views.md),
+  [docs/graph-contract.md](docs/graph-contract.md)): `describe` lists an entry the graph's contract declares with a
+  type (`optional_records: {target: Boxes}`) also where the first record does not carry it, as its type alone, so
+  the views and summaries of that entry are offered for a dataset whose first picture is not labelled yet. A
+  summary of a declared entry no record holds yet answers an empty count — `ClassCounts` a row of zeros per class —
+  instead of refusing it; an entry the graph does not declare is refused as before.
 - **A view states the colormap its planes are drawn in** ([docs/views.md](docs/views.md)): `View(colormap=)`,
   `viridis` by default, carried by every view — `ImageView(colormap="plasma")`. What draws a view's payload asks
   `render(record).rgb(view.colormap)`, so the colours are a setting of the view, written in a graph beside its others.

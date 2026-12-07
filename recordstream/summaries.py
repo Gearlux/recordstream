@@ -19,11 +19,11 @@ import numpy as np
 from confluid import configurable
 from confluid.registry import get_registry
 
-from recordstream.describe import Field
+from recordstream.describe import Field, _chain, _contract_entries
 from recordstream.exceptions import RecordstreamError
 from recordstream.items import Boxes, Label, MultiLabel, Record
 from recordstream.payloads import Payload, Scatter, Series, Table
-from recordstream.projection import project
+from recordstream.projection import class_names, project
 from recordstream.record_id import RECORD_ID, box_region, derived_id, record_ids
 
 # A box's label as its class name, and a set's boxes as rows: the views' own reading, so a summary and a drawing
@@ -71,7 +71,8 @@ class Summary:
     def _walk(self, source: Any, keys: Collection[str]) -> Iterator[Tuple[int, Record]]:  # any source
         """Every record of ``source`` that holds the entry, with its place in ``source``, holding ``keys`` only. A
         record without the entry is left out — one not labelled yet; an entry NO record holds is refused with what
-        the first record does hold, so a misspelled entry is never an empty answer."""
+        the first record does hold, so a misspelled entry is never an empty answer. An entry the graph's contract
+        declares is no misspelling: where no record holds it yet, nothing is walked and nothing refused."""
         records = holding = 0
         for place, record in enumerate(project(source, keys)):
             records += 1
@@ -79,7 +80,7 @@ class Summary:
                 continue
             holding += 1
             yield place, record
-        if records and not holding:
+        if records and not holding and self.entry not in _contract_entries(source):
             try:
                 held = ", ".join(sorted(str(key) for key in source[0]))
             except Exception:  # noqa: BLE001 - a source read by walking only: the refusal names the entry alone
@@ -131,7 +132,8 @@ class ClassCounts(Summary):
     records are of each class.
 
     A class is named where the entry carries its class names; every name it carries has a row, also one nothing
-    is counted for.
+    is counted for. An entry the graph's contract declares and no record holds yet is counted as none: a row per
+    class the dataset names, each 0.
 
     Args:
         entry: The record entry to count: a set of boxes, or a label.
@@ -148,7 +150,8 @@ class ClassCounts(Summary):
         counted: Dict[Any, int] = {}
         holding: Dict[Any, int] = {}
         classes: Optional[List[Any]] = None
-        boxed = False
+        declared = _contract_entries(source).get(self.entry)  # what the graph says of an entry no record holds yet
+        boxed = declared is not None and declared.type == "Boxes"
         for place, record in self._walk(source, {self.entry}):
             value = record[self.entry]
             if not isinstance(value, (Boxes, Label, MultiLabel)):
@@ -162,6 +165,8 @@ class ClassCounts(Summary):
                 counted[label] = counted.get(label, 0) + 1
             for label in dict.fromkeys(labels):
                 holding[label] = holding.get(label, 0) + 1
+        if not counted and classes is None:  # nothing counted: the classes are the dataset's own, where it names them
+            classes = class_names(*_chain(source))
         names = _in_order(counted, classes)
         records = [holding.get(name, 0) for name in names]
         if boxed:

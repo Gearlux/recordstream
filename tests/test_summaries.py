@@ -7,7 +7,8 @@ import numpy as np
 import pytest
 from confluid.registry import get_registry
 
-from recordstream import RECORD_ID, Boxes, Label, describe
+from recordstream import RECORD_ID, Boxes, Label, Stream, describe
+from recordstream.ops.contract import GraphContract
 from recordstream.payloads import Scatter, Series, Table, payload_json
 from recordstream.sources.range import RangeSource
 from recordstream.summaries import BoxSizes, ClassCounts, Histogram, Summary, SummaryError, summaries_for
@@ -223,6 +224,43 @@ class TestARecordWithoutTheEntryIsLeftOut:
     def test_an_entry_no_record_holds_is_still_refused(self) -> None:
         with pytest.raises(SummaryError, match=r"no record has an entry 'boxes' — record 0 has: image"):
             ClassCounts(entry="boxes").summarize(_Source([{}, {}]))
+
+
+class TestAnEntryTheGraphsContractDeclares:
+    """A dataset with nothing labelled yet: no record holds the entry, and the graph's contract says a record may
+    carry it. That is no misspelling, so a summary answers what it counted — nothing — where it refuses any other
+    entry no record holds."""
+
+    def _nothing_labelled(self, class_names: Any = None) -> Stream:
+        root = GraphContract(
+            name="pictures",
+            outputs={"stream": "Stream"},
+            optional_records={"boxes": "Boxes", "label": "Label"},
+            delivered={"stream": Stream(source=_Source([{}, {}, {}]), class_names=class_names)},
+        )
+        return root.stream()
+
+    def test_its_classes_are_counted_as_none(self) -> None:
+        stream = self._nothing_labelled(CLASSES)
+        boxes = ClassCounts(entry="boxes").summarize(stream)
+        assert boxes.columns == {"class": CLASSES, "boxes": [0, 0, 0], "records": [0, 0, 0]}
+        assert ClassCounts(entry="label").summarize(stream).columns == {"class": CLASSES, "records": [0, 0, 0]}
+
+    def test_a_dataset_naming_no_classes_has_no_row(self) -> None:
+        boxes = ClassCounts(entry="boxes").summarize(self._nothing_labelled())
+        assert boxes.columns == {"class": [], "boxes": [], "records": []}
+        assert json.loads(json.dumps(payload_json(boxes)))["payload"] == "table"
+
+    def test_its_boxes_are_no_points(self) -> None:
+        assert BoxSizes(entry="boxes").summarize(self._nothing_labelled()).ids == []
+
+    def test_an_entry_the_contract_does_not_declare_is_still_refused(self) -> None:
+        with pytest.raises(SummaryError, match=r"no record has an entry 'boxs' — record 0 has: image"):
+            ClassCounts(entry="boxs").summarize(self._nothing_labelled())
+
+    def test_the_dataset_is_offered_the_summaries_of_the_declared_entries(self) -> None:
+        allowed = summaries_for(describe(self._nothing_labelled()).fields)
+        assert allowed == {"boxes": [BoxSizes, ClassCounts], "label": [ClassCounts, Histogram]}
 
 
 class TestWhichSummariesADatasetAllows:

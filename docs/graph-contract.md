@@ -169,6 +169,28 @@ entry's. A record without it passes as it is. With no wire the entry is read und
 both under `records` and under `optional_records` is refused, and so is one named like an output or like a
 constructor parameter of a delivered object.
 
+Declared with a type, the entry is known before any record carries it. A dataset is
+[described](views.md#what-a-dataset-holds-describe) from its first record, and a folder of pictures may start with
+one that is not labelled yet:
+
+```yaml
+contract: !class:recordstream.ops.contract.GraphContract
+  name: pictures
+  outputs: {stream: Stream}
+  records: {image: Image}
+  optional_records: {target: Boxes}     # a picture not labelled yet has no `target`
+  delivered:
+    stream: !ref:stream
+```
+
+```python
+describe(contract.stream()).fields["target"]                 # Field(type='Boxes'), whatever the first record carries
+ClassCounts(entry="target").summarize(contract.stream())     # counts the records that carry it; zeros where none does
+```
+
+So the classes of such a dataset are counted from its first labelled picture on, and before that each class the
+dataset names counts 0. An entry declared as `"*"` says no type and is not listed.
+
 ## A graph with host inputs
 
 An input is something the host has and the graph needs — the files a user dropped, the

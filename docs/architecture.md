@@ -2572,6 +2572,11 @@ record took 5 ms and 396 ms.
   record's, by `describe_record`. One record is read, by its index where the source has one, else by walking to it;
   a dataset without records answers its `produces` as types alone. An iterator is refused: reading it would lose the
   record read.
+- **An entry the graph's contract declares with a type, and the first record lacks, is a field as its type alone**
+  (`Field(type='Boxes')`). The contract is the one place a graph says what its records carry as they leave it
+  (`records`, `optional_records`, §26, §27), and the stream it delivers already holds those entries in its last step:
+  `describe` reads them there. The case: a folder of pictures whose first one is not labelled yet — its records
+  carry `image` alone until one is labelled, so the first record says nothing of the boxes the others hold.
 - **A drawing view is a ROLE (§25)**: `@configurable(category="view")` on a `View`, which says which entries it
   draws (`draws(field)`, asked of a `Field`, never of a record) and draws one (`render`). `views_for(fields)` asks
   every class registered under the category. A view is found the way a source and an op are found, so a discovery
@@ -2579,7 +2584,13 @@ record took 5 ms and 396 ms.
 
 **Consequences.**
 
-- The fields are the first record's: a dataset whose records differ is described as its first one is.
+- The fields are the first record's: a dataset whose records differ is described as its first one is, but for
+  what its graph declares. A declared entry the first record carries is described from the record; one declared
+  without a type (`"*"`) is not listed, since a view and a summary are chosen by type.
+- What a source declares of its own records (`produces`) is NOT merged into a dataset that has records: it speaks
+  of the records before the stream's ops, the contract of the records after them. Reading more records until every
+  kind of entry was seen was measured on a folder of 640 x 640 pictures — 3.5 ms a picture, 1.05 s for 300 — and
+  rejected with it: the cost grows with the dataset, and a folder with nothing labelled is read whole for nothing.
 - A dataset behind a stream of ops is described as the ops leave it, which costs running them on one record.
 - `views_for` sees the classes registered so far: a package's views are there once the package is imported or its
   entry points are loaded, which stays the caller's choice, as for every other category.
@@ -2597,8 +2608,9 @@ views_for(spec.fields)                  # {'image': [ImageView]}
 ```
 
 **What you may change.** Add an attribute to `DatasetSpec` that a source already answers without a read. Add a view.
-Not a second record read to "check" the first, not a walk of the dataset inside `describe`, and not a registry of
-views beside the category. Pins: `tests/test_describe.py`, `tests/test_views.py::TestWhichViewsADatasetAllows`.
+Not a second record read to "check" the first, not a walk of the dataset inside `describe`, not a parameter of
+`describe` naming the entries to expect (the graph says it), and not a registry of views beside the category. Pins:
+`tests/test_describe.py` (`::TestWhatAGraphsContractDeclares`), `tests/test_views.py::TestWhichViewsADatasetAllows`.
 
 ## 43. A kept value is on disk when it is put, and `Derive` asks its ops every record
 
@@ -2828,6 +2840,10 @@ Rejected:
   dataset and a misspelled entry the same refusal. The records left out are a dataset of their own, by the sources
   there are: the whole less the ones `FilterSource` keeps with `drop_missing` (`DifferenceSource` by record id,
   §61).
+- An entry the graph's contract declares (§42) is no misspelling, so where no record holds it yet a summary answers
+  an empty count instead of refusing: `ClassCounts` a row of zeros per class the dataset names (a `Boxes` entry
+  with its `boxes` column, by the declared type), `BoxSizes` no point. A dataset nobody labelled yet is then
+  counted like any other, and an entry the graph does not declare is refused.
 
 **Example.**
 
