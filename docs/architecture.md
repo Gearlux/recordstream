@@ -3791,3 +3791,39 @@ though a graph could always name them: the albumentations family runs them as th
 
 **What you may change.** The list. Not: a wrapper class around a library transform, a pixel-moving transform in the
 list. Pins: `tests/test_picture_augmentations.py`. Usage: [augmentation.md](augmentation.md).
+
+## 67. A flow document on disk is used as one op, its settings read only by `!ref:` (`PipelineFile`)
+
+**Context.** A subgraph (§23) is written inside the graph that uses it; reusing one meant copying the block or
+including its steps. A training dashboard saves a person's steps as a file and offers that file as one step, and a
+config wants the same steps at its own values — one file, used in several places, each with its own settings.
+
+**Decision.**
+
+- **`flow.pipeline.PipelineFile(file, settings)` is a `Subgraph` whose steps are a file's `flow:`.** The file's
+  plain top-level values are its settings; a use states the ones it adjusts as plain values, so a host that writes
+  a step as a class and its values writes a pipeline the same way. The file is read on first use.
+- **A setting reaches a step only where the step reads it by `!ref:`.** An ordinary document hands a top-level
+  value to every object below with a parameter of that name. `PipelineFile` reads the file as a document, puts
+  each setting's value where a `!ref:` names it, and builds the `flow:` ALONE, so no top-level value is left to be
+  handed down.
+- **A pipeline file named inside another by a relative path is the one beside it.** The path is resolved against
+  the holder's folder before the steps are built; an absolute path and a `pkg://` reference are left as written.
+- **The first line names it:** `# pipeline: <title> — <description>`, read by `pipeline_said` without building.
+
+**Consequences.**
+- Two steps with a parameter of one name need no prefixed settings: `threshold_db` adjusts the step that reads it
+  and no other.
+- A setting no step reads does nothing, without a word.
+- A `!ref:` to something that is not a setting is left as written and answered when the `flow:` is built: it can
+  name a step of the flow, never a top-level object of the file, which is not built.
+- A text interpolation (`"${level}"`) inside a step is not a `!ref:` and is not filled from the settings.
+- A folder of pipeline files that name each other by file name can be moved or shipped as one.
+- The Rust crate has no `PipelineFile`: it is no kernel grammar (docs/rust.md lists it).
+
+**Example.** A file with `amount: 5`, a step `first` reading `amount: !ref:amount` and a step `second` of the same
+class stating nothing: `first` adds 5, `second` its own default 1. As an ordinary document both would add 5.
+
+**What you may change.** Further top-level keys beside `flow:` and `outputs:`, the first line's spelling. Not: a
+setting handed to a step that does not read it, a relative inner path read from the run's folder, building at
+construction. Pins: `tests/test_pipeline_file.py`. Usage: [graph.md](graph.md#pipeline-files-a-flow-document-used-as-one-op).

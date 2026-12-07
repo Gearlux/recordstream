@@ -59,7 +59,8 @@ Each is a record of `docs/architecture.md`, by number.
   · §36 `DerivedStore` · §43 a kept value is on disk when put · §45 `MadeFrom` · §49 tags.
 - Runnables: §7 `@entrypoint` is the dispatch table · §8a the autograd flag · §28 a dataset run on workers · §32
   a workflow is planned before it runs · §64 a run keeps its own status, a graph runs with its settings · §65 `RepeatSource`,
-  an op's `role` · §66 library transforms registered as steps.
+  an op's `role` · §66 library transforms registered as steps · §67 `PipelineFile`: a flow document on disk as one
+  op, a setting read only by `!ref:`.
 - Rust: §54 the crate follows the Python kernel, name by name and word by word · §55 a graph file, its ops built by
   confluid's registry · §56 the graph tools serve from Rust, the program a domain crate's · §57 a node is drawn
   from what its class declares · §58 a graph's model in Rust, kinds from categories and sockets from Rust types ·

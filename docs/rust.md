@@ -247,6 +247,7 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | a `bind` to an entry the step's record lacks | a bare `KeyError` | refused, naming the step and the record's keys |
 | a branch reading a step a second time | a deep copy of the record | a copy that shares the arrays and the items |
 | a graph file | a `flow:` document, a `Stream`, subgraphs, `compute:` tracks | a `flow:` document or a `Stream`, subgraphs in either; a `compute:` key is refused |
+| a pipeline file used as one op (`PipelineFile`) | read on first use, its settings put where a `!ref:` names them | none: the crate registers no `PipelineFile` |
 | a subgraph's `consumes` / `produces` | names, or types when an inner op declares types; `flags` the inner flags on the result's lineage | names: an op declares names, and the kernel has no flags |
 | a subgraph in a trace | a child tracer per subgraph node | one tracer: a subgraph node keeps its inner nodes' visits, run by the same kernel; there is no `step` or `resume` to go on from a pause |
 | a graph's nodes (`describe_graph`, the edits) | every `!class:` marker, nested ones and the included files' too | every `!class:` marker of the file, nested ones too, but a flow step is one node, its op's markers none |
