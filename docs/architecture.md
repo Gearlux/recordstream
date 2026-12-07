@@ -3529,7 +3529,10 @@ every record whole to answer a question the twin knew.
 - **`FilterSource(source, key, values, drop_missing)`** keeps the records whose `key` holds one of `values`, or,
   with `drop_missing`, that carry `key`. It reads `key` alone, through `project(source, (key,))`, once, on first
   use, and keeps the indices; a kept record is read from `source` on demand. A record without the entry holds none
-  of the values. A value no record holds is refused, naming the values they hold: a typo is never an empty dataset.
+  of the values. A set of boxes, or a multi-label, holds a class when one of its labels is it, read by
+  `summaries.classes_held` — the one reading `ClassCounts` counts by, so the pictures a class's bar counts are the
+  ones its filter keeps. A value no record holds is refused, naming the values they hold: a typo is never an empty
+  dataset.
   No values and no `drop_missing` is no filter, and reads nothing. It is a view: `indices` (ids pass through),
   `produces`, `project` (`project_indices`) and `for_projection` (the kept part of the source's twin).
 - **`cheap_twin(source)`** is the one answer to "what does a walk read in this source's place": its twin when the

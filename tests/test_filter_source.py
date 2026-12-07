@@ -4,7 +4,7 @@ from typing import Any, Dict, Iterator, List, Optional
 
 import pytest
 
-from recordstream import Label, Stream
+from recordstream import Boxes, Label, MultiLabel, Stream
 from recordstream.formats import ABSENT, STAND_IN
 from recordstream.ops.structure import RenameField
 from recordstream.projection import project
@@ -94,6 +94,46 @@ class TestTheRecordsKept:
 
     def test_no_record_carrying_the_entry_is_an_empty_view_not_an_error(self) -> None:
         assert len(FilterSource(source=_animals("cat", "dog"), key="boxes", drop_missing=True)) == 0
+
+
+def _drones() -> List[Dict[str, Any]]:
+    """Three pictures' boxes: two drones; a drone and a controller; none."""
+    classes = ["drone", "controller"]
+    return [
+        {"boxes": Boxes(boxes=[[0, 0, 1, 1], [0, 0, 2, 2]], labels=[0, 0], classes=classes)},
+        {"boxes": Boxes(boxes=[[0, 0, 1, 1], [1, 1, 2, 2]], labels=[0, 1], classes=classes)},
+        {"boxes": Boxes(boxes=[], labels=[], classes=classes)},
+    ]
+
+
+class TestTheClassesASetHolds:
+    """A set of boxes, or a multi-label, holds a class when one of its labels is it — named as ``ClassCounts`` names
+    it, through the set's own class names."""
+
+    def test_a_set_of_boxes_is_kept_when_one_of_its_boxes_is_of_a_class_asked_for(self) -> None:
+        assert FilterSource(source=_drones(), key="boxes", values="controller").indices == [1]
+        assert FilterSource(source=_drones(), key="boxes", values=["drone"]).indices == [0, 1]
+
+    def test_labels_without_class_names_are_matched_as_they_are(self) -> None:
+        records = [
+            {"boxes": Boxes(boxes=[[0, 0, 1, 1]], labels=[3])},
+            {"boxes": Boxes(boxes=[[0, 0, 1, 1]], labels=[5])},
+        ]
+        assert FilterSource(source=records, key="boxes", values=5).indices == [1]
+
+    def test_a_multi_label_is_kept_when_one_of_its_labels_is_asked_for(self) -> None:
+        records = [{"tags": MultiLabel(values=[0, 2], classes=["a", "b", "c"])}, {"tags": MultiLabel(values=["b"])}]
+        assert FilterSource(source=records, key="tags", values="c").indices == [0]
+        assert FilterSource(source=records, key="tags", values="b").indices == [1]
+
+    def test_a_class_no_set_holds_is_refused_naming_the_classes_held(self) -> None:
+        with pytest.raises(ValueError, match=r"'remote'.*'controller', 'drone'"):
+            len(FilterSource(source=_drones(), key="boxes", values="remote"))
+
+    def test_boxes_carrying_no_labels_are_refused(self) -> None:
+        unlabelled = [{"boxes": Boxes(boxes=[[0, 0, 1, 1]])}]
+        with pytest.raises(ValueError, match="record 0's 'boxes' carry no labels"):
+            len(FilterSource(source=unlabelled, key="boxes", values="drone"))
 
 
 class TestWhatItReads:

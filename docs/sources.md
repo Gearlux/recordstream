@@ -620,6 +620,9 @@ annotated: !class:recordstream.sources.filter.FilterSource
   knows reads no record whole.
 - `values` empty and `drop_missing: false` is no filter: every record is kept and none is read to decide.
 - A record without `key` holds none of the values.
+- A set of boxes, or a multi-label, holds a class when one of its labels is it, named through the set's own class
+  names as `ClassCounts` names it (`summaries.classes_held`): `key: boxes, values: controller` keeps the pictures
+  holding a controller box. Boxes carrying no labels are refused.
 - Refused: a value no record holds, naming the values the records hold (`FilterSource: no record's 'class' holds
   'dgo' — they hold 'cat', 'dog'`), so a typo is never an empty dataset; a record value that cannot be compared (a
   list); values with no `key`.

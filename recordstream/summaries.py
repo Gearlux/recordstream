@@ -86,6 +86,35 @@ class Summary:
         return SummaryError(f"record {place} holds a {type(value).__name__} under {self.entry!r} — {wanted}")
 
 
+def classes_held(value: Any) -> Optional[List[Any]]:  # any record value; class names of any plain kind
+    """The classes ``value`` holds, each named through the value's own class names where it carries them: a set of
+    boxes, its boxes' labels (one per box); a multi-label, its labels; a label, its one class (none for ``None``).
+    ``None`` for a set of boxes whose boxes carry no labels, and for any other value.
+
+    It is what :class:`ClassCounts` counts and what :class:`~recordstream.sources.filter.FilterSource` keeps a set
+    by: one reading of a value's classes.
+
+    Example::
+
+        classes_held(Boxes(boxes=[[0, 0, 4, 4], [2, 2, 6, 6]], labels=[0, 1], classes=["drone", "controller"]))
+        # ['drone', 'controller']
+        classes_held(Label(2))                   # [2]
+    """
+    if isinstance(value, Boxes):
+        count = len(np.asarray(_numpy(value.boxes)).reshape(-1, 4))
+        labels = _columns(value, count).get("label") if count else []
+        return None if labels is None else list(labels)
+    if isinstance(value, MultiLabel):
+        return [
+            value.classes[label] if value.classes and _is_place(label, value.classes) else label
+            for label in value.values
+        ]
+    if isinstance(value, Label):
+        named = value.classes[value.value] if value.classes and _is_place(value.value, value.classes) else value.value
+        return [] if named is None else [named]
+    return None
+
+
 def _in_order(counted: Mapping[Any, int], classes: Optional[List[Any]]) -> List[Any]:  # class names of any plain kind
     """The classes of a table: the vocabulary's own order where one is known, then what lies outside it, sorted."""
     known = list(classes or [])
@@ -118,26 +147,12 @@ class ClassCounts(Summary):
         boxed = False
         for place, record in self._walk(source, {self.entry}):
             value = record[self.entry]
-            if isinstance(value, Boxes):
-                boxed = True
-                count = len(np.asarray(_numpy(value.boxes)).reshape(-1, 4))
-                labels = _columns(value, count).get("label") if count else []
-                if labels is None:
-                    raise SummaryError(f"the boxes of record {place} under {self.entry!r} carry no labels")
-            elif isinstance(value, MultiLabel):
-                labels = [
-                    value.classes[label] if value.classes and _is_place(label, value.classes) else label
-                    for label in value.values
-                ]
-            elif isinstance(value, Label):
-                named = (
-                    value.classes[value.value]
-                    if value.classes and _is_place(value.value, value.classes)
-                    else value.value
-                )
-                labels = [] if named is None else [named]
-            else:
+            if not isinstance(value, (Boxes, Label, MultiLabel)):
                 raise self._other(place, value, "ClassCounts reads a set of boxes or a label")
+            boxed = boxed or isinstance(value, Boxes)
+            labels = classes_held(value)
+            if labels is None:
+                raise SummaryError(f"the boxes of record {place} under {self.entry!r} carry no labels")
             classes = classes or (list(value.classes) if value.classes else None)
             for label in labels:
                 counted[label] = counted.get(label, 0) + 1
@@ -292,4 +307,13 @@ def summaries_for(fields: Mapping[str, Field]) -> Dict[str, List[type]]:
     return allowed
 
 
-__all__ = ["SUMMARY_CATEGORY", "BoxSizes", "ClassCounts", "Histogram", "Summary", "SummaryError", "summaries_for"]
+__all__ = [
+    "SUMMARY_CATEGORY",
+    "BoxSizes",
+    "ClassCounts",
+    "Histogram",
+    "Summary",
+    "SummaryError",
+    "classes_held",
+    "summaries_for",
+]

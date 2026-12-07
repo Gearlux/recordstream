@@ -14,7 +14,8 @@ All notable changes to this project are documented here. The format follows
 - **`FilterSource`** (`recordstream.sources.filter`, [docs/sources.md](docs/sources.md)): the records of a source
   whose `key` holds one of `values`, or, with `drop_missing`, that carry `key` at all. It decides once, from the
   source's projection, so a source with a cheap twin reads no record whole to decide; a value no record holds is
-  refused, naming the values the records hold.
+  refused, naming the values the records hold. A set of boxes, or a multi-label, holds a class when one of its labels
+  is it, read by the new `summaries.classes_held` — the reading `ClassCounts` counts by.
 - **`projection.cheap_twin(source)`**: the twin a walk reads in a source's place, or the source itself when it offers
   none or one of another length. `project()` now walks a source's twin when the source has no `project` of its own;
   before, such a source was read whole.
