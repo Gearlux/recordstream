@@ -379,6 +379,10 @@ Each is a record of `docs/architecture.md`, by number.
 - **A run is stopped by a question, never by an error:** `ProgressReporting.set_stop_request`, asked after each
   record. Never stop a run through the progress callback — `_report_progress` swallows what it raises, on purpose.
   `stop=` (an index) is another thing (`tests/test_stop_request.py`).
+- **Low memory pauses a run on workers, never stops it (§28):** the run tells its caller
+  (`ProgressReporting.set_pause_listener`) and asks it which reserve to keep (`set_reserve_request`), and an
+  answer only lowers the machine's own. How far a caller lowers it is the caller's rule: no factor or floor of
+  it here. A paused run still asks the stop question (`tests/test_processing_workers.py::TestTheMemoryGuard`).
 - **A workflow is planned before it runs (§32, `tests/test_workflow_steps.py`, `tests/test_cli_dry_run.py`):**
   `plan() -> Plan` is JSON-safe; every step's checks are made before the first step runs (except
   `checked_first: false`); a dry run changes nothing and exits 1 exactly when a real run would stop. `RunConfig`

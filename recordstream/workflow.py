@@ -338,7 +338,7 @@ def _forward(step: Any, flags: Dict[str, Any]) -> Any:
     return step
 
 
-def _run(runnable: Any, progress_callback: Any = None, stop_request: Any = None) -> None:
+def _run(runnable: Any, progress_callback: Any = None, stop_request: Any = None, host: Any = None) -> None:
     """Flow ``runnable`` (if deferred) and call its ``run()``; ``None`` is a no-op.
 
     When ``progress_callback`` is supplied (the combinator's OWN callback, injected by a GUI
@@ -346,7 +346,8 @@ def _run(runnable: Any, progress_callback: Any = None, stop_request: Any = None)
     first, so a canvas progress bar tracks whichever runnable is executing inside the workflow
     (the combinator itself has no loop to report from). ``stop_request`` — the question the combinator was handed
     (:meth:`ProgressReporting.set_stop_request`) — is forwarded the same way, so the step that is running is the one
-    asked to stop.
+    asked to stop. ``host`` is the combinator itself: who it tells of a pause and the reserve it is asked
+    (:meth:`ProgressReporting.set_pause_listener`, :meth:`ProgressReporting.set_reserve_request`) are forwarded too.
     """
     runnable = _resolve(runnable)
     if runnable is None:
@@ -362,6 +363,11 @@ def _run(runnable: Any, progress_callback: Any = None, stop_request: Any = None)
         asker = getattr(runnable, "set_stop_request", None)
         if callable(asker):
             asker(stop_request)
+    for hook, held in (("set_pause_listener", "_pause_listener"), ("set_reserve_request", "_reserve_request")):
+        value = getattr(host, held, None)
+        setter = getattr(runnable, hook, None)
+        if value is not None and callable(setter):
+            setter(value)
     run()
 
 
@@ -409,7 +415,7 @@ class Sequence(TorchRunner, ProgressReporting):
             logger.info(f"Sequence step {index}/{total}: {plans[index - 1].title}")
             if self._step_listener is not None:
                 self._step_listener(index, total, plans[index - 1].title)
-            _run(step, self._progress_callback, self._stop_request)
+            _run(step, self._progress_callback, self._stop_request, self)
             if self._stop_requested():
                 logger.info(f"Sequence stopped as asked after step {index}/{total}.")
                 break
@@ -485,7 +491,7 @@ class Conditional(TorchRunner, ProgressReporting):
             logger.debug("Conditional: selected branch is None — nothing to run.")
             return
         logger.info(f"Conditional -> {type(branch).__name__}")
-        _run(branch, self._progress_callback, self._stop_request)
+        _run(branch, self._progress_callback, self._stop_request, self)
 
 
 @configurable
@@ -527,7 +533,7 @@ class Switch(TorchRunner, ProgressReporting):
             logger.debug(f"Switch: no branch for key {key!r} and no default — nothing to run.")
             return
         logger.info(f"Switch[{key!r}] -> {type(branch).__name__}")
-        _run(branch, self._progress_callback, self._stop_request)
+        _run(branch, self._progress_callback, self._stop_request, self)
 
     def _select(self) -> Optional[str]:
         selector = _resolve(self.select)
@@ -1139,7 +1145,7 @@ class RunStatus(TorchRunner, ProgressReporting):
             listened(lambda index, total, title: counts.append(0))
         keep()
         try:
-            _run(self.step, report, self._stop_request)
+            _run(self.step, report, self._stop_request, self)
         except KeyboardInterrupt:
             said.update(status=STOPPED, ended=_now(), reason="interrupted from the keyboard")
             keep()

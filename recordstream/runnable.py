@@ -37,7 +37,7 @@ table rather than a description of one kept in sync by hand. Straightforward wor
 example (the class + the exact introspector outputs): ``docs/runnable.md``.
 """
 
-from typing import Any, Callable, Dict, List, Literal, Optional
+from typing import Any, Callable, Dict, List, Literal, Mapping, Optional
 
 from loggair import get_logger
 
@@ -56,6 +56,15 @@ RunnableTask = Literal["fit", "evaluate", "test", "predict"]
 
 #: The question a caller hands a run it may want to stop: ``() -> bool``, yes once a stop was asked.
 StopRequest = Callable[[], bool]
+
+#: What a caller is told while a run waits for the machine: a JSON-safe mapping of plain numbers saying what it waits
+#: for (``reason``, and for ``"memory"``: ``available``, ``reserve`` and ``own_reserve`` in bytes, ``record`` the index
+#: not started, ``seconds`` waited so far) — and ``None`` once the run goes on.
+PauseListener = Callable[[Optional[Mapping[str, Any]]], None]
+
+#: The question a caller hands a run whose memory reserve it may lower: ``() -> Optional[int]``, the free bytes the
+#: run must leave the machine, ``None`` for the run's own reserve.
+ReserveRequest = Callable[[], Optional[int]]
 
 #: A progress sink: ``(value, total, description) -> None``. ``value`` / ``total`` are
 #: floats in the same unit (optimizer steps, records); ``description`` is a short stage label.
@@ -142,6 +151,49 @@ class ProgressReporting:
         except Exception:  # noqa: BLE001 - a broken stop question must never break or end the run
             logger.debug("stop request raised; reading it as no", exc_info=True)
             return False
+
+    #: Set by the executor via :meth:`set_pause_listener`; ``None`` ⇒ nobody is told of a pause (the log says it).
+    _pause_listener: Optional[PauseListener] = None
+
+    def set_pause_listener(self, listener: Optional[PauseListener]) -> None:
+        """Hand the run (or clear, with ``None``) who it tells while it waits for the machine: a mapping of what it
+        waits for, again while it waits, and ``None`` once it goes on (:data:`PauseListener`). Idempotent."""
+        self._pause_listener = listener
+
+    def _report_pause(self, pause: Optional[Mapping[str, Any]]) -> None:
+        """Tell the injected listener of a pause, or (``None``) of its end; no-op when unset.
+
+        Never raises — a broken listener must never break the run."""
+        listener = self._pause_listener
+        if listener is None:
+            return
+        try:
+            listener(pause)
+        except Exception:  # noqa: BLE001 - telling of a pause must never break the run
+            logger.debug("pause listener raised; ignoring", exc_info=True)
+
+    #: Set by the executor via :meth:`set_reserve_request`; ``None`` ⇒ the run keeps its own memory reserve.
+    _reserve_request: Optional[ReserveRequest] = None
+
+    def set_reserve_request(self, request: Optional[ReserveRequest]) -> None:
+        """Hand the run (or clear, with ``None``) the question it asks while it reads the machine's memory: "which
+        reserve?" — the free bytes it must leave the machine. An answer only LOWERS the run's own reserve: ``None``,
+        or one that is not lower, keeps it. Idempotent."""
+        self._reserve_request = request
+
+    def _reserve_requested(self) -> Optional[int]:
+        """The reserve the injected question asks for, in bytes; ``None`` when none was injected or it asks none.
+
+        Never raises — a question that fails is read as none: a broken caller must never change a run."""
+        request = self._reserve_request
+        if request is None:
+            return None
+        try:
+            asked = request()
+            return None if asked is None else max(0, int(asked))
+        except Exception:  # noqa: BLE001 - a broken reserve question must never break the run
+            logger.debug("reserve request raised; reading it as none", exc_info=True)
+            return None
 
 
 def entrypoint(task: str, role: str = "runnable", primary: bool = False) -> Callable:
@@ -244,8 +296,10 @@ def run_entrypoint(runnable: object, task: str) -> Any:
 
 
 __all__ = [
+    "PauseListener",
     "ProgressCallback",
     "ProgressReporting",
+    "ReserveRequest",
     "RunnableTask",
     "TorchRunner",
     "entrypoint",

@@ -13,6 +13,9 @@ memory it used. The running process keeps a :class:`WorkerGovernor`, which reads
   cores busy counts as 4) and, when the records use CUDA, within the GPU's free memory;
 - a fixed count is a ceiling the memory check may lower — never raise.
 
+The reserve is the machine's own (:func:`reserve_for`) unless a caller asked for a lower one
+(:attr:`WorkerGovernor.asked_reserve`): a person who would rather have a paused run go on lowers it.
+
 Under the reserve, no record starts. Low memory never stops a run: a record building is left to finish, and with none
 building the processor pauses, warns, and goes on when the free memory is back over the reserve.
 
@@ -227,6 +230,15 @@ class WorkerGovernor:
         self.record_cores = 0.0
         self.gpu_memory = 0
         self.gpu_budget = 0
+        #: The reserve a caller asked for, in bytes; ``None`` for the machine's own (:func:`reserve_for`). It only
+        #: lowers the reserve (:meth:`reserve`).
+        self.asked_reserve: Optional[int] = None
+
+    def reserve(self, reading: MemoryReading) -> int:
+        """The free memory the run leaves the machine now: its own reserve (:func:`reserve_for`), or the one a
+        caller asked for when that is lower."""
+        own = reserve_for(reading.total)
+        return own if self.asked_reserve is None else min(own, max(0, self.asked_reserve))
 
     def observe(self, cost: RecordCost) -> None:
         """Take a built record's cost into the plan: the largest of each measure counts."""
@@ -240,7 +252,7 @@ class WorkerGovernor:
 
     def plan(self, reading: MemoryReading) -> WorkerPlan:
         """How many records may build at once with the memory ``reading`` shows."""
-        reserve = reserve_for(reading.total)
+        reserve = self.reserve(reading)
         record_memory = math.ceil(self.memory * PEAK_MARGIN)
         numbers = dict(
             available=reading.available,
@@ -277,6 +289,6 @@ class WorkerGovernor:
     def admit(self, running: int, reading: MemoryReading) -> bool:
         """Whether one more record may start while ``running`` build: never under the reserve; always the first
         one otherwise, so a run moves; the rest as the plan allows."""
-        if reading.available < reserve_for(reading.total):
+        if reading.available < self.reserve(reading):
             return False
         return running == 0 or running < self.plan(reading).workers

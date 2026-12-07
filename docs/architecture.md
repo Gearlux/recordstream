@@ -1849,7 +1849,11 @@ on 64 GB, drove an 18 GB machine past 80 GB).
   when records are handed out: a process pool cannot resize, a hand-out can. Free memory is read every 0.5 s while
   records build. Under the reserve no record starts. Low memory never stops a run: the free memory read is the
   machine's, so another program's peak would end hours of work. A record building under the reserve is left to
-  finish; with none building the run pauses, warns every 60 s, and goes on when the memory is back.
+  finish; with none building the run pauses, warns every 60 s, and goes on when the memory is back. The run
+  tells its caller of the pause and asks it which reserve to keep (`ProgressReporting.set_pause_listener`,
+  `set_reserve_request`): the reserve guards the machine, and the person at the machine may judge a lower one
+  enough. The answer only lowers it — a caller never makes a run pause sooner — and what the lowered value is
+  (a half, a fixed number) is the caller's rule, never this package's.
 - **The loop waits only on the records still building.** Waiting on every record handed out made
   `wait(FIRST_COMPLETED)` return at once whenever a record built ahead of the first was done: measured, 729 407
   plans asked in 9.6 s and 1.2 records built at a time on 8 workers.

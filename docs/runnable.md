@@ -186,6 +186,13 @@ Orthogonal to entry points, a runnable may inherit two stateless mixins:
   flushes its sink as at a normal end and returns, so what was written is kept. A `Sequence`, `Conditional` and
   `Switch` hand the question to the step they run, and a `Sequence` starts no further step. A question that raises is
   read as no; with none handed in, a run goes to its end.
+  A run that waits for the machine says so to who listens: `set_pause_listener(told)` is called with a mapping
+  of plain numbers while a `DatasetProcessor` on workers is paused for memory (`reason: "memory"`, `available`,
+  `reserve` and `own_reserve` in bytes, `record`, `seconds`), about twice a second, and with `None` once it goes
+  on. `set_reserve_request(lambda: bytes)` is the question the run asks about the reserve it keeps: an answer
+  LOWERS the machine's own (`None`, or one that is not lower, keeps it), so a caller lets a paused run go on by
+  answering a lower one. A paused run still asks the stop question, and ends there on yes. The workflow classes
+  hand both to the step they run.
 
 Pins: `tests/test_runnable.py` / `tests/test_entrypoint.py` / `tests/test_stop_request.py`.
 
@@ -290,8 +297,14 @@ Memory: 1.5 GB free, under the 2.0 GB reserve — still paused before record 57,
 Memory: 6.3 GB free — the run goes on after a pause of 14 min.
 ```
 
-A run paused for good is ended by the person: free memory on the machine, or stop it and build
-smaller records.
+A run paused for good is the person's to move: free memory on the machine, stop it, or lower its
+reserve. A program that started the run does the last two through the run's hooks (`set_stop_request`,
+`set_reserve_request`, above), and is told of the pause through `set_pause_listener`; a lowered reserve
+is logged:
+
+```text
+Memory: the reserve is 1.0 GB, as asked — the machine's own is 2.0 GB.
+```
 
 `workers: 1` builds in the running process, without the guard.
 

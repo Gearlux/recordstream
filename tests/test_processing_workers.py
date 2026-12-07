@@ -11,7 +11,7 @@ import re
 import time
 from concurrent.futures import Future
 from contextlib import contextmanager
-from typing import Any, Callable, Iterable, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 
 import numpy as np
 import pytest
@@ -108,11 +108,23 @@ class ListSink:
         self.flushed = True
 
 
-def _run(workers: Workers, source: Any = None, ops: Optional[List[Any]] = None, **kwargs: Any) -> ListSink:
+def _run(
+    workers: Workers,
+    source: Any = None,
+    ops: Optional[List[Any]] = None,
+    pause_listener: Any = None,
+    reserve_request: Any = None,
+    stop_request: Any = None,
+    **kwargs: Any,
+) -> ListSink:
     sink = ListSink()
     SINKS.append(sink)
     stream = Stream(source=IndexedRecords() if source is None else source, ops=ops)
-    DatasetProcessor(stream=stream, sink=sink, workers=workers, **kwargs).run()
+    processor = DatasetProcessor(stream=stream, sink=sink, workers=workers, **kwargs)
+    processor.set_pause_listener(pause_listener)
+    processor.set_reserve_request(reserve_request)
+    processor.set_stop_request(stop_request)
+    processor.run()
     return sink
 
 
@@ -420,6 +432,90 @@ class TestTheMemoryGuard:
         with pytest.raises(ValueError, match="^record 2 cannot be built$"):
             _run(3, source=IndexedRecords(count=6, fail_at=2))
         assert [r["index"] for r in SINKS[-1].records] == [0, 1]
+
+    @pytest.mark.usefixtures("step_pool")
+    def test_a_paused_run_tells_who_listens_and_then_that_it_goes_on(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(processing, "read_memory", _machine(1.5, 1.5, 13))
+        monkeypatch.setattr(processing, "_MONITOR_SECONDS", 0.0)
+        told: List[Optional[Dict[str, Any]]] = []
+        sink = _run(2, source=IndexedRecords(count=4), pause_listener=lambda pause: told.append(pause))
+        assert len(sink.records) == 4
+        assert [None if pause is None else {**pause, "seconds": 0} for pause in told] == [
+            {
+                "reason": "memory",
+                "available": int(1.5 * GB),
+                "reserve": 2 * GB,
+                "own_reserve": 2 * GB,
+                "record": 0,
+                "seconds": 0,
+            }
+        ] * 2 + [None]
+
+    @pytest.mark.usefixtures("step_pool")
+    def test_a_lowered_reserve_lets_a_paused_run_go_on(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """1.5 GB free for good, under the 2 GB reserve: the run is paused until its caller asks for 1 GB."""
+        monkeypatch.setattr(processing, "read_memory", _machine(1.5))
+        monkeypatch.setattr(processing, "_MONITOR_SECONDS", 0.0)
+        told: List[Any] = []
+        asked: List[Optional[int]] = [None]
+
+        def listen(pause: Optional[Dict[str, Any]]) -> None:
+            told.append(pause)
+            if len(told) == 3:  # the person presses resume
+                asked[0] = 1 * GB
+
+        with _logged("WARNING") as seen:
+            sink = _run(2, source=IndexedRecords(count=4), pause_listener=listen, reserve_request=lambda: asked[0])
+        assert [r["index"] for r in sink.records] == [0, 1, 2, 3]
+        assert told[-1] is None and [pause["reserve"] for pause in told[:-1]] == [2 * GB] * 3
+        assert seen[-1] == "Memory: the reserve is 1.0 GB, as asked — the machine's own is 2.0 GB."
+
+    @pytest.mark.usefixtures("step_pool")
+    def test_a_reserve_asked_higher_than_the_machines_own_changes_nothing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(processing, "read_memory", _machine(3))
+        with _logged("WARNING") as seen:
+            sink = _run(2, source=IndexedRecords(count=4), reserve_request=lambda: 8 * GB)
+        assert len(sink.records) == 4 and seen == []
+
+    @pytest.mark.usefixtures("step_pool")
+    def test_a_paused_run_told_to_stop_ends_and_keeps_what_it_built(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Records 0 and 1 are built, then 1.5 GB for good: the run pauses, and a stop asked then ends it."""
+        monkeypatch.setattr(processing, "measure", _costs())
+        monkeypatch.setattr(processing, "read_memory", _machine(13, 13, 1.5))
+        monkeypatch.setattr(processing, "_MONITOR_SECONDS", 0.0)
+        told: List[Any] = []
+        with _logged() as seen:
+            sink = _run(
+                2,
+                source=IndexedRecords(count=6),
+                pause_listener=told.append,
+                stop_request=lambda: bool(told),
+            )
+        assert [r["index"] for r in sink.records] == list(range(len(sink.records))) and 0 < len(sink.records) < 6
+        assert "Stopped as asked: what was written is kept." in seen
+
+    @pytest.mark.usefixtures("step_pool")
+    def test_a_workflow_hands_its_step_who_listens_and_the_reserve_asked(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+    ) -> None:
+        """A paused step of a ``Sequence`` inside a ``RunStatus`` tells the listener the outermost one was handed,
+        and goes on at the reserve it was asked."""
+        from recordstream.workflow import RunStatus, Sequence
+
+        monkeypatch.setattr(processing, "read_memory", _machine(1.5))
+        monkeypatch.setattr(processing, "_MONITOR_SECONDS", 0.0)
+        told: List[Any] = []
+        sink = ListSink()
+        SINKS.append(sink)
+        step = DatasetProcessor(stream=Stream(source=IndexedRecords(count=3)), sink=sink, workers=2)
+        run = RunStatus(step=Sequence(steps=[step]), path=str(tmp_path / "status.json"))
+        run.set_pause_listener(told.append)
+        run.set_reserve_request(lambda: GB if told else None)
+        run.run()
+        assert len(sink.records) == 3
+        assert told[0]["record"] == 0 and told[-1] is None
 
     def test_real_workers_pause_and_go_on(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Real workers: under the reserve for the first readings, then room — every record is built."""

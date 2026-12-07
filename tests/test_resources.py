@@ -140,6 +140,24 @@ class TestTheReserveIsKept:
         assert not governor.admit(3, _machine(1.5))
 
 
+class TestAReserveACallerLowered:
+    def test_the_reserve_is_the_machines_own_until_a_lower_one_is_asked(self) -> None:
+        governor = _governor(8, False)
+        assert governor.reserve(_machine(1.5)) == 2 * GB
+        governor.asked_reserve = 1 * GB
+        assert governor.reserve(_machine(1.5)) == 1 * GB
+        governor.asked_reserve = 8 * GB  # never raised
+        assert governor.reserve(_machine(1.5)) == 2 * GB
+
+    def test_a_record_starts_again_over_the_lowered_reserve(self) -> None:
+        governor = _governor(8, False)
+        assert not governor.admit(0, _machine(1.5))
+        governor.asked_reserve = 1 * GB
+        assert governor.admit(0, _machine(1.5))
+        assert governor.plan(_machine(1.5)).reserve == 1 * GB
+        assert not governor.admit(0, _machine(0.9))
+
+
 class TestThePlanReads:
     def test_in_one_line(self) -> None:
         plan = _governor(12, True, 12, _cost()).plan(_machine(13, processes=1))
