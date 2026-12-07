@@ -3604,3 +3604,39 @@ payload, a mapped payload made writable in the file. Pins: `tests/test_typed_sto
 (`::TestHDF5::test_an_uncompressed_payload_is_a_view_of_the_mapped_file`,
 `::test_every_payload_of_a_file_is_a_view_of_one_mapping`, `::test_a_compressed_payload_is_read`,
 `::test_getitem_answers_each_record_by_position`).
+
+## 65. A source read several times gives each copy its own id; an op may say what kind of step it is (`sources.RepeatSource`, `role=`)
+
+**Context.** An augmented dataset holds more records than its source: each record several times, each time through
+ops that draw at random. Nothing read a source more than once, and `ConcatSource` of the same source three times
+gives three records one id — a sink that names its files by the id then writes one file three times over.
+Separately, a host that offers ops to a person as steps to add ("resize", "add noise") had no way to tell which
+ops are such steps and of which kind, short of keeping a list of class names.
+
+**Decision.**
+
+- **`RepeatSource(source, times)`** is a view over an indexable source: its `indices` are the source's places, the
+  whole run `times` times. It is lazy as every view is — the source is measured at first use — and copies nothing.
+- **It writes its own `record_ids()`.** The rule is that a view exposes `indices` and takes its ids from its
+  source by place. That rule cannot hold here: a place read twice would give one id twice. The first time's
+  records keep the source's ids, so a dataset read once is unchanged; a record of time `k` is `<id>~<k>`.
+  `record_ids_are_keys` follows the source.
+- **`project()`** walks the source's own key-restricted walk once per time.
+- **An op may carry a `role`** in its decorator: `preprocess` (every record made alike, nothing drawn) or
+  `augment` (drawn at random per record). It is a registry tag beside `category` and `group`, read with
+  `list_classes(category="op", role=...)`. It changes nothing in how the op is built or run.
+
+**Consequences.**
+- An augmented dataset is a graph of existing parts: the source, a `RepeatSource`, a stream of ops, an op inside
+  `RandomApply` where it applies to a share of the records.
+- The copies are reproducible only as far as the ops' own seeds are: `RepeatSource` draws nothing.
+- A view over a `RepeatSource` (a split, a filter) sees `times` × the records, each with its own id; splitting
+  after repeating can put copies of one record in two splits. Repeat after the split.
+- An op with no `role` is offered by no host as a step; it still runs in any graph.
+
+**Example.** `source` holds the ids `a`, `b`. `RepeatSource(source, times=3)` has 6 records with the ids `a`, `b`,
+`a~1`, `b~1`, `a~2`, `b~2`.
+
+**What you may change.** The suffix's spelling, further roles. Not: two records of one source under one id, a
+repeat that copies its records, a role that changes how an op runs. Pins: `tests/test_repeat_source.py`. Usage:
+[sources.md](sources.md).

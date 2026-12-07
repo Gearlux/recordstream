@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **`RepeatSource` reads a source several times** ([docs/sources.md](docs/sources.md)): every record of an
+  indexable source `times` times over, each copy under an id of its own (`<id>~<k>`), so a stream of random ops
+  writes an augmented dataset of `times` × the records.
+- **An op may say what kind of step it is**: `@configurable(category="op", role="preprocess")` or
+  `role="augment"`, so a host can offer the ops of a role from the registry. `ResizeDetection` is marked
+  `preprocess`.
 - **An `app:` input may name a node** ([docs/settings.md](docs/settings.md)): `[kept, values]` is a setting of the
   flow step or top-level object `kept` alone, so two nodes of one class are given settings apart; `[Class, param]`
   still gives one on every node of the class. A word that is both a node's name and a class is a located problem, and

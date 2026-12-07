@@ -643,6 +643,35 @@ not_labelled: !class:recordstream.sources.difference.DifferenceSource
   key: record_id
 ```
 
+## Reading a source several times (`RepeatSource`)
+
+`RepeatSource` hands on every record of an indexable source, the whole of it `times` times, one time after the
+other. It is what an augmented dataset is written from: a stream whose ops draw at random makes another record of
+each copy, so 100 records read 3 times are written as 300.
+
+```yaml
+parent: !class:recordstream.storage.yolo.YoloSource
+  root: /data/boxes
+  split: train
+
+copies: !class:recordstream.sources.repeat.RepeatSource
+  source: !ref:parent
+  times: 3
+
+stream: !class:recordstream.core.stream.Stream
+  source: !ref:copies
+  ops:
+    - !class:recordstream.ops.random_apply.RandomApply
+      probability: 0.5
+      op: !class:mypackage.ops.Jitter {}
+```
+
+- The first time's records keep their ids. A record of time `k` (counted from 0) has the id `<id>~<k>`, so a sink
+  that names what it writes by the record's id writes every copy and overwrites none.
+- Nothing is copied: a record is read from the source each time it is asked for.
+- `times: 1` is the source as it is. A `times` below 1, or a source that cannot be indexed, is refused at first
+  use.
+
 ## Drawing a generator's settings (`DrawSource`)
 
 A generator — an `Algorithm` with no record inputs whose settings describe one example — gives the

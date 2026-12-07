@@ -22,7 +22,7 @@ A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record m
 | data model | `items.py`, `io.py` (the codec), `dispatch.py`, `transform.py` (`Transform`, `Pipeline`), `algorithm.py`, `frames.py`, `quantity.py`, `exceptions.py`, `_compat.py` |
 | engine | `core/` (`families` → `mapstyle` → `wrappers` → `stream`), `flow/` (`steps` → `parse` → `execute` → `graph`; `subgraph`, `trace`, `picture`; a graph's settings file: `settings`, `yamltext`, `classes`; its model and edits: `document`; a graph on one record: `session`), `compute.py` (kernels, backends, tracks) |
 | ops | `ops/`: `numpy`, `image`, `torch`, `target`, `structure`, `formula`, `formats` (`ReadFile`), `contract`, `predict`, `sink`, `debug`; composing: `configure`, `enable`, `random_apply`, `parallel`, `derive` |
-| sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `identified`, `picked`, `tagged`; `draws.py`; `formats.py` (the file-format registry) |
+| sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `repeat`, `identified`, `picked`, `tagged`; `draws.py`; `formats.py` (the file-format registry) |
 | storage | `storage/`: `base`, `hdf5`, `zarr`, `directory`, `grouped_files`, `query`, `cache`, `derived`, `tags` |
 | batching | `collate.py`, `batch.py` (read-back), `keras.py`, `loaders.py` |
 | boundaries | `projection.py`, `uri.py`, `record_id.py`, `parts.py` (+ `graphs/box.yaml`), `labels.py`, `outputs.py`, `predictions.py` |
@@ -273,6 +273,12 @@ Each is a record of `docs/architecture.md`, by number.
 - **Grouped files (§34, `tests/test_grouped_files.py`):** the count behind `pick: next` is a `spawn`-context
   `multiprocessing.Array` handed to a worker only when it is started — never a count kept in the object or an epoch
   read from a trainer. `GroupedFilesSink` copies, never moves. The pick lives once, in `_PickOfGroup`.
+- **`RepeatSource` (§65, `tests/test_repeat_source.py`)** reads an indexable source `times` times over; the first
+  time's records keep their ids, a record of time `k` is `<id>~<k>` — it writes its own `record_ids()`, since a
+  repeated place must not repeat an id. AN OP MAY SAY WHAT KIND OF STEP IT IS: `@configurable(category="op",
+  role="preprocess"|"augment")` — `preprocess` for an op that makes every record alike (a resize), `augment`
+  for one that draws at random per record. The mark changes nothing in how the op runs; a host lists the ops of a
+  role from the registry (`get_registry().list_classes(category="op", role=...)`).
 - **`FilterSource` (§61, `tests/test_filter_source.py`)** keeps records by ONE entry, decided once from the source's
   projection; a value no record holds is refused, never an empty dataset. A domain's own filter setting on a source
   (a class, "annotated only") is this source over it, never a knob of the domain source. The records WITHOUT an

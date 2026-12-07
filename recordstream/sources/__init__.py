@@ -16,6 +16,7 @@ Submodules:
     - recordstream.sources.identified: IdentifiedSource (a source's records, each carrying its record id)
     - recordstream.sources.split: DatasetSplit (+ the SplitName Literal)
     - recordstream.sources.range: RangeSource (a contiguous ``[start:stop)`` slice)
+    - recordstream.sources.repeat: RepeatSource (a source read several times over, each copy under its own id)
     - recordstream.sources.picked: PickedSource (the records of a source named by their ids)
     - recordstream.sources.tagged: TaggedSource (a source's records, each carrying its tags from a tag store)
     - recordstream.sources.concat: ConcatSource (several indexable sources end to end)
@@ -41,6 +42,7 @@ from recordstream.sources.huggingface import METADATA_ALL_FEATURES, HuggingFaceS
 from recordstream.sources.identified import IdentifiedSource
 from recordstream.sources.picked import PickedSource
 from recordstream.sources.range import RangeSource
+from recordstream.sources.repeat import RepeatSource
 from recordstream.sources.selection import FileSelection
 from recordstream.sources.split import DatasetSplit, SplitName
 from recordstream.sources.tagged import TaggedSource
@@ -62,6 +64,7 @@ __all__ = [
     "METADATA_ALL_FEATURES",
     "PickedSource",
     "RangeSource",
+    "RepeatSource",
     "SplitName",
     "TaggedSource",
 ]

@@ -447,7 +447,7 @@ class MasksToDetectionBoxes(Transform):
         }
 
 
-@configurable(category="op", group="structure")
+@configurable(category="op", group="structure", role="preprocess")
 class ResizeDetection(Transform):
     """Resize an image AND scale its detection-target boxes in ONE coupled step.
 
