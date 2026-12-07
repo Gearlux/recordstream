@@ -495,6 +495,41 @@ class TestRefusals:
         assert len(built) == 12 and {one["pid"] for one in built} == {os.getpid()}
         assert any("a stream that batches its records (chunk_size 4)" in line for line in seen)
 
+    def test_auto_builds_a_stream_whose_op_cannot_be_sent_to_a_worker_in_the_running_process(self) -> None:
+        class Local:  # a class of this function: a spawn worker cannot import it
+            def __call__(self, record: Record) -> Record:
+                return dict(record, local=True)
+
+        with _logged() as seen:
+            sink = _run("auto", ops=[Local()])
+        assert [record["index"] for record in sink.records] == list(range(12))
+        assert {record["pid"] for record in sink.records} == {os.getpid()}
+        assert all(record["local"] for record in sink.records)
+        said = [line for line in seen if line.startswith("workers: auto → the running process (")]
+        assert len(said) == 1 and "sends op 0 of the stream (Local) to each worker, and it does not pickle" in said[0]
+
+    def test_auto_builds_a_source_that_cannot_be_sent_to_a_worker_in_the_running_process(self) -> None:
+        class LocalRecords(IndexedRecords):
+            pass
+
+        with _logged() as seen:
+            sink = _run("auto", source=LocalRecords(count=3))
+        assert len(sink.records) == 3 and {record["pid"] for record in sink.records} == {os.getpid()}
+        assert any("sends the source (LocalRecords) to each worker, and it does not pickle" in line for line in seen)
+
+    def test_a_count_refuses_what_cannot_be_sent_to_a_worker_in_words(self) -> None:
+        class Local:
+            def __call__(self, record: Record) -> Record:
+                return record
+
+        message = (
+            r"^DatasetProcessor: workers=2 sends op 0 of the stream \(Local\) to each worker, and it does not pickle "
+            r"\(AttributeError: .*Local.*\) — make it a class or a function of a module \(no lambda, no class "
+            r"defined in a function, no open file\), or set workers: 1$"
+        )
+        with pytest.raises(ValueError, match=message):
+            _run(2, ops=[Local()])
+
     def test_fewer_than_one_worker_is_refused(self) -> None:
         with pytest.raises(ValidationError, match="greater than or equal to 1"):  # the range mark, at construction
             DatasetProcessor(workers=0)

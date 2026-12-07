@@ -32,6 +32,7 @@ import os
 from collections import deque
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from contextlib import nullcontext
+from multiprocessing.reduction import ForkingPickler
 from typing import (
     Any,
     ClassVar,
@@ -125,9 +126,9 @@ class DatasetProcessor(ProgressReporting):
         workers: How many spawn processes build the records at once — record i is source[i] through the ops,
             the sink gets them in order; ``auto`` (default) builds one record to measure it, then as many as the
             machine's memory, cores and GPU hold, and builds here a stream that cannot be built on workers (a
-            source that cannot be indexed, an op with workers of its own, a stream that batches); 1 builds them
-            here, one at a time. Above 1 no record starts while free memory is under the reserve the run leaves
-            the machine.
+            source that cannot be indexed, an op with workers of its own, a stream that batches, a source or an
+            op that does not pickle); 1 builds them here, one at a time. Above 1 no record starts while free
+            memory is under the reserve the run leaves the machine.
         start: The first source index built — a run resumed where its sink stopped builds source[start:] and never
             the records before; 0 (default) builds every record; ``resume`` asks the sink how many records it
             already holds (its ``resume_index()``), when the run starts. The source must be indexable.
@@ -347,8 +348,9 @@ def _within(stream: Stream, start: int, stop: Optional[int]) -> Stream:
 
 def _unfit_for_workers(stream: Stream, workers: Union[int, Literal["auto"]]) -> str:
     """Why ``stream`` cannot be built on workers, in words — ``""`` when it can: a source that cannot be indexed, an
-    op that starts workers of its own, a stream that batches its records. ``workers: auto`` then builds in the
-    running process; a count that was asked for is refused with this reason."""
+    op that starts workers of its own, a stream that batches its records, a source or an op that does not pickle
+    (each worker is sent them when it starts: a class defined in a function, a lambda, an open file). ``workers:
+    auto`` then builds in the running process; a count that was asked for is refused with this reason."""
     source = stream.source
     if not (hasattr(source, "__len__") and hasattr(source, "__getitem__")):
         return (
@@ -364,6 +366,17 @@ def _unfit_for_workers(stream: Stream, workers: Union[int, Literal["auto"]]) -> 
     chunk_size = int(getattr(stream, "_chunk_size", 0) or 0)
     if chunk_size > 0:
         return f"workers={workers} and a stream that batches its records (chunk_size {chunk_size}) — set workers: 1"
+    sent = [(f"the source ({type(source).__name__})", source)]
+    sent += [(f"op {position} of the stream ({type(op).__name__})", op) for position, op in enumerate(stream.ops)]
+    for what, value in sent:
+        try:
+            ForkingPickler.dumps(value)  # the pickler a spawn worker is started with
+        except Exception as unsent:  # noqa: BLE001 - whatever stops the pickle is the reason given
+            return (
+                f"workers={workers} sends {what} to each worker, and it does not pickle "
+                f"({type(unsent).__name__}: {unsent}) — make it a class or a function of a module (no lambda, no "
+                "class defined in a function, no open file), or set workers: 1"
+            )
     return ""
 
 

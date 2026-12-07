@@ -219,7 +219,10 @@ builds such a stream in the running process instead):
   gives at position `i`. An iterable-only source is refused:
   `DatasetProcessor: workers=3 builds each record in a worker from its index, and the source
   (OnlyIterable) cannot be indexed — give it len() and [i], or set workers: 1`.
-- **Ops that pickle**, as every spawn route asks; the source is pickled once into each worker.
+- **A source and ops that pickle**, as every spawn route asks; the source is pickled once into each
+  worker. A class defined in a function, a lambda or an open file does not, and is refused naming
+  it: `DatasetProcessor: workers=2 sends op 0 of the stream (Local) to each worker, and it does
+  not pickle (…) — make it a class or a function of a module (…), or set workers: 1`.
 - **No stream-level op**: a `Parallel` in the list starts workers of its own, and a worker cannot
   start workers — refused, naming the op's position.
 - **No `chunk_size`** on the stream (a stream that hands out lists of records) — refused.
@@ -250,7 +253,8 @@ reads the machine's free memory and starts the record only when all of it fits:
 - when the records use CUDA, 90 % of the GPU's free memory.
 
 `auto` is the default: a config that names no `workers` runs so. A stream that cannot be built on
-workers — a source that cannot be indexed, a `Parallel` op, a `chunk_size` — is built in the running
+workers — a source that cannot be indexed, a `Parallel` op, a `chunk_size`, a source or an op that
+does not pickle — is built in the running
 process, as `workers: 1` builds it, and the log says why (`workers: auto → the running process (…)`).
 An op that keeps state from record to record (a counter, a generator it draws from in turn) gives
 other values on workers: say `workers: 1` for such a stream.
