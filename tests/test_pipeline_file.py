@@ -44,7 +44,9 @@ def test_the_file_says_what_it_is_and_which_settings_it_has(file: str) -> None:
     assert pipeline_settings(file) == {"amount": 1}
 
 
-def test_its_flow_runs_as_one_op_with_the_settings_laid_over_the_files(file: str) -> None:
+def test_its_flow_runs_as_one_op_with_the_settings_laid_over_the_files(
+    file: str,
+) -> None:
     assert PipelineFile(file=file)({"x": 0})["x"] == 2
     assert PipelineFile(file=file, settings={"amount": 5})({"x": 0})["x"] == 10
     assert _is_subgraph(PipelineFile(file=file))
@@ -69,3 +71,42 @@ def test_a_setting_the_file_does_not_have_and_a_file_with_no_flow_are_refused(fi
         pipeline_settings(str(plain))
     with pytest.raises(ValueError, match="name the pipeline file"):
         PipelineFile()({"x": 0})
+
+
+def test_a_setting_reaches_a_step_only_where_the_step_reads_it(tmp_path: Path) -> None:
+    """``amount`` is a parameter of BOTH steps and only the first reads the setting: the second keeps its own default
+    (a document's top-level values are otherwise handed to every object with a parameter of that name), so a setting
+    needs no prefix to stay away from another step."""
+    path = tmp_path / "add_once.yaml"
+    path.write_text(
+        "# pipeline: add — a number added to `x`, then one\n"
+        "amount: 5\n"
+        "flow:\n"
+        "  first: !class:tests.test_pipeline_file.AddField\n"
+        "    amount: !ref:amount\n"
+        "  second: !class:tests.test_pipeline_file.AddField {}\n"
+    )
+    assert PipelineFile(file=str(path))({"x": 0})["x"] == 6
+    assert PipelineFile(file=str(path), settings={"amount": 2})({"x": 0})["x"] == 3
+
+
+def test_a_pipeline_inside_a_pipeline_is_named_beside_the_file_that_holds_it(
+    file: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``file: add_twice.yaml`` inside a pipeline file is the file in the SAME folder, whatever folder the run is in;
+    the outer setting reaches the inner pipeline's by ``!ref:``."""
+    outer = tmp_path / "outer.yaml"
+    outer.write_text(
+        "# pipeline: four times\n"
+        "amount: 1\n"
+        "flow:\n"
+        "  inner: !class:recordstream.flow.pipeline.PipelineFile\n"
+        "    file: add_twice.yaml\n"
+        "    settings:\n"
+        "      amount: !ref:amount\n"
+        "  again: !class:recordstream.flow.pipeline.PipelineFile {file: add_twice.yaml}\n"
+    )
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    assert PipelineFile(file=str(outer), settings={"amount": 4})({"x": 0})["x"] == 10

@@ -21,16 +21,27 @@ values (a training dashboard's steps page) writes a pipeline the same way:
     ops:
       - !class:recordstream.flow.pipeline.PipelineFile {file: threshold.yaml, settings: {level: 0.2}}
 
-The file is read on first use, with the settings laid over it as a command line's are, so each use builds its own
-steps. It is a subgraph to the engine and to an editor (``FLOW_SUBGRAPH``): what a subgraph may hold, it may hold.
+A setting reaches a step ONLY where the step reads it by ``!ref:``. A document's top-level values are otherwise
+handed to every object below that has a parameter of that name; a pipeline's settings are not — so a setting is
+named for what it is (``threshold_db``), never prefixed to keep it away from another step's parameter of that name.
+
+A pipeline file may hold another as a step. Named by a relative path, the inner file is the one BESIDE the file that
+names it (``file: threshold.yaml``: the same folder), so a folder of pipelines moves as one; an absolute path and
+a ``pkg://`` reference name their file wherever they are read.
+
+The file is read on first use, so each use builds its own steps. It is a subgraph to the engine and to an editor
+(``FLOW_SUBGRAPH``): what a subgraph may hold, it may hold.
 """
 
+import copy
 import json
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 from confluid import configurable
 from confluid.fluid import Fluid as _ConfluidFluid
+from confluid.fluid import Reference as _ConfluidReference
+from confluid.fluid import Target as _ConfluidTarget
 
 from recordstream.flow.steps import FlowStep
 from recordstream.flow.subgraph import Subgraph
@@ -54,7 +65,50 @@ def _plain(value: Any) -> bool:  # a settled document value
     return value is None or isinstance(value, (str, int, float, bool))
 
 
-def pipeline_settings(file: str) -> Dict[str, Any]:  # each setting's default: a plain value of any YAML type
+def _path(file: str) -> Path:
+    """Where the pipeline file ``file`` is: the path itself, or the file a ``pkg://`` reference names."""
+    from confluid.packages import is_package_reference, resolve_package_reference
+
+    return Path(resolve_package_reference(file)) if is_package_reference(file) else Path(file)
+
+
+def _is_pipeline(marker: _ConfluidFluid) -> bool:
+    """Whether a document marker builds a :class:`PipelineFile`."""
+    target = marker.target
+    name = (
+        target if isinstance(target, str) else f"{getattr(target, '__module__', '')}.{getattr(target, '__name__', '')}"
+    )
+    return isinstance(marker, _ConfluidTarget) and name == f"{__name__}.PipelineFile"
+
+
+def _with_settings(node: Any, values: Mapping[str, Any], folder: Path) -> Any:  # a document node: marker, list, mapping
+    """The document node ``node`` with every ``!ref:`` to a setting replaced by that setting's value (``!ref:a.b``
+    reads the entry ``b`` of the mapping setting ``a``); a reference to anything else is left as it is. A pipeline
+    file named INSIDE it by a relative path is the one beside the file that names it (``folder``)."""
+    if isinstance(node, _ConfluidReference):
+        name, *inner = str(node.target).split(".")
+        if name not in values:
+            return node
+        value = values[name]
+        for key in inner:
+            value = value[key] if isinstance(value, Mapping) else value[int(key)]
+        return copy.deepcopy(value)
+    if isinstance(node, _ConfluidFluid):
+        node.kwargs = {key: _with_settings(value, values, folder) for key, value in node.kwargs.items()}
+        inner = node.kwargs.get("file")
+        if _is_pipeline(node) and isinstance(inner, str) and inner and "://" not in inner:
+            node.kwargs["file"] = str(folder / inner)  # an absolute path stays itself
+        return node
+    if isinstance(node, Mapping):
+        return {key: _with_settings(value, values, folder) for key, value in node.items()}
+    if isinstance(node, list):
+        return [_with_settings(value, values, folder) for value in node]
+    return node
+
+
+def pipeline_settings(
+    file: str,
+) -> Dict[str, Any]:  # each setting's default: a plain value of any YAML type
     """The settings of the pipeline file ``file`` with their defaults, in the file's order: its plain top-level
     values. Nothing is built.
 
@@ -72,7 +126,7 @@ def pipeline_settings(file: str) -> Dict[str, Any]:  # each setting's default: a
 def pipeline_said(file: str) -> Tuple[str, str]:
     """What the pipeline file ``file`` says it is — ``(title, description)`` off its first line (``# pipeline:
     <title> — <description>``); its file's name and nothing where it has no such line."""
-    path = Path(str(file))
+    path = _path(str(file))
     try:
         with path.open(encoding="utf-8") as handle:
             first = handle.readline().strip()
@@ -90,7 +144,8 @@ class PipelineFile(Subgraph):
     the file's own.
 
     Args:
-        file: The pipeline file: a path, or ``pkg://<distribution>/<path>`` for one a package ships.
+        file: The pipeline file: a path, or ``pkg://<distribution>/<path>`` for one a package ships. Inside another
+            pipeline file, a relative path is read from that file's folder.
         settings: The file's settings this use adjusts, ``{setting: value}`` (plain values); the others keep the
             file's. A name the file does not have is refused, listing the ones it has.
     """
@@ -121,9 +176,14 @@ class PipelineFile(Subgraph):
                 f"PipelineFile: {self.file} has no setting {', '.join(unknown)} — its settings are: "
                 f"{', '.join(has) or 'none'}"
             )
-        built = confluid.load({"include": [str(self.file)], **dict(self.settings or {})})
+        # The settings are put where the steps read them, and the steps are then built ALONE: a document's
+        # top-level values are handed to every object below with a parameter of that name, and a pipeline's
+        # settings reach a step only where it reads them by !ref:.
+        document = confluid.load(str(self.file), until="document")
+        values = {**has, **dict(self.settings or {})}
+        built = confluid.load({FLOW_KEY: _with_settings(document[FLOW_KEY], values, _path(str(self.file)).parent)})
         self.steps = dict(built[FLOW_KEY])
-        self.result = str(built.get(OUTPUTS_KEY) or "")
+        self.result = str(document.get(OUTPUTS_KEY) or "")
         self._read = asked
 
     def _ensure(self) -> Tuple[List[FlowStep], str]:
@@ -131,4 +191,11 @@ class PipelineFile(Subgraph):
         return super()._ensure()
 
 
-__all__ = ["FLOW_KEY", "OUTPUTS_KEY", "PIPELINE_LINE", "PipelineFile", "pipeline_said", "pipeline_settings"]
+__all__ = [
+    "FLOW_KEY",
+    "OUTPUTS_KEY",
+    "PIPELINE_LINE",
+    "PipelineFile",
+    "pipeline_said",
+    "pipeline_settings",
+]
