@@ -21,7 +21,7 @@ A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record m
 |---|---|
 | data model | `items.py`, `io.py` (the codec), `dispatch.py`, `transform.py` (`Transform`, `Pipeline`), `algorithm.py`, `frames.py`, `quantity.py`, `exceptions.py`, `_compat.py` |
 | engine | `core/` (`families` → `mapstyle` → `wrappers` → `stream`), `flow/` (`steps` → `parse` → `execute` → `graph`; `subgraph`, `trace`, `picture`; a graph's settings file: `settings`, `yamltext`, `classes`; its model and edits: `document`; a graph on one record: `session`), `compute.py` (kernels, backends, tracks) |
-| ops | `ops/`: `numpy`, `image`, `torch`, `target`, `structure`, `formula`, `formats` (`ReadFile`), `contract`, `predict`, `sink`, `debug`; composing: `configure`, `enable`, `random_apply`, `parallel`, `derive` |
+| ops | `ops/`: `numpy`, `image`, `torch`, `target`, `structure`, `formula`, `formats` (`ReadFile`), `contract`, `predict`, `sink`, `debug`, `augmentations` (the albumentations transforms registered as augmentation steps); composing: `configure`, `enable`, `random_apply`, `parallel`, `derive` |
 | sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `repeat`, `identified`, `picked`, `tagged`; `draws.py`; `formats.py` (the file-format registry) |
 | storage | `storage/`: `base`, `hdf5`, `zarr`, `directory`, `grouped_files`, `query`, `cache`, `derived`, `tags` |
 | batching | `collate.py`, `batch.py` (read-back), `keras.py`, `loaders.py` |
@@ -59,7 +59,7 @@ Each is a record of `docs/architecture.md`, by number.
   · §36 `DerivedStore` · §43 a kept value is on disk when put · §45 `MadeFrom` · §49 tags.
 - Runnables: §7 `@entrypoint` is the dispatch table · §8a the autograd flag · §28 a dataset run on workers · §32
   a workflow is planned before it runs · §64 a run keeps its own status, a graph runs with its settings · §65 `RepeatSource`,
-  an op's `role`.
+  an op's `role` · §66 library transforms registered as steps.
 - Rust: §54 the crate follows the Python kernel, name by name and word by word · §55 a graph file, its ops built by
   confluid's registry · §56 the graph tools serve from Rust, the program a domain crate's · §57 a node is drawn
   from what its class declares · §58 a graph's model in Rust, kinds from categories and sockets from Rust types ·
@@ -111,6 +111,11 @@ Each is a record of `docs/architecture.md`, by number.
   match by MRO name without importing (`tests/test_op_families.py`).
 - **Every composing op** (`Pipeline`, `RandomApply`, `Enable`, `Parallel`, `ConfigureOp`, `Derive`) applies its
   inner ops through `_apply_op`, never `op(record)`, and returns `Optional[Record]` (`tests/test_pipeline.py`).
+- **A library transform is offered as an augmentation step by registering it, `ops/augmentations.py`**
+  (`PICTURE_AUGMENTATIONS`, `confluid.register(cls, category="op", role="augment")`): the library's own class,
+  never a wrapper. Only a transform that changes VALUES is listed (an `ImageOnlyTransform`): one that moves
+  pixels leaves a `Boxes` entry behind, so it is an op of ours that moves both, never an entry of this list
+  (`tests/test_picture_augmentations.py`).
 - A geometry-changing albumentations or torchvision-v2 transform warns once per type when a `Boxes` sat out the call,
   classified by the library's own taxonomy, never by probing with boxes (that draws from the RNG); the v2 check reads
   a private module and fails open (`tests/test_op_families.py`).

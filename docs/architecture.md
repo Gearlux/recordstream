@@ -3748,3 +3748,30 @@ ops are such steps and of which kind, short of keeping a list of class names.
 **What you may change.** The suffix's spelling, further roles. Not: two records of one source under one id, a
 repeat that copies its records, a role that changes how an op runs. Pins: `tests/test_repeat_source.py`. Usage:
 [sources.md](sources.md).
+
+## 66. A library transform is offered as a step by registering its own class (`ops.augmentations`)
+
+**Context.** An op says it is a step with a word in its decorator (§65). A library's transform has no decorator of
+ours, so the blur, noise and colour transforms a person expects in a list of augmentations were offered nowhere,
+though a graph could always name them: the albumentations family runs them as they are.
+
+**Decision.**
+
+- **The library's class is registered, not wrapped.** `ops/augmentations.py` calls
+  `confluid.register(cls, category="op", role="augment")` for each class of `PICTURE_AUGMENTATIONS`. A graph names
+  the library's class; the family invokes it. No adapter class, no second name for a transform.
+- **Only a transform that changes values is listed** — an `ImageOnlyTransform`. One that moves pixels moves the
+  picture and leaves a `Boxes` entry behind in this family; offering it as a step would write wrong boxes without a
+  word. Such a step is an op that moves both, as `ResizeDetection` is.
+- **The list is short and named**, not every class the library ships: a step is a promise that it works on a
+  record as it is.
+- **The module is imported at discovery only** (its entry point), so importing the package costs nothing more.
+
+**Consequences.**
+- A step's description and settings are the library's, in the library's words, and change with its version.
+- The library's own share of the records, `p`, is a constructor setting like the others; a host that has a share of
+  its own writes it as `p`.
+- Flips, rotations and crops with boxes are not offered until an op of ours moves the boxes with the picture.
+
+**What you may change.** The list. Not: a wrapper class around a library transform, a pixel-moving transform in the
+list. Pins: `tests/test_picture_augmentations.py`. Usage: [augmentation.md](augmentation.md).

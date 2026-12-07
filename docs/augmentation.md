@@ -145,6 +145,33 @@ record["boxes"] = tv_tensors.BoundingBoxes(boxes, format="XYXY", canvas_size=(h,
 
 Either way, `ResizeDetection` remains the plain coupled resize over the `Boxes` form.
 
+## The transforms offered as augmentation steps
+
+A host that lets a person add augmentation steps lists the ops marked `role="augment"`. Nine albumentations
+transforms are registered that way, as they are (`recordstream.ops.augmentations`, `PICTURE_AUGMENTATIONS`):
+
+| transform | what it does |
+| --- | --- |
+| `GaussianBlur`, `MotionBlur` | blur |
+| `GaussNoise` | noise |
+| `RandomBrightnessContrast`, `RandomGamma`, `CLAHE` | brightness and contrast |
+| `HueSaturationValue`, `ToGray` | colour |
+| `ImageCompression` | JPEG or WebP artefacts |
+
+Each changes a picture's values and never where a pixel lies, so a record's boxes and masks stay right untouched.
+The description a host shows is the library's own docstring, the settings its constructor's; `p`, the library's
+share of the records a transform is applied to, is the one setting they all share.
+
+A transform that moves pixels — a flip, a rotation, a crop — is not in the list: this family moves the picture and
+leaves a `Boxes` entry where it was (see **Boxes** above). To offer another values-only transform, add its class to
+the list; to offer one of your own package, register it there:
+
+```python
+from confluid import register
+
+register(MyLibraryTransform, category="op", role="augment")
+```
+
 ## YAML — bare library transforms are ordinary `!class:` nodes
 
 No library-specific serialization format — a transform is a Confluid `!class:` node like any op,

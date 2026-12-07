@@ -156,6 +156,8 @@ recordstream-ops-numpy = "recordstream.ops.numpy"
 recordstream-ops-torch = "recordstream.ops.torch"
 recordstream-ops-target = "recordstream.ops.target"
 recordstream-ops-image = "recordstream.ops.image"
+# The picture augmentations offered as steps (albumentations' own classes, registered role="augment")
+recordstream-ops-augmentations = "recordstream.ops.augmentations"
 # PrintRecordOp (log/print a per-record summary). Entry-point changes need an editable reinstall
 # before StreamStudio/navigaitor discovery sees the module (`aisland setup`, never --reinstall).
 recordstream-ops-debug = "recordstream.ops.debug"

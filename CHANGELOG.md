@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Picture augmentations are offered as steps** ([docs/augmentation.md](docs/augmentation.md)): nine
+  albumentations transforms that change a picture's values only — `GaussianBlur`, `MotionBlur`, `GaussNoise`,
+  `RandomBrightnessContrast`, `RandomGamma`, `HueSaturationValue`, `CLAHE`, `ToGray`, `ImageCompression` — are
+  registered `role="augment"` (`recordstream.ops.augmentations`), so a host lists them beside the other steps.
 - **`RepeatSource` reads a source several times** ([docs/sources.md](docs/sources.md)): every record of an
   indexable source `times` times over, each copy under an id of its own (`<id>~<k>`), so a stream of random ops
   writes an augmented dataset of `times` × the records. A record read again carries `copy` (which time it is),
