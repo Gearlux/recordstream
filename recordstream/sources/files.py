@@ -221,8 +221,11 @@ class FilesSource:
         return {"file": str(Path(self._served[index]))}
 
     def __iter__(self) -> Iterator[Record]:
-        for index in range(len(self)):
-            yield self[index]
+        """Every record from ONE listing, taken when the walk starts — a file added to the folder is in the next walk.
+        Through ``self[index]`` a ``root`` source scanned its folder again for every record: counting the classes of
+        a 20 867-setup folder on an external SSD spent 130 ms a record re-listing it."""
+        for path in self._served:
+            yield {"file": str(Path(path))}
 
     def __repr__(self) -> str:
         return f"FilesSource(files={len(self.files)})"

@@ -167,6 +167,26 @@ class TestEveryPathAtOnce:
         monkeypatch.setattr(FilesSource, "_listed", property(counted))
         assert len(source.paths()) == len(source) and scans == [str(tree), str(tree)], "one scan each"
 
+    def test_a_walk_scans_a_root_folder_once(self, tree: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        source = FilesSource(root=str(tree), pattern="**/*")
+        scans: List[str] = []
+        listed = FilesSource._listed
+
+        def counted(self: FilesSource) -> List[str]:
+            scans.append(self.root)
+            found: List[str] = listed.fget(self)  # type: ignore[attr-defined]
+            return found
+
+        monkeypatch.setattr(FilesSource, "_listed", property(counted))
+        walked = [record["file"] for record in source]
+        assert len(walked) == 5 and scans == [str(tree)], "one scan for the whole walk, not one per record"
+
+    def test_a_file_added_to_the_folder_is_in_the_next_walk(self, tree: Path) -> None:
+        source = FilesSource(root=str(tree), pattern="*")
+        before = [record["file"] for record in source]
+        (tree / "late.txt").write_text("x")
+        assert [record["file"] for record in source] == sorted(before + [str(tree / "late.txt")])
+
     def test_a_file_added_to_the_folder_is_in_the_next_answer(self, tree: Path) -> None:
         source = FilesSource(root=str(tree), pattern="*")
         before = source.paths()
