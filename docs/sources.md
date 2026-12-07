@@ -502,6 +502,26 @@ split = DatasetSplit(source=src, val_fraction=0.2, test_fraction=0.1, seed=42, b
 - It balances classes only. Records that belong together (pieces of one recording) may still land in two parts.
 - An entry no record holds is refused by name, with what record 0 does hold.
 
+**Grouped.** `group` names the record entry — or a field of one, `entry.field` — that says what a record belongs to:
+the windows cut from one recording, the frames of one film. The records of one group stay in ONE part, so a model is
+never validated on a piece of what it trained on:
+
+```python
+split = DatasetSplit(source=src, val_fraction=0.2, seed=42, group="provenance.pack_id")
+# 10 packs of 100 windows  ->  train: 8 whole packs, val: 2 whole packs
+```
+
+- The shares are counted in records, not in groups: a group goes to a held-out part while that brings the part nearer
+  its share. Ten packs of 10 and one of 100 at 25 % give val about 50 records, in whole packs.
+- A part left empty because every group is larger than its share is given the smallest group `train` can spare. Three
+  packs of 100 at 10 % give val one whole pack: the parts then miss their shares, and their lengths say by how much.
+- A record without the entry is a group of its own.
+- With `balance` too, a group counts for the rarest class its records hold; every part gets its share of every class
+  in whole groups, and one group of every class stays in `train`.
+- Refused, saying why: fewer groups than parts; with `balance`, one group per class (holding one out would take its
+  class out of `train`); an entry no record holds; a field the entry does not have; an entry that is no plain value
+  (name a field of it).
+
 **Select-one API.** Passing `split` makes the `DatasetSplit` *itself* iterate that one view (`split=None` ⇒ `train`), so it's directly usable as a single `source:`. `split` is the closed `Literal["train", "val", "test"]`, exported as `recordstream.SplitName`.
 
 ```yaml

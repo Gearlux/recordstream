@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **A grouped split.** `DatasetSplit(group="provenance.pack_id")` keeps the records of one group — an entry, or a
+  field of one — in ONE part: the windows of one recording never land in train and val both. Shares are counted
+  in records; with `balance` every class is shared out in whole groups (`docs/sources.md`).
 - **A balanced split.** `DatasetSplit(balance="target")` gives every part its share of every class: the records
   are cut class by class, the rarest first, a record of several classes counted for its rarest, and one record of
   every class kept in `train`. `balance` is the record entry holding the classes (a set of boxes, a label); it is
