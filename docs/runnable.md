@@ -280,13 +280,18 @@ under the reserve no record starts:
 Memory: 1.7 GB free, under the 2.0 GB reserve — holding record 57 until a worker finishes (3 building).
 ```
 
-Under the reserve with at most one record building, waiting frees nothing, so the run stops — its
-worker ended — with `OutOfMemory` (a `MemoryError`):
+Low memory never stops a run. A record building under the reserve is left to finish. With no record
+building, the run pauses: it reads the memory every 0.5 s, says every minute that it is still
+paused, and goes on by itself when the free memory is back over the reserve:
 
 ```text
-DatasetProcessor: the machine has 1.5 GB free, under the 2.0 GB reserve, while record 1 builds alone (records
-measured so far peak at 4.0 GB) — stopped before the machine swaps; free memory, or build smaller records
+Memory: 1.5 GB free, under the 2.0 GB reserve — paused before record 57: no record is building, so the run waits for free memory and goes on when it is back.
+Memory: 1.5 GB free, under the 2.0 GB reserve — still paused before record 57, for 12 min.
+Memory: 6.3 GB free — the run goes on after a pause of 14 min.
 ```
+
+A run paused for good is ended by the person: free memory on the machine, or stop it and build
+smaller records.
 
 `workers: 1` builds in the running process, without the guard.
 

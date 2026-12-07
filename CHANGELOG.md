@@ -117,6 +117,12 @@ All notable changes to this project are documented here. The format follows
   refused at its `file:line:col`.
 
 ### Changed
+- **Low memory pauses a run on workers; it never stops it.** `DatasetProcessor` used to end its workers and raise
+  `OutOfMemory` when the machine's free memory was under the reserve with at most one record building — one 0.5 s
+  reading of the whole machine could end hours of work. Now a record building under the reserve is left to finish,
+  and with none building the run pauses, warns (`paused before record N`, then `still paused … for 12 min` every
+  minute) and goes on when the memory is back. `recordstream.resources.OutOfMemory` and `WorkerGovernor.starved`
+  are removed: nothing raises or asks them.
 - **`DatasetProcessor` chooses its workers by default** ([docs/runnable.md](docs/runnable.md)): `workers` defaults
   to `auto`, no longer `1`. A config that names no `workers` now builds its records in spawn workers, as many as the
   machine holds. A stream that cannot be built on workers (a source that cannot be indexed, a `Parallel` op, a

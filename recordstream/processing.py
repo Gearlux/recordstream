@@ -29,6 +29,7 @@ fetched, and the plan says what a run would fetch.
 import copy
 import multiprocessing
 import os
+import time
 from collections import deque
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from contextlib import nullcontext
@@ -61,7 +62,7 @@ from recordstream.core.families import OpInvoker, OpMatcher, _extra_op_families
 from recordstream.core.stream import linear_steps
 from recordstream.flow import _run_on_graph_worker, _start_graph_worker
 from recordstream.items import Record
-from recordstream.resources import OutOfMemory, RecordCost, WorkerGovernor, gigabytes, measure, read_memory, reserve_for
+from recordstream.resources import RecordCost, WorkerGovernor, gigabytes, measure, read_memory, reserve_for
 from recordstream.runnable import ProgressReporting
 from recordstream.sources.range import RangeSource
 from recordstream.storage.base import Storage
@@ -80,6 +81,9 @@ _WINDOW_PER_WORKER = 2
 
 #: How often, while records build, the run reads the machine's free memory again.
 _MONITOR_SECONDS = 0.5
+
+#: How often a paused run says again that it is paused.
+_PAUSE_WARNING_SECONDS = 60.0
 
 #: What a worker process holds besides its ops, set once when it starts (:func:`_start_worker`): the stream's source.
 #: A module global because a process pool's initializer can only leave state behind this way.
@@ -388,9 +392,10 @@ def _records_from_workers(stream: Stream, workers: Union[int, Literal["auto"]]) 
     records at once at most (``auto``: one, measured, then as many as the machine holds), none while free memory is
     under the reserve. At most ``2 ×`` the planned count are being built or waiting at once: the next index is handed
     out only when there is room, so a run of any length holds a bounded number of records. A record that fails stops
-    the run with its own error, in index order; the indices not started yet are cancelled. Free memory under the
-    reserve with at most one record building stops the run (:class:`~recordstream.resources.OutOfMemory`), its
-    workers ended.
+    the run with its own error, in index order; the indices not started yet are cancelled. Low memory never stops
+    the run: a record building under the reserve is left to finish, and with none building the run pauses — it reads
+    the memory again every :data:`_MONITOR_SECONDS`, warns every :data:`_PAUSE_WARNING_SECONDS`, and goes on when the
+    free memory is back over the reserve.
     """
     source = stream.source
     unfit = _unfit_for_workers(stream, workers)
@@ -415,6 +420,8 @@ def _records_from_workers(stream: Stream, workers: Union[int, Literal["auto"]]) 
     told: Optional[int] = None if auto else governor.ceiling  # the count last logged
     logged = False  # whether a measured plan was logged: the first one is news, later moves follow the memory
     holding = False
+    paused_at: Optional[float] = None  # when the run paused: under the reserve with no record building
+    warned_at = 0.0  # when the pause was last said
     next_index = 0
     try:
         while next_index < count or waiting:
@@ -424,8 +431,6 @@ def _records_from_workers(stream: Stream, workers: Union[int, Literal["auto"]]) 
                     governor.observe(cost)
             reading = read_memory(_worker_pids(pool))
             running = sum(not future.done() for _, future in waiting)
-            if governor.starved(running, reading) and (running or next_index < count):
-                raise OutOfMemory(_out_of_memory(governor, reading, waiting, next_index))
             plan = governor.plan(reading)
             reserve = reserve_for(reading.total)
             # Under the reserve nothing starts whatever the plan says: the hold warning below says so instead.
@@ -446,12 +451,33 @@ def _records_from_workers(stream: Stream, workers: Union[int, Literal["auto"]]) 
                 waiting.append((next_index, pool.submit(_build, next_index)))
                 next_index += 1
                 running += 1
-            if next_index < count and reading.available < reserve and not holding:
-                logger.warning(
-                    f"Memory: {gigabytes(reading.available)} free, under the {gigabytes(reserve)} reserve — holding "
-                    f"record {next_index} until a worker finishes ({running} building)."
-                )
-            holding = next_index < count and reading.available < reserve
+            held = next_index < count and reading.available < reserve
+            memory = f"Memory: {gigabytes(reading.available)} free, under the {gigabytes(reserve)} reserve"
+            if held and running == 0:  # no record to wait for: only the machine's memory coming back moves the run
+                now = time.monotonic()
+                if paused_at is None:
+                    paused_at = warned_at = now
+                    logger.warning(
+                        f"{memory} — paused before record {next_index}: no record is building, so the run waits "
+                        "for free memory and goes on when it is back."
+                    )
+                elif now - warned_at >= _PAUSE_WARNING_SECONDS:
+                    warned_at = now
+                    logger.warning(
+                        f"{memory} — still paused before record {next_index}, for {_duration(now - paused_at)}."
+                    )
+            else:
+                if paused_at is not None:
+                    logger.info(
+                        f"Memory: {gigabytes(reading.available)} free — the run goes on after a pause of "
+                        f"{_duration(time.monotonic() - paused_at)}."
+                    )
+                    paused_at = None
+                if held and not holding:
+                    logger.warning(
+                        f"{memory} — holding record {next_index} until a worker finishes ({running} building)."
+                    )
+            holding = held
             while waiting and waiting[0][1].done():
                 index, future = waiting.popleft()
                 if index in built:
@@ -466,39 +492,23 @@ def _records_from_workers(stream: Stream, workers: Union[int, Literal["auto"]]) 
                 # workers' results (measured 2026-12-01: 1.2 records building at a time on 8 workers).
                 building = [future for _, future in waiting if not future.done()]
                 wait(building, timeout=_MONITOR_SECONDS, return_when=FIRST_COMPLETED)
-    except OutOfMemory:
-        _end_workers(pool)
-        raise
+            elif paused_at is not None:
+                time.sleep(_MONITOR_SECONDS)
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
 
 
-def _out_of_memory(
-    governor: WorkerGovernor, reading: Any, waiting: Deque[Tuple[int, "Future[Any]"]], next_index: int
-) -> str:
-    """Why the run stops: the free memory, the reserve, the record building alone or the one that cannot start."""
-    building = [index for index, future in waiting if not future.done()]
-    where = f"while record {building[0]} builds alone" if building else f"before record {next_index} starts"
-    measured = (
-        f"records measured so far peak at {gigabytes(governor.memory)}" if governor.measured else "no record measured"
-    )
-    return (
-        f"DatasetProcessor: the machine has {gigabytes(reading.available)} free, under the "
-        f"{gigabytes(reserve_for(reading.total))} reserve, {where} ({measured}) — stopped before the machine swaps; "
-        "free memory, or build smaller records"
-    )
+def _duration(seconds: float) -> str:
+    """``seconds`` as a person reads them: ``40 s``, ``12 min``, ``3 h 05 min``."""
+    if seconds < 60:
+        return f"{int(seconds)} s"
+    minutes = int(seconds // 60)
+    return f"{minutes} min" if minutes < 60 else f"{minutes // 60} h {minutes % 60:02d} min"
 
 
 def _worker_pids(pool: ProcessPoolExecutor) -> List[int]:
     """The pool's worker processes. Read from the pool's own map of them: the executor lists them nowhere public."""
     return list((getattr(pool, "_processes", None) or {}).keys())
-
-
-def _end_workers(pool: ProcessPoolExecutor) -> None:
-    """End the pool's workers mid-record — a record building alone under the reserve would only take more. Python
-    3.14 gives the pool ``terminate_workers()``; until then its own map of its processes."""
-    for process in list((getattr(pool, "_processes", None) or {}).values()):
-        process.terminate()
 
 
 class _ProgressIter:
