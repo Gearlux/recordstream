@@ -30,6 +30,7 @@ from recordstream.ops.contract import (
     RecordContract,
 )
 from recordstream.sources.files import FilesSource
+from recordstream.views import ImageView
 
 
 def _records() -> List[Record]:
@@ -558,6 +559,64 @@ contract: !class:recordstream.ops.contract.GraphContract
         contract.check()
         assert contract.optional == {"classes": "List[str]"}
         assert contract.class_names == ["cat", "dog"]
+
+
+class TestAViewSlot:
+    """``View`` is a slot kind: a graph may state the drawing view its records are drawn by, with its settings.
+
+    Declared under ``optional``, since a host has its own answer when a graph wires none: the views
+    ``recordstream.views.views_for`` offers for a record's entries.
+    """
+
+    def drawn(self, **delivered: object) -> GraphContract:
+        return GraphContract(
+            name="pictures",
+            outputs={"stream": "Stream"},
+            optional={"view": "View"},
+            delivered={"stream": Stream(source=_records()), **delivered},
+        )
+
+    def test_view_is_a_slot_kind(self) -> None:
+        assert "View" in GRAPH_SLOT_KINDS
+        self.drawn().check_declaration()
+
+    def test_left_unwired_the_graph_checks_clean(self) -> None:
+        contract = self.drawn()
+        assert contract.missing() == []
+        contract.check()
+
+    def test_a_wired_view_is_delivered_as_it_was_built(self) -> None:
+        view = ImageView(entry="image")
+        contract = self.drawn(view=view)
+        contract.check()
+        assert contract.delivered["view"] is view
+
+    def test_what_is_no_view_is_refused(self) -> None:
+        """CON: a Stream wired into the slot draws nothing."""
+        with pytest.raises(ContractError) as refusal:
+            self.drawn(view=Stream(source=_records())).check()
+        assert str(refusal.value) == (
+            "pictures: 'view' is a Stream, not a View — wire a drawing view into it (a class registered under the "
+            "category 'view')"
+        )
+
+    def test_the_saved_spelling_loads(self) -> None:
+        document = """\
+drawn_by: !class:recordstream.views.ImageView {entry: image}
+stream: !class:recordstream.core.stream.Stream
+  source: [{a: 1}]
+contract: !class:recordstream.ops.contract.GraphContract
+  name: pictures
+  outputs: {stream: Stream}
+  optional: {view: View}
+  delivered:
+    stream: !ref:stream
+    view: !ref:drawn_by
+"""
+        contract = load(document)["contract"]
+        contract.check()
+        assert isinstance(contract.delivered["view"], ImageView)
+        assert contract.delivered["view"].entry == "image"
 
 
 class TestAnOptionalRecordEntry:

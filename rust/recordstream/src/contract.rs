@@ -12,12 +12,13 @@ use crate::error::repr;
 use crate::value::item_type_names;
 
 /// The kinds a slot may declare besides the registered item types (`GRAPH_SLOT_KINDS`).
-pub const GRAPH_SLOT_KINDS: [&str; 10] = [
+pub const GRAPH_SLOT_KINDS: [&str; 11] = [
     "Stream",
     "Source",
     "Sink",
     "Op",
     "Record",
+    "View",
     "List[str]",
     "str",
     "int",
@@ -199,7 +200,8 @@ mod tests {
             contract.check_declaration(),
             Err(
                 "graph contract: output 'x' declares the type 'Widget', which is neither a graph \
-                 slot type (Stream, Source, Sink, Op, Record, List[str], str, int, float, bool) \
+                 slot type (Stream, Source, Sink, Op, Record, View, List[str], str, int, float, \
+                 bool) \
                  nor a registered item type"
                     .to_owned()
             )

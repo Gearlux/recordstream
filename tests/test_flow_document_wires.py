@@ -791,6 +791,42 @@ class TestAnOptionalSlot:
         assert document.check() == []
 
 
+DRAWN = """\
+drawn_by: !class:recordstream.views.ImageView
+  entry: image
+stream: !class:recordstream.core.stream.Stream
+  source: [{a: 1}]
+  ops: []
+contract: !class:recordstream.ops.contract.GraphContract
+  name: pictures
+  outputs: {stream: Stream}
+  optional: {view: View}
+  delivered:
+    stream: !ref:stream
+"""
+
+
+class TestAViewSlot:
+    """``optional: {view: View}`` — the drawing view a graph's records are drawn by: a view's card offers a ``View``,
+    and only a view meets the slot."""
+
+    def test_a_views_card_offers_a_view(self, tmp_path: Path) -> None:
+        view = _open(tmp_path, DRAWN).model.node("drawn_by")
+        assert (view.kind, [(s.name, s.type) for s in view.outputs]) == ("value", [("object", "View")])
+
+    def test_a_wire_from_a_view_is_saved_under_delivered(self, tmp_path: Path) -> None:
+        document = _open(tmp_path, DRAWN)
+        assert document.add_wire("drawn_by", "object", "contract", "view") == "drawn_by"
+        assert document.text == DRAWN + "    view: !ref:drawn_by\n"
+        assert document.check() == []
+
+    def test_what_is_no_view_does_not_meet_it(self, tmp_path: Path) -> None:
+        """CON: the stream is no view."""
+        document = _open(tmp_path, DRAWN)
+        assert "the types do not meet" in _refused(document, ("stream", "stream", "contract", "view"))
+        assert document.text == DRAWN
+
+
 # ------------------------------------------------------------------------------------------------
 # the host card and its dashed wire — the files graph a host workspace seeds
 # ------------------------------------------------------------------------------------------------

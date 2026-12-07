@@ -13,6 +13,11 @@ All notable changes to this project are documented here. The format follows
 - **An op may say what kind of step it is**: `@configurable(category="op", role="preprocess")` or
   `role="augment"`, so a host can offer the ops of a role from the registry. `ResizeDetection` is marked
   `preprocess`.
+- **A graph may state the view its records are drawn by** ([docs/graph-contract.md](docs/graph-contract.md)):
+  `View` is a graph slot kind, so a contract declares `optional: {view: View}` and the graph wires a drawing view
+  into it, with its settings. A host draws the graph's records through `contract.delivered["view"]`; a graph that
+  wires none leaves the choice to the host. What is no drawing view is refused there, and a view's card offers a
+  `View` in a graph's drawing (`View.sockets`). The Rust crate knows the kind.
 - **An `app:` input may name a node** ([docs/settings.md](docs/settings.md)): `[kept, values]` is a setting of the
   flow step or top-level object `kept` alone, so two nodes of one class are given settings apart; `[Class, param]`
   still gives one on every node of the class. A word that is both a node's name and a class is a located problem, and

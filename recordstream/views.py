@@ -20,7 +20,7 @@ The pixels are the one renderer's. ``render(record).rgb(colormap)`` is byte for 
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from dataclasses import fields as dataclass_fields
-from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple, Union
 
 import numpy as np
 from confluid import configurable
@@ -306,6 +306,9 @@ class View:
     Args:
         entry: The record entry to draw.
     """
+
+    #: What a graph's drawing wires a view as: into a contract's ``View`` slot (``optional: {view: View}``).
+    sockets: ClassVar[Dict[str, str]] = {"object": "View"}
 
     def __init__(self, entry: str = "") -> None:
         self.entry = entry

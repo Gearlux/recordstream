@@ -519,4 +519,7 @@ view: !class:recordstream.views.ImageView
   entry: heat
 ```
 
+A graph states the view its records are drawn by the same way, wired into a `View` slot of its contract:
+[graph-contract.md](graph-contract.md#the-view-a-graphs-records-are-drawn-by-view).
+
 Why a payload and not a picture: [architecture.md](architecture.md#38-a-record-is-drawn-in-two-steps-a-payload-then-its-colours-recordstreampayloads-imageview).

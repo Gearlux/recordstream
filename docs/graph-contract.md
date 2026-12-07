@@ -25,7 +25,7 @@ contract appends a `RecordContract` as the delivered stream's last op.
 | `optional_records` | `{entry: item type}` a record of a delivered stream MAY carry — only where the host has its own answer for a record without it | `{projection: "*"}` |
 | `delivered` | `{slot: value}` — what the drawn graph wired into each output, and into each `records` entry the key it is read from; written by the editor, read by the host | `{stream: !ref:stream, classes: [cat, dog], input: image}` |
 
-A kind is one of the graph slot kinds — `Stream`, `Source`, `Sink`, `Op`, `Record`, `List[str]`,
+A kind is one of the graph slot kinds — `Stream`, `Source`, `Sink`, `Op`, `Record`, `View`, `List[str]`,
 `str`, `int`, `float`, `bool` — or any registered item type name (`Image`, `Label`, `Boxes`, …).
 Every entry of `outputs` and of `records` is required. What the host can do without is declared apart: a slot
 under `optional`, a record entry under `optional_records`. A record entry's type may be `"*"`: any value.
@@ -115,6 +115,28 @@ contract: !class:recordstream.ops.contract.GraphContract
 
 A slot declared both under `outputs` and under `optional` is refused, and so is an optional slot
 named like a constructor parameter of a delivered object (the broadcast rule below).
+
+## The view a graph's records are drawn by (`View`)
+
+A graph may state the [drawing view](views.md) its records are drawn by, with the view's settings, as a slot of
+kind `View`. It is declared under `optional`: a host that draws records has its own answer when the graph wires
+none — the views [`views_for`](views.md#which-views-a-dataset-allows-views_for) offers for a record's entries.
+
+```yaml
+drawn_by: !class:recordstream.views.ImageView
+  entry: heat                       # the view's settings are written here, as any node's
+contract: !class:recordstream.ops.contract.GraphContract
+  name: heat maps
+  outputs: {stream: Stream}
+  optional: {view: View}
+  delivered:
+    stream: !ref:stream
+    view: !ref:drawn_by             # leave this line out and the host picks a view itself
+```
+
+The host reads the built view from `contract.delivered["view"]` and calls its `render(record, size=…)`. Wired, the
+slot must hold a drawing view (a subclass of `recordstream.views.View`); anything else is refused. In a graph's
+drawing a view's card offers a `View`, and only a view meets the slot.
 
 ## A record entry a record may lack (`optional_records`)
 
@@ -224,7 +246,7 @@ so the first one a reader sees is the one to act on:
 
 | you did | it says |
 | --- | --- |
-| declared a kind outside the vocabulary | `classification source: output 'x' declares the type 'Widget', which is neither a graph slot type (Stream, Source, Sink, Op, Record, List[str], str, int, float, bool) nor a registered item type` |
+| declared a kind outside the vocabulary | `classification source: output 'x' declares the type 'Widget', which is neither a graph slot type (Stream, Source, Sink, Op, Record, View, List[str], str, int, float, bool) nor a registered item type` |
 | named an output like a parameter of a delivered object | `classification source: output 'class_names' shares its name with a parameter of Stream (delivered as 'stream'); confluid would push the slot's value into that parameter — rename the slot (the class vocabulary slot is 'classes')` |
 | the same, for any other parameter | `files: output 'source' shares its name with a parameter of Stream (delivered as 'stream'); confluid would push the slot's value into that parameter — rename the slot` |
 | left an output unwired | `classification source: 'classes' is not delivered — wire it in the graph (this graph delivers: stream, classes)` |
@@ -234,6 +256,7 @@ so the first one a reader sees is the one to act on:
 | typed something that is not a list | `classification source: 'classes' is a str, not a list of names` |
 | wired a producer that declares no class names | `classification source: 'classes' is delivered by a FilesSource, which declares no class names — wire a source that does (a HuggingFace source has one) or type the names as a list` |
 | asked a sink graph for its stream | `sink: this graph delivers no stream (it delivers: sink)` |
+| wired what is no view into a `View` slot | `pictures: 'view' is a Stream, not a View — wire a drawing view into it (a class registered under the category 'view')` |
 | declared a slot both as an output and as optional | `g: 'classes' is declared both as an output and as an optional slot — give it one place` |
 | declared a record entry with an output's name | `g: 'stream' is declared both as an output and as a record entry — they are wired into the same place, so give them different names` |
 | declared a record entry both as required and as optional | `g: 'projection' is declared both as a record entry and as an optional one — a record must carry it or may lack it, so give it one place` |

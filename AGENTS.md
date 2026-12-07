@@ -53,8 +53,8 @@ Each is a record of `docs/architecture.md`, by number.
   boundary · §30 a missing device falls back · §39 the score cut is its own step · §51 raw output, taps, `forward`.
 - Sources: §13 dataset identity · §17 a format answers from metadata · §18 view sources forward a key-restricted
   walk · §19 cheap chains and twins · §61 `FilterSource`, a walk over a twin · §24 draws · §29 `Quantity` · §31
-  `DifferenceSource` · §33 `FileSelection` · §34 grouped files · §26, §27 a graph root's record entries and optional
-  slots.
+  `DifferenceSource` · §33 `FileSelection` · §34 grouped files · §26, §27, §63 a graph root's record entries, optional
+  slots and view.
 - Ids, parts, stores: §35 record ids · §41 a file under a named root · §40 a box's id · §47 `box_of` · §48 parts
   · §36 `DerivedStore` · §43 a kept value is on disk when put · §45 `MadeFrom` · §49 tags.
 - Runnables: §7 `@entrypoint` is the dispatch table · §8a the autograd flag · §28 a dataset run on workers · §32
@@ -303,6 +303,8 @@ Each is a record of `docs/architecture.md`, by number.
   read from (§26). `outputs` stay REQUIRED; a slot the host has its own answer for goes under `optional`, a record
   entry it can do without under `optional_records` (§27) — each checked like its required kind when wired, an entry
   in both refused. Declare nothing optional without naming the host's answer. `RecordContract` gets no `optional`.
+  The view a graph's records are drawn by is a slot of kind `View`, declared `optional` (§63): the host's answer is
+  `views_for`. A drawing view's card offers a `View` (`View.sockets`); the contract takes no view setting of its own.
 - Fork safety: `ensure_materialized` reads one whole record in the parent (`len()` is not enough);
   `prepare_record_dataset` composes it with `ensure_record_dataset` (`tests/test_record_source.py`).
 

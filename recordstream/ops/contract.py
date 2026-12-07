@@ -322,7 +322,8 @@ class ClassNamesScan:
 #: The slot kinds a graph contract may declare, in the words a visual editor types its sockets
 #: with. A registered item type name (``Image``, ``Label``, ``Boxes``, …) is a legal kind too:
 #: the item registry is the open half, this set is the closed half.
-GraphSlotKind = Literal["Stream", "Source", "Sink", "Op", "Record", "List[str]", "str", "int", "float", "bool"]
+#: ``View`` is a drawing view (:class:`recordstream.views.View`): the view a graph's records are drawn by.
+GraphSlotKind = Literal["Stream", "Source", "Sink", "Op", "Record", "View", "List[str]", "str", "int", "float", "bool"]
 GRAPH_SLOT_KINDS: Tuple[str, ...] = get_args(GraphSlotKind)
 
 
@@ -514,7 +515,7 @@ class GraphContract:
         DECLARATION (a kind outside the vocabulary, a slot named like a parameter), an output
         nothing was wired into, then each delivered value against its kind — a ``Stream`` must be
         one and must have a source; a ``List[str]`` must be a non-empty list of names, or an object
-        that declares a non-empty ``class_names``.
+        that declares a non-empty ``class_names``; a ``View`` must be a drawing view.
         """
         self.check_declaration()
         for entry in [*self.records, *self.optional_records]:
@@ -541,6 +542,14 @@ class GraphContract:
                 if value.source is None:
                     raise ContractError(
                         f"{self.label}: the Stream delivered as {slot!r} has no source — connect a Source to it"
+                    )
+            elif kind == "View":
+                from recordstream.views import View  # views read describe and payloads; keep this module light
+
+                if not isinstance(value, View):
+                    raise ContractError(
+                        f"{self.label}: {slot!r} is a {type(value).__name__}, not a View — wire a drawing view into "
+                        "it (a class registered under the category 'view')"
                     )
             elif kind == "List[str]":
                 if isinstance(value, (list, tuple)):

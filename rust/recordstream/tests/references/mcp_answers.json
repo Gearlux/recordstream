@@ -6029,7 +6029,7 @@
       }
      },
      {
-      "error": "contract.inputs = {'number': 'Nope'} refused at {folder}/contracted.yaml:9:11: labelled: input 'number' declares the type 'Nope', which is neither a graph slot type (Stream, Source, Sink, Op, Record, List[str], str, int, float, bool) nor a registered item type at {folder}/contracted.yaml:9:11"
+      "error": "contract.inputs = {'number': 'Nope'} refused at {folder}/contracted.yaml:9:11: labelled: input 'number' declares the type 'Nope', which is neither a graph slot type (Stream, Source, Sink, Op, Record, View, List[str], str, int, float, bool) nor a registered item type at {folder}/contracted.yaml:9:11"
      }
     ],
     [
@@ -6043,7 +6043,7 @@
       }
      },
      {
-      "error": "contract.optional = {'x': 'Nope'} refused at {folder}/contracted.yaml:9:11: labelled: optional 'x' declares the type 'Nope', which is neither a graph slot type (Stream, Source, Sink, Op, Record, List[str], str, int, float, bool) nor a registered item type at {folder}/contracted.yaml:9:11"
+      "error": "contract.optional = {'x': 'Nope'} refused at {folder}/contracted.yaml:9:11: labelled: optional 'x' declares the type 'Nope', which is neither a graph slot type (Stream, Source, Sink, Op, Record, View, List[str], str, int, float, bool) nor a registered item type at {folder}/contracted.yaml:9:11"
      }
     ],
     [
