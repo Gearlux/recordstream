@@ -112,6 +112,30 @@ class TestARunSaysHowItWent:
         status.run()
         assert seen == [1.0, 2.0, 3.0]
 
+    def test_a_step_that_waits_for_the_machine_is_paused_in_the_file_until_it_goes_on(self, tmp_path: Path) -> None:
+        """The file says what the step told of its pause while it waits, the run's own listener is told the same,
+        and a run that went on — or ended — says no pause."""
+        file = tmp_path / "out.run.json"
+        during: List[Dict[str, Any]] = []
+        told: List[Any] = []
+        pause = {"reason": "memory", "available": 3, "reserve": 4, "own_reserve": 4, "record": 7, "seconds": 0.5}
+
+        class Waits(ProgressReporting):
+            def run(self) -> None:
+                self._report_pause(pause)
+                during.append(read(file))
+                self._report_pause(None)
+                during.append(read(file))
+                self._report_pause(pause)  # still paused when the run ends
+
+        run = RunStatus(step=Waits(), path=str(file))
+        run.set_pause_listener(told.append)
+        run.run()
+        assert during[0]["status"] == "running" and during[0]["paused"] == pause
+        assert "paused" not in during[1]
+        assert told == [pause, None, pause]
+        assert read(file)["status"] == "success" and "paused" not in read(file)
+
     def test_the_files_folder_is_made(self, tmp_path: Path) -> None:
         file = tmp_path / "derived" / "deep" / "out.run.json"
         RunStatus(step=_Counts(), path=str(file)).run()

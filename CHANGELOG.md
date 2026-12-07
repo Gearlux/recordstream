@@ -13,6 +13,9 @@ All notable changes to this project are documented here. The format follows
   `set_reserve_request` is the question the run asks about its reserve, and an answer lowers the machine's own,
   so a program that started the run can let it go on. A paused run now also answers a stop request. `Sequence`,
   `Conditional`, `Switch` and `RunStatus` hand both to the step they run ([docs/runnable.md](docs/runnable.md)).
+- **A run's status file says a pause.** While the step of a `RunStatus` waits for the machine, the file holds
+  `paused` — what the step told its listener — and `run_status` answers it, so a reader that did not start the
+  run sees why it stands still; it is gone once the run goes on or ends.
 - **A balanced split.** `DatasetSplit(balance="target")` gives every part its share of every class: the records
   are cut class by class, the rarest first, a record of several classes counted for its rarest, and one record of
   every class kept in `train`. `balance` is the record entry holding the classes (a set of boxes, a label); it is

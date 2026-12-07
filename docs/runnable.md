@@ -299,8 +299,9 @@ Memory: 6.3 GB free — the run goes on after a pause of 14 min.
 
 A run paused for good is the person's to move: free memory on the machine, stop it, or lower its
 reserve. A program that started the run does the last two through the run's hooks (`set_stop_request`,
-`set_reserve_request`, above), and is told of the pause through `set_pause_listener`; a lowered reserve
-is logged:
+`set_reserve_request`, above), and is told of the pause through `set_pause_listener`. A run kept by a
+`RunStatus` says its pause in its status file too (`paused`, what the step told, gone once it goes on), so a
+reader that did not start the run — it runs in a terminal — sees it. A lowered reserve is logged:
 
 ```text
 Memory: the reserve is 1.0 GB, as asked — the machine's own is 2.0 GB.

@@ -391,7 +391,8 @@ Each is a record of `docs/architecture.md`, by number.
 - **A run's status is the run's own file (§64, `tests/test_run_status.py`):** `RunStatus` writes it — `running`,
   then `success`, `failed` or `stopped` — and re-raises what its step raises; it never judges a run by what the
   sink's folder holds. A reader asks `run_status`, the one place a `running` whose process is gone becomes
-  `interrupted`; a reader never checks a process itself. Steps are counted apart through `Sequence`'s step listener,
+  `interrupted`; a reader never checks a process itself. A step that waits for the machine is `paused` in the
+  file — what the step told its listener, as told — only while it waits. Steps are counted apart through `Sequence`'s step listener,
   never through the progress callback (`tests/test_workflow.py` pins what that forwards).
 - **`recordstream run` runs a graph with its settings file (§64, `tests/test_cli_settings.py`):** the lines of
   `<graph>.settings.yaml` are the run command's `config_keys`, checked by `read_settings` — never a second loader,

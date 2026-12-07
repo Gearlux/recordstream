@@ -77,7 +77,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, ClassVar, Dict, Iterator, List, Literal, Optional, Tuple
+from typing import Any, Callable, ClassVar, Dict, Iterator, List, Literal, Mapping, Optional, Tuple
 
 import psutil
 from annotated_types import Interval
@@ -338,7 +338,13 @@ def _forward(step: Any, flags: Dict[str, Any]) -> Any:
     return step
 
 
-def _run(runnable: Any, progress_callback: Any = None, stop_request: Any = None, host: Any = None) -> None:
+def _run(
+    runnable: Any,
+    progress_callback: Any = None,
+    stop_request: Any = None,
+    host: Any = None,
+    pause_listener: Any = None,
+) -> None:
     """Flow ``runnable`` (if deferred) and call its ``run()``; ``None`` is a no-op.
 
     When ``progress_callback`` is supplied (the combinator's OWN callback, injected by a GUI
@@ -347,7 +353,8 @@ def _run(runnable: Any, progress_callback: Any = None, stop_request: Any = None,
     (the combinator itself has no loop to report from). ``stop_request`` — the question the combinator was handed
     (:meth:`ProgressReporting.set_stop_request`) — is forwarded the same way, so the step that is running is the one
     asked to stop. ``host`` is the combinator itself: who it tells of a pause and the reserve it is asked
-    (:meth:`ProgressReporting.set_pause_listener`, :meth:`ProgressReporting.set_reserve_request`) are forwarded too.
+    (:meth:`ProgressReporting.set_pause_listener`, :meth:`ProgressReporting.set_reserve_request`) are forwarded too;
+    ``pause_listener`` is told in place of the host's (a combinator that listens itself, then tells its own).
     """
     runnable = _resolve(runnable)
     if runnable is None:
@@ -365,6 +372,8 @@ def _run(runnable: Any, progress_callback: Any = None, stop_request: Any = None,
             asker(stop_request)
     for hook, held in (("set_pause_listener", "_pause_listener"), ("set_reserve_request", "_reserve_request")):
         value = getattr(host, held, None)
+        if hook == "set_pause_listener" and pause_listener is not None:
+            value = pause_listener
         setter = getattr(runnable, hook, None)
         if value is not None and callable(setter):
             setter(value)
@@ -1063,7 +1072,9 @@ class RunStatus(TorchRunner, ProgressReporting):
 
     The file is JSON: ``status`` (``running``, then ``success``, ``failed`` or ``stopped``), ``started``, ``ended``,
     ``pid``, ``host``, ``records`` (what the step reported done), ``counts`` (the same per step of a
-    :class:`Sequence`, in order), ``total`` and, for a run that failed, ``reason``. It is written when the run
+    :class:`Sequence`, in order), ``total`` and, for a run that failed, ``reason``; while its step waits for the
+    machine, ``paused`` — what the step told (:data:`~recordstream.runnable.PauseListener`: for memory the free
+    bytes, the reserve, the record not started and the seconds so far), gone once it goes on. It is written when the run
     starts, about once a second while it goes, and when it ends; a step that raises is ``failed`` and its error is
     raised again. A run that is killed leaves ``running``: :func:`run_status` reads that as ``interrupted``. A second
     run on the same file is refused while the first one's process lives. Keep the file beside the folder the run
@@ -1139,21 +1150,39 @@ class RunStatus(TorchRunner, ProgressReporting):
                     logger.debug(f"RunStatus: {file} could not be written", exc_info=True)
             self._report_progress(value, total, desc)
 
+        def paused(pause: Optional[Mapping[str, Any]]) -> None:
+            # What the step waits for, kept while it waits: written at once when a pause starts or ends, then as
+            # often as the counts are (its seconds go on).
+            changed = (pause is None) != ("paused" not in said)
+            if pause is None:
+                said.pop("paused", None)
+            else:
+                said["paused"] = dict(pause)
+            if changed or time.monotonic() - written[0] >= _STATUS_EVERY:
+                try:
+                    keep()
+                except OSError:
+                    logger.debug(f"RunStatus: {file} could not be written", exc_info=True)
+            self._report_pause(pause)
+
         self.step = _resolve(self.step)
         listened = getattr(self.step, "set_step_listener", None)
         if callable(listened):  # a Sequence: each of its steps is counted on its own
             listened(lambda index, total, title: counts.append(0))
         keep()
         try:
-            _run(self.step, report, self._stop_request, self)
+            _run(self.step, report, self._stop_request, self, paused)
         except KeyboardInterrupt:
+            said.pop("paused", None)
             said.update(status=STOPPED, ended=_now(), reason="interrupted from the keyboard")
             keep()
             raise
         except BaseException as exc:
+            said.pop("paused", None)
             said.update(status=FAILED, ended=_now(), reason=str(exc) or type(exc).__name__)
             keep()
             raise
+        said.pop("paused", None)
         said.update(status=STOPPED if self._stop_requested() else SUCCESS, ended=_now())
         keep()
 
