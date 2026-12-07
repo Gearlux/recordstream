@@ -107,6 +107,7 @@ from recordstream.storage.base import DatasetStorage
 
 issubclass(ZarrGroupSink, DatasetStorage)    # True: writes every record, read back by ZarrGroupSource
 issubclass(GroupsFileSink, DatasetStorage)   # False: it writes one JSON file of groups
+ZarrGroupSink.read_by                        # "recordstream.storage.zarr.ZarrGroupSource": what reads its folder back
 ```
 
 A domain package's sink takes one of the five too. Each type is a `Storage`, so a run opens and closes the sink as

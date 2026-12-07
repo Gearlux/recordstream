@@ -1,5 +1,5 @@
 import json
-from typing import Any, Dict, Iterator, Protocol, Self, Tuple, runtime_checkable
+from typing import Any, ClassVar, Dict, Iterator, Protocol, Self, Tuple, runtime_checkable
 
 import numpy as np
 
@@ -174,7 +174,15 @@ class DatasetStorage(Storage):
     ``DirectorySink`` (a folder per record, read back by ``DirectorySource``), ``HDF5Sink``, ``ZarrGroupSink``,
     ``ZarrBatchSink``. A sink of this type may still need records of one kind — a picture and its class, a signal —
     but it writes every one it is given, each as a record of the dataset.
+
+    The sink KNOWS what reads its folder back and says so in :attr:`read_by`, so a host that is handed a folder a
+    sink wrote asks the sink's class instead of a person.
     """
+
+    #: The class a graph builds to read back a folder this sink wrote, by its dotted name: a source
+    #: (``recordstream.storage.directory.DirectorySource``), or the format a file source reads it through. ``""``
+    #: for a sink that declares none.
+    read_by: ClassVar[str] = ""
 
 
 class AnnotationStorage(Storage):

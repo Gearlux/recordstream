@@ -148,6 +148,9 @@ class HDF5Source(Storage, DataSource):
 class HDF5Sink(DatasetStorage, DataSink):
     """High-performance HDF5 data sink for plain record dicts."""
 
+    #: What reads a folder this sink wrote back (``DatasetStorage.read_by``).
+    read_by = "recordstream.storage.hdf5.HDF5Source"
+
     def __init__(
         self,
         path: Union[str, Path] = "",

@@ -65,6 +65,9 @@ class ZarrGroupSink(DatasetStorage, DataSink):
     Supports variable lengths while keeping data in a single bundle.
     """
 
+    #: What reads a folder this sink wrote back (``DatasetStorage.read_by``).
+    read_by = "recordstream.storage.zarr.ZarrGroupSource"
+
     def __init__(self, path: Union[str, Path] = "", overwrite: bool = False) -> None:
         # Partial / zero-arg: store config only; the group is opened lazily in open().
         self.path = str(path)
@@ -177,6 +180,9 @@ class ZarrBatchSink(DatasetStorage, DataSink):
     """
     Optimized for uniform data. Appends records into a single large Zarr array.
     """
+
+    #: What reads a folder this sink wrote back (``DatasetStorage.read_by``).
+    read_by = "recordstream.storage.zarr.ZarrBatchSource"
 
     def __init__(
         self,

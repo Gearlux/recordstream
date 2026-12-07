@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **A dataset sink says what reads its folder back.** `DatasetStorage.read_by` is the dotted name of the class a
+  graph builds to read a folder the sink wrote (`DirectorySink` → `DirectorySource`, `HDF5Sink`, `ZarrGroupSink`
+  and `ZarrBatchSink` their sources), so a host that is handed such a folder asks the sink's class what reads it.
+  `""` for a sink that declares none.
 - **Picture augmentations are offered as steps** ([docs/augmentation.md](docs/augmentation.md)): nine
   albumentations transforms that change a picture's values only — `GaussianBlur`, `MotionBlur`, `GaussNoise`,
   `RandomBrightnessContrast`, `RandomGamma`, `HueSaturationValue`, `CLAHE`, `ToGray`, `ImageCompression` — are

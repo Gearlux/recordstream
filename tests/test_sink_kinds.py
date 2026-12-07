@@ -75,3 +75,15 @@ def test_a_sink_that_became_a_storage_still_writes_as_before(tmp_path: Path) -> 
         sink.write({"group": 1})
         sink.flush()
     assert (tmp_path / "groups.json").read_text().startswith('{"records": 2')
+
+
+def test_every_dataset_sink_here_says_what_reads_its_folder_back() -> None:
+    """A dataset sink KNOWS its reader: ``read_by`` names a class that is there, so a host handed a folder a sink
+    wrote asks the sink's class what reads it instead of a person."""
+    found = [cls for cls in registered_sinks() if issubclass(cls, DatasetStorage)]
+    assert len(found) >= 4
+    for cls in found:
+        module, _, name = cls.read_by.rpartition(".")
+        assert module and inspect.isclass(getattr(importlib.import_module(module), name)), cls.__name__
+    assert DirectorySink.read_by == "recordstream.storage.directory.DirectorySource"
+    assert DatasetStorage.read_by == ""  # a sink that declares none names none

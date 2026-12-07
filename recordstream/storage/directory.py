@@ -33,6 +33,9 @@ class DirectorySink(DatasetStorage, DataSink):
     Perfect for irregular data lengths and massive parallel writing.
     """
 
+    #: What reads a folder this sink wrote back (``DatasetStorage.read_by``).
+    read_by = "recordstream.storage.directory.DirectorySource"
+
     def __init__(self, path: Union[str, Path] = "", overwrite: bool = False, use_npz: bool = True) -> None:
         # Partial / zero-arg: store config only; the directory is created lazily in open().
         self.path = Path(path)

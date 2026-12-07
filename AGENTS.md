@@ -401,6 +401,10 @@ Each is a record of `docs/architecture.md`, by number.
   `AnnotationStorage`, `ReportStorage`, `FileStorage`, `ToolOutputStorage` (`storage/base.py`); a host asks
   `issubclass(sink, DatasetStorage)`, never a sink's settings. A new sink picks its type in the same change; sources
   stay a plain `Storage` (`tests/test_sink_kinds.py`, [`docs/storage.md`](docs/storage.md)).
+- **A dataset sink says what reads its folder back:** `DatasetStorage.read_by`, the dotted name of the class a graph
+  builds to read it — a source, or the format a file source reads it through. A host handed a folder a sink wrote
+  asks the sink's class, never a person and never a table of its own. A new `DatasetStorage` sink names its reader
+  in the same change (`::test_every_dataset_sink_here_says_what_reads_its_folder_back`).
 - Array sinks convert through `to_numpy`; zarr uses `create_array(..., overwrite=True)`, never `create_dataset`.
   `read_record_group(group, mapped=…)` is the one HDF5 row decoder; `HDF5Source` maps its file ONCE and an
   uncompressed payload is a read-only view of it, never one mapping per payload (each holds a file descriptor)
