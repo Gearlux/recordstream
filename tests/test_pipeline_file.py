@@ -110,3 +110,93 @@ def test_a_pipeline_inside_a_pipeline_is_named_beside_the_file_that_holds_it(
     elsewhere.mkdir()
     monkeypatch.chdir(elsewhere)
     assert PipelineFile(file=str(outer), settings={"amount": 4})({"x": 0})["x"] == 10
+
+
+class TestItsInsideInAGraph:
+    """A graph that uses a pipeline file as one step draws the file's steps INSIDE that step, with this use's settings,
+    and changes none of them: they are the pipeline's, changed where it is kept (2026-12-07: the inside held only
+    ``<in>`` and ``<out>``, and an edit there was held as the pipeline file's text — a Save would have written it)."""
+
+    @pytest.fixture
+    def graph(self, file: str, tmp_path: Path) -> Any:
+        from recordstream.flow.document import Graph
+
+        path = tmp_path / "graph.yaml"
+        path.write_text(
+            "flow:\n"
+            "  add: !class:recordstream.flow.pipeline.PipelineFile\n"
+            f"    file: {file}\n"
+            "    settings: {amount: 3}\n"
+        )
+        return Graph.open(path)
+
+    def test_the_steps_of_the_file_are_drawn_inside_with_the_uses_settings(self, graph: Any, file: str) -> None:
+        inside = graph.model.inside["add"]
+        assert inside.names() == ["add/<in>", "add/first", "add/second", "add/<out>"]
+        assert inside.read_only == file
+        assert graph.model.read_only == ""
+        amount = inside.node("add/first").params["amount"]
+        assert (amount.value, amount.ref) == (3, "amount")
+        assert graph.model.problems == []
+
+    def test_every_edit_of_a_step_inside_is_refused_and_the_file_stays_as_it_was(
+        self, graph: Any, file: str
+    ) -> None:
+        for edit in (
+            lambda: graph.set_param("add/second", "amount", 9),
+            lambda: graph.remove_step("add/second"),
+            lambda: graph.rename_node("add/first", "add/one"),
+            lambda: graph.add_step("x", "add/first", "tests.test_pipeline_file.AddField", {}),
+        ):
+            with pytest.raises(ValueError, match="is a step of the pipeline .* read-only here"):
+                edit()
+        assert [Path(path).name for path in graph._texts] == ["graph.yaml"]
+        assert Path(file).read_text() == PIPELINE
+
+    def test_the_steps_own_settings_are_still_this_graphs_to_change(self, graph: Any) -> None:
+        graph.set_param("add", "settings", {"amount": 4})
+        assert graph.model.inside["add"].node("add/first").params["amount"].value == 4
+
+    def test_a_pipeline_inside_the_pipeline_is_drawn_inside_it(self, file: str, tmp_path: Path) -> None:
+        from recordstream.flow.document import Graph
+
+        outer = tmp_path / "outer.yaml"
+        outer.write_text(
+            "# pipeline: four times\n"
+            "amount: 2\n"
+            "flow:\n"
+            "  inner: !class:recordstream.flow.pipeline.PipelineFile\n"
+            "    file: add_twice.yaml\n"
+            "    settings:\n"
+            "      amount: !ref:amount\n"
+        )
+        path = tmp_path / "graph.yaml"
+        path.write_text(f"flow:\n  all: !class:recordstream.flow.pipeline.PipelineFile {{file: {outer}}}\n")
+        model = Graph.open(path).model
+        inner = model.inside["all"].inside["all/inner"]
+        assert inner.names() == ["all/inner/<in>", "all/inner/first", "all/inner/second", "all/inner/<out>"]
+        assert inner.node("all/inner/first").params["amount"].value == 2
+        assert inner.read_only == file
+
+    def test_a_file_that_cannot_be_read_is_the_steps_problem(self, tmp_path: Path) -> None:
+        from recordstream.flow.document import Graph
+
+        path = tmp_path / "graph.yaml"
+        path.write_text("flow:\n  add: !class:recordstream.flow.pipeline.PipelineFile {file: gone.yaml}\n")
+        problems = [problem.message for problem in Graph.open(path).model.problems]
+        assert len(problems) == 1 and problems[0].startswith("add: cannot read the pipeline file"), problems
+
+
+def test_a_read_only_graph_refuses_every_edit(file: str) -> None:
+    from recordstream.flow.document import Graph
+
+    graph = Graph.open(file)
+    graph.read_only = "it ships with a type"
+    for edit in (
+        lambda: graph.set_param("first", "amount", 9),
+        lambda: graph.remove_step("second"),
+        lambda: graph.replace_text("flow: {}\n"),
+    ):
+        with pytest.raises(ValueError, match="add_twice.yaml is read-only: it ships with a type"):
+            edit()
+    assert graph.text == PIPELINE
