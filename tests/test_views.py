@@ -750,3 +750,14 @@ class TestARecordDrawnAsAPng:
         bare = view.render(record, size=30)
         assert np.array_equal(np.asarray(PILImage.open(io.BytesIO(drawn.png))), bare.rgb(view.colormap))
         assert [one.name for one in drawn.raster.overlays] == ["boxes"]
+
+    def test_without_the_picture_the_overlays_lie_on_black(self) -> None:
+        view = ImageView(entry="image")
+        record = self._record()
+        drawn = views_module.drawn_png(view, record, size=(30, 20), picture=False)
+        pixels = np.asarray(PILImage.open(io.BytesIO(drawn.png)))
+        raster = view.render(record, size=30)
+        assert pixels.shape == raster.rgb(view.colormap).shape
+        outlined = pixels.any(axis=2)
+        assert outlined.any() and not outlined.all()  # the box's outline, and black everywhere else
+        assert drawn.raster.low == raster.low  # the drawing's own range and axes are still answered

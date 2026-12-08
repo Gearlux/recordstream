@@ -418,10 +418,11 @@ discovery service finds them without importing the package by hand.
 
 `draws` is asked of an entry's `Field`, never of the record: it reads a shape, a type, the classes — no pixel.
 
-`drawn_png(view, record, size=(width, height), shown=None)` draws a record by a view as a PNG in the reader's steps —
+`drawn_png(view, record, size=(width, height), shown=None, picture=True)` draws a record by a view as a PNG in the reader's steps —
 `render`, `rgb(view.colormap)`, `tinted`, `outlined` — and answers it with the payload (`Drawn.png`, `Drawn.raster`:
 its axes, its range, every overlay). A drawing whose two axes share a unit keeps its shape inside `size`; one in two
-units fills it. `shown` asks each overlay whether it is drawn; the raster still lists them all.
+units fills it. `shown` asks each overlay whether it is drawn; the raster still lists them all. `picture=False`
+draws the overlays shown on black, a picture of the same size: what lies on a spectrogram, without the spectrogram.
 
 ## What cannot be drawn or described
 

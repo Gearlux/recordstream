@@ -8,8 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 - **A traced node's whole snapshot, and a record drawn by a view as a PNG.** `Tracer.snapshot(node, side)` answers the
-  record a node received or handed on (`value` reads one entry of it); `views.drawn_png(view, record, size=, shown=)`
-  draws it by a drawing view in the reader's steps and answers the PNG with the payload
+  record a node received or handed on (`value` reads one entry of it); `views.drawn_png(view, record, size=, shown=, picture=)`
+  draws it by a drawing view in the reader's steps and answers the PNG with the payload (`picture=False`: its
+  overlays on black)
   ([docs/trace.md](docs/trace.md), [docs/views.md](docs/views.md)).
 - **A run says how many processes build its records.** `ProgressReporting.set_workers_listener` is told, whenever
   it changes, how many records a `DatasetProcessor` may build at once (`workers`), how many build now

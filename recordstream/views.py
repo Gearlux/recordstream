@@ -420,7 +420,12 @@ class Drawn:
 
 
 def drawn_png(
-    view: View, record: Record, *, size: Tuple[int, int], shown: Optional[Callable[[Overlay], bool]] = None
+    view: View,
+    record: Record,
+    *,
+    size: Tuple[int, int],
+    shown: Optional[Callable[[Overlay], bool]] = None,
+    picture: bool = True,
 ) -> Drawn:
     """``record`` drawn by ``view`` at ``size`` — ``(width, height)`` cells — as a PNG, in the steps every reader
     takes: ``render``, ``rgb(view.colormap)``, ``tinted``, ``outlined``. A drawing whose two axes share a unit keeps
@@ -432,6 +437,8 @@ def drawn_png(
         record: The record; it is left as it is.
         size: The ``(width, height)`` the drawing may take, in cells.
         shown: Which overlays (sets of boxes, masks) are drawn on the PNG — asked of each; ``None`` draws every one.
+        picture: Whether the drawing itself lies under them; ``False`` draws the overlays shown on black, a picture
+            of the same size — what lies on a spectrogram, without the spectrogram.
     """
     from dataclasses import replace
 
@@ -439,6 +446,9 @@ def drawn_png(
     if raster.x.unit == raster.y.unit:
         raster = view.render(record, size=max(size))
     drawn = replace(raster, overlays=[one for one in raster.overlays if shown is None or shown(one)])
+    if not picture:
+        black = np.zeros((*raster.data.shape[:2], 3), dtype=np.uint8)
+        drawn = replace(drawn, data=black, kind="picture", low=None, high=None)
     out = io.BytesIO()
     PILImage.fromarray(drawn.outlined(drawn.tinted(drawn.rgb(view.colormap)))).save(out, format="PNG", compress_level=1)
     return Drawn(png=out.getvalue(), raster=raster)
