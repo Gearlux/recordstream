@@ -151,6 +151,32 @@ def test_with_balance_one_group_per_class_is_refused_with_the_reason() -> None:
         len(split.val)
 
 
+def _scarce() -> List[Record]:
+    """Twelve classes of two packs of five records: train keeps a pack of each, so twelve packs can be held out."""
+    names = [f"c{n}" for n in range(12)]
+    return [
+        {"pack": f"{name}-{half}", "class": Label(place, classes=names)}
+        for place, name in enumerate(names)
+        for half in ("x", "y")
+        for _ in range(5)
+    ]
+
+
+def test_scarce_groups_are_shared_between_val_and_test_by_their_shares() -> None:
+    """Val asked three times what test is: neither part takes every group that can be held out."""
+    for seed in range(5):
+        parts = _parts(_scarce(), seed=seed, val_fraction=0.6, test_fraction=0.2, balance="class", group="pack")
+        val, test = len(_packs(parts["val"])), len(_packs(parts["test"]))
+        assert val + test == 12 and 8 <= val <= 10 and 2 <= test <= 4
+        assert len({record["class"].value for record in parts["train"]}) == 12
+
+
+def test_parts_asked_alike_get_alike_of_scarce_groups() -> None:
+    for seed in range(5):
+        parts = _parts(_scarce(), seed=seed, val_fraction=0.4, test_fraction=0.4, balance="class", group="pack")
+        assert len(_packs(parts["val"])) == len(_packs(parts["test"])) == 6
+
+
 def test_an_entry_no_record_holds_is_refused_by_name() -> None:
     split = DatasetSplit(source=_records({"p0": 2, "p1": 2}), val_fraction=0.5, seed=1, group="pak")
     with pytest.raises(ValueError, match="group='pak'.*no record has an entry 'pak'.*pack"):

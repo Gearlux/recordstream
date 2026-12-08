@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Scarce groups are shared between `val` and `test`.** A balanced or grouped `DatasetSplit` serves first the
+  part furthest behind its share; `val` no longer takes every unit that can be held out and leaves `test` none.
 - **A grouped split.** `DatasetSplit(group="provenance.pack_id")` keeps the records of one group — an entry, or a
   field of one — in ONE part: the windows of one recording never land in train and val both. Shares are counted
   in records; with `balance` every class is shared out in whole groups (`docs/sources.md`).

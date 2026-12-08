@@ -271,9 +271,10 @@ class DatasetSplit:
         """The partition of the units of :meth:`_units`: each of its lists is shuffled and cut by the fractions,
         counted in RECORDS — a unit goes to a held-out part while that brings the part nearer its share. What a
         part is left short of (or over) is carried into the next list, so the parts together hold the shares
-        asked; one unit of every list always stays in ``train``. A held-out part asked for and left empty (every
-        unit larger than its share) is given the smallest unit ``train`` can spare; with none to spare the split
-        is refused."""
+        asked; one unit of every list always stays in ``train``. Within a list the part furthest behind its share is
+        served first, so where few units can be held out ``val`` and ``test`` share them by the shares asked. A
+        held-out part asked for and left empty (every unit larger than its share) is given the smallest unit
+        ``train`` can spare; with none to spare the split is refused."""
         rng = random.Random(self.seed)
         lists = self._units()
         placed: Dict[str, List[_Unit]] = {"train": [], "val": [], "test": []}
@@ -285,7 +286,9 @@ class DatasetSplit:
             records = sum(len(unit.indices) for unit in units)
             left = list(units)
             free = len(units) - 1  # what may leave train
-            for part, fraction in asked:
+            # the part furthest behind its share is served first, so scarce units are shared by the shares asked
+            behind = sorted(asked, key=lambda one: -(records * one[1] + owed[one[0]]) / one[1])
+            for part, fraction in behind:
                 want = records * fraction + owed[part]
                 got, kept = 0, []
                 for unit in left:

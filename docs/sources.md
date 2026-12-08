@@ -516,6 +516,8 @@ split = DatasetSplit(source=src, val_fraction=0.2, seed=42, group="provenance.pa
 - A part left empty because every group is larger than its share is given the smallest group `train` can spare. Three
   packs of 100 at 10 % give val one whole pack: the parts then miss their shares, and their lengths say by how much.
 - A record without the entry is a group of its own.
+- Where few groups can be held out, `val` and `test` share them by the shares asked: the part furthest behind its
+  share is served first, so neither takes them all.
 - With `balance` too, a group counts for the rarest class its records hold; every part gets its share of every class
   in whole groups, and one group of every class stays in `train`.
 - Refused, saying why: fewer groups than parts; with `balance`, one group per class (holding one out would take its
