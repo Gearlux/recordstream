@@ -17,10 +17,11 @@ The pixels are the one renderer's. ``render(record).rgb(colormap)`` is byte for 
 * a value with no raster (text, a vector, complex numbers) is refused, where the renderer draws its ``repr``.
 """
 
+import io
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from dataclasses import fields as dataclass_fields
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple, Union
+from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Tuple, Union
 
 import numpy as np
 from confluid import configurable
@@ -322,12 +323,13 @@ class View:
         """Whether this view draws an entry described by ``field``."""
         return False
 
-    def render(self, record: Record, *, size: Optional[int] = None) -> Raster:
+    def render(self, record: Record, *, size: Optional[Size] = None) -> Raster:
         """The entry of ``record`` as a payload.
 
         Args:
             record: The record; a view leaves it as it is.
-            size: The longest side the payload may have, in cells; ``None`` keeps every cell.
+            size: The longest side the payload may have, in cells, or exactly ``(width, height)`` cells; ``None``
+                keeps every cell.
         """
         raise NotImplementedError(
             f"{type(self).__name__} draws nothing itself — a drawing view implements render(record, size=)"
@@ -403,6 +405,45 @@ class ImageView(View):
         return HeldPicture(record=record, name=name, data=data, kind=kind, ends=ends, fields=fields)
 
 
+@dataclass(frozen=True)
+class Drawn:
+    """A record drawn by a drawing view, as a PNG: what :func:`drawn_png` answers.
+
+    Attributes:
+        png: The PNG — coloured in the view's colormap, its masks tinted and its boxes outlined.
+        raster: The payload it was coloured from: its axes, its range and EVERY overlay lying on it (those left off
+            the PNG too, so a reader lists them as layers to switch back on).
+    """
+
+    png: bytes
+    raster: Raster
+
+
+def drawn_png(
+    view: View, record: Record, *, size: Tuple[int, int], shown: Optional[Callable[[Overlay], bool]] = None
+) -> Drawn:
+    """``record`` drawn by ``view`` at ``size`` — ``(width, height)`` cells — as a PNG, in the steps every reader
+    takes: ``render``, ``rgb(view.colormap)``, ``tinted``, ``outlined``. A drawing whose two axes share a unit keeps
+    its shape inside ``size`` (drawn again at its longest side); one in two units (hertz across, seconds down) has no
+    shape of its own and fills it.
+
+    Args:
+        view: The drawing view, built with its settings.
+        record: The record; it is left as it is.
+        size: The ``(width, height)`` the drawing may take, in cells.
+        shown: Which overlays (sets of boxes, masks) are drawn on the PNG — asked of each; ``None`` draws every one.
+    """
+    from dataclasses import replace
+
+    raster = view.render(record, size=size)
+    if raster.x.unit == raster.y.unit:
+        raster = view.render(record, size=max(size))
+    drawn = replace(raster, overlays=[one for one in raster.overlays if shown is None or shown(one)])
+    out = io.BytesIO()
+    PILImage.fromarray(drawn.outlined(drawn.tinted(drawn.rgb(view.colormap)))).save(out, format="PNG", compress_level=1)
+    return Drawn(png=out.getvalue(), raster=raster)
+
+
 def views_for(fields: Mapping[str, Field]) -> Dict[str, List[type]]:
     """The drawing views each entry allows: ``{entry: [view class, …]}``, entries no view draws left out.
 
@@ -435,4 +476,4 @@ def views_for(fields: Mapping[str, Field]) -> Dict[str, List[type]]:
     return allowed
 
 
-__all__ = ["VIEW_CATEGORY", "HeldPicture", "ImageView", "View", "ViewError", "views_for"]
+__all__ = ["VIEW_CATEGORY", "Drawn", "HeldPicture", "ImageView", "View", "ViewError", "drawn_png", "views_for"]

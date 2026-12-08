@@ -4,6 +4,7 @@ The pixels are the one renderer's (``recordstream.ops.image.value_to_image``): e
 renderer draws it" compares byte for byte.
 """
 
+import io
 from typing import Any, Dict, Tuple
 
 import confluid
@@ -724,3 +725,28 @@ class TestAMaskOnAPicture:
     def test_a_mask_drawn_as_the_picture_is_not_laid_over_itself(self) -> None:
         record = {"image": Image(_pixels(8, 8, 3)), "mask": Mask(np.zeros((8, 8), dtype=np.int64))}
         assert ImageView(entry="mask").render(record).overlays == []
+
+
+class TestARecordDrawnAsAPng:
+    """``drawn_png``: a view's drawing in the steps every reader takes, as a PNG, an overlay left off when not shown."""
+
+    def _record(self) -> Dict[str, Any]:
+        boxes = Boxes(boxes=np.array([[2, 2, 10, 8]], dtype=np.float32), labels=[0], canvas=(20, 30))
+        return {"image": Image(_pixels(20, 30)), "boxes": boxes}
+
+    def test_the_png_is_the_drawing_coloured_tinted_and_outlined(self) -> None:
+        view = ImageView(entry="image")
+        record = self._record()
+        drawn = views_module.drawn_png(view, record, size=(60, 60))
+        raster = view.render(record, size=60)  # one unit both ways: the shape kept, at the longest side
+        expected = raster.outlined(raster.tinted(raster.rgb(view.colormap)))
+        assert np.array_equal(np.asarray(PILImage.open(io.BytesIO(drawn.png))), expected)
+        assert [one.name for one in drawn.raster.overlays] == ["boxes"]
+
+    def test_an_overlay_not_shown_is_left_off_the_png_and_still_listed(self) -> None:
+        view = ImageView(entry="image")
+        record = self._record()
+        drawn = views_module.drawn_png(view, record, size=(30, 20), shown=lambda overlay: overlay.kind != "boxes")
+        bare = view.render(record, size=30)
+        assert np.array_equal(np.asarray(PILImage.open(io.BytesIO(drawn.png))), bare.rgb(view.colormap))
+        assert [one.name for one in drawn.raster.overlays] == ["boxes"]

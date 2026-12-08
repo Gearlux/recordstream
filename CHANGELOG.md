@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **A traced node's whole snapshot, and a record drawn by a view as a PNG.** `Tracer.snapshot(node, side)` answers the
+  record a node received or handed on (`value` reads one entry of it); `views.drawn_png(view, record, size=, shown=)`
+  draws it by a drawing view in the reader's steps and answers the PNG with the payload
+  ([docs/trace.md](docs/trace.md), [docs/views.md](docs/views.md)).
 - **A paused run tells its caller, and takes a lower reserve from it.** `ProgressReporting.set_pause_listener`
   is told what a run waits for while a `DatasetProcessor` on workers is paused for memory (the free memory, the
   reserve, the record not started, the seconds so far) and `None` once it goes on;

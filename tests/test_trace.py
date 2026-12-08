@@ -451,6 +451,15 @@ class TestSnapshots:
         assert tracer.value("ops[0]", "image", side="input") is seed["image"]
         assert tracer.value("ops[1]", "image", side="input") is seed["image"]
 
+    def test_a_whole_snapshot_is_the_record_every_value_is_read_from(self) -> None:
+        seed = _record()
+        tracer = Tracer(Stream(ops=_chain())).run(seed)
+        snapshot = tracer.snapshot("ops[1]")
+        assert set(snapshot) >= {"image", "mask"}
+        assert all(snapshot[key] is tracer.value("ops[1]", key) for key in snapshot)
+        with pytest.raises(ValueError, match="side must be one of"):
+            tracer.snapshot("ops[1]", side="sideways")  # type: ignore[arg-type]
+
     def test_copy_snapshots_makes_input_and_output_independent_copies(self) -> None:
         seed = _record()
         tracer = Tracer(Stream(ops=_chain()), copy_snapshots=True).run(seed)

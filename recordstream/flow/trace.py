@@ -847,11 +847,12 @@ class Tracer:
 
     # -- reading the trace ------------------------------------------------------------------------
 
-    def value(self, node: str, entry: str, side: Side = "output") -> Any:  # the real object, of whatever type
-        """The REAL object under ``entry`` in ``node``'s input or output snapshot — not a summary."""
+    def snapshot(self, node: str, side: Side = "output") -> Record:
+        """``node``'s whole input or output snapshot — the REAL record, every entry of it: what a drawing view reads
+        (a signal with the regions and masks lying on it). Refused as :meth:`value` refuses a node or a side."""
         owner, local = self._resolve(node)  # an unknown name is refused here, listing every node
         if owner is not self:
-            return owner.value(local, entry, side)
+            return owner.snapshot(local, side)
         if side not in SIDES:
             raise ValueError(f"{self._locate(node)}: side must be one of {SIDES}, got {side!r}")
         recorded = self._trace.get(node)
@@ -862,6 +863,14 @@ class Tracer:
             raise RuntimeError(f"{self._locate(node)}: {node!r} has no {side} yet (its status is {recorded.status!r})")
         if not isinstance(record, dict):
             raise KeyError(f"{self._locate(node)}: the {side} of {node!r} is a {type(record).__name__}, not a record")
+        return record
+
+    def value(self, node: str, entry: str, side: Side = "output") -> Any:  # the real object, of whatever type
+        """The REAL object under ``entry`` in ``node``'s input or output snapshot — not a summary."""
+        owner, local = self._resolve(node)  # an unknown name is refused here, listing every node
+        if owner is not self:
+            return owner.value(local, entry, side)
+        record = self.snapshot(node, side)
         if entry not in record:
             raise KeyError(f"{self._locate(node)}: {node!r} has no {side} entry {entry!r} — it has {sorted(record)}")
         return record[entry]
