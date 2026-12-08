@@ -1492,9 +1492,16 @@ Five rules, each from a measured break:
   the outer steps raised.
 - **Refused before the first record.** `parse_flow` opens a subgraph right after building it (recognised by the
   class attribute `FLOW_SUBGRAPH`, since `subgraph.py` imports `parse.py`), and a `Stream` opens one when it
-  compiles its ops. A `result:` naming no inner step, an expanding inner op, an inner reference to a step outside,
+  compiles its ops. A `result:` naming no inner step, an inner reference to a step outside,
   and a `from:` written inside an inner op's `!class:` marker (measured silently wrong: mask mean `0.0`) are
   refused naming the outer step and its line.
+- **An expanding inner op makes the subgraph expand.** A pipeline file that splits a record (one record per box of
+  a capture) is one step only if the subgraph can hand on several records: `EXPANDS` is read off the parsed inner
+  ops and `__call__` then answers every record the result step ends with (`run_steps_multi`), so the steps after it
+  run once per part — on the kernel's own expansion rule, depth-first. A class that runs its inside once per item
+  and gathers one record of each (a channel-at-a-time loop) says `ONE_RECORD`, calls `run_one`, and refuses an
+  expanding inner op when the inside is parsed. An inside that does not parse answers `EXPANDS` false, so the
+  refusal is still raised where the subgraph is opened, located.
 - **A value inside is not read from outside.** An outer `bind: {value: measure.level}` reaching a step inside
   `measure` is refused; the fix is to move the step out.
 - **Inner nodes are named `prep/grey`.** A tracer lists them after their subgraph step (a child tracer per

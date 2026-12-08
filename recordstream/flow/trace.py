@@ -809,7 +809,7 @@ class Tracer:
 
         A pause inside leaves the node ``paused`` and raises the breakpoint on, named ``node/<inner>``; the
         leg that finishes the inside records the node's output like any other node's. Returns the one
-        record the subgraph yields, or ``None`` when its inside dropped it.
+        record the subgraph yields, or ``None`` when its inside dropped it — every record, a list, when it expands.
         """
         entry, opened = self._trace[node], self._open[node]
         child._generation = self._generation
@@ -829,12 +829,15 @@ class Tracer:
             raise
         entry.ms = (opened.seconds + time.perf_counter() - started) * 1e3
         self._open.pop(node, None)
-        if len(results) > 1:  # pragma: no cover - an expanding inner op is refused when the subgraph is parsed
+        plan = self._plan()
+        expands = _op_expands(plan.steps[plan.positions[node]].op)
+        if len(results) > 1 and not expands:  # pragma: no cover - only a subgraph that says it expands yields several
             raise TypeError(f"{self._locate(node)}: the subgraph yielded {len(results)} records — a step op is 1→1")
-        result = results[0] if results else None
+        # A subgraph holding an expanding step is an expanding node: every record it ends with, as its op hands on.
+        result: Any = results if expands else (results[0] if results else None)
         entry.generation = self._generation
         entry.output = deepcopy(result) if self._copy else result
-        entry.status = "dropped" if result is None else "ok"
+        entry.status = "dropped" if not result else "ok"
         entry.error = None
         if opened.before is not None:
             entry.in_place = _mutated(opened.before, opened.record)

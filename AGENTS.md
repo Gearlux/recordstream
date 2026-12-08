@@ -186,8 +186,10 @@ Each is a record of `docs/architecture.md`, by number.
   before any node runs. Its picture (`flow/picture.py`, `tests/test_trace_picture.py`) asks a stricter question of
   its own and draws through `ops.image.value_to_image` — never a second renderer, and not through `ImageView`.
 - **`Subgraph` (§23, `tests/test_subgraph.py`, `tests/test_trace_subgraph.py`):** the inside runs on the same
-  kernel, never flattened, never on its own executor. The parameter is `result`, never `outputs` (confluid
-  broadcasts a document's `outputs:`); `consumes` / `produces` / `flags` are derived on the lineage of `result`.
+  kernel, never flattened, never on its own executor. An expanding inner op makes it expand (`EXPANDS`, read off
+  the inner ops); a subclass needing one record back says `ONE_RECORD`, calls `run_one` and refuses one. The
+  parameter is `result`, never `outputs` (confluid broadcasts a document's `outputs:`); `consumes` / `produces` /
+  `flags` are derived on the lineage of `result`.
   Every structural mistake the record lists is refused before the first record, naming the outer step and
   `file:line:col`. Inner nodes are `<step>/<inner>`, so a step name holds no `/`. Reuse is by copy, never YAML
   anchors or `!ref:`. Never import `subgraph.py` from `parse.py` or `core`; duck-type on `FLOW_SUBGRAPH`.

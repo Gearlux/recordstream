@@ -26,7 +26,10 @@ The rules that make it safe to use, each one refused BEFORE the first record (th
 * ``result:`` names an inner step (blank = the last one) — it is ``result`` and never ``outputs``,
   because confluid broadcasts a document's own top-level ``outputs:`` into a constructor parameter
   of that name (measured: the outer flow's ``outputs: boxes`` overwrote it);
-* no inner op expands 1→N — a subgraph returns one record per record it receives;
+* an inner op that expands 1→N makes the subgraph expand too: it hands on EVERY record its result step
+  ends with (``EXPANDS``, read off the inner ops), so a pipeline file may split a record into its parts —
+  unless the class runs its inside more than once per record and needs one record back
+  (:attr:`Subgraph.ONE_RECORD`, a channel-at-a-time loop), which refuses such a step;
 * an inner ``from:`` / ``merge_from:`` / ``bind:`` names a step INSIDE — the inside reads only the
   record the subgraph receives and the steps before it there;
 * a reserved step key is not written inside an inner op's ``!class:`` marker, where confluid sets it
@@ -43,7 +46,7 @@ from confluid import configurable
 from confluid.fluid import Fluid as _ConfluidFluid
 
 from recordstream.core.families import _op_expands
-from recordstream.flow.execute import _result_readers, run_steps
+from recordstream.flow.execute import _result_readers, run_steps, run_steps_multi
 from recordstream.flow.parse import parse_flow
 from recordstream.flow.steps import RESERVED_STEP_KEYS, FlowStep, StepReferenceError, _declaration
 from recordstream.items import Record
@@ -92,6 +95,10 @@ class Subgraph:
     FLOW_SUBGRAPH: ClassVar[bool] = True
     #: The node a graph's drawing makes of it (its category, ``op``, would say an op).
     node_kind: ClassVar[str] = "subgraph"
+    #: Whether the class needs ONE record back from its inside — a subclass running the inside once per channel and
+    #: gathering what each made sets it, and an expanding inner op is then refused when the inside is parsed. A plain
+    #: subgraph holding one expands itself (:attr:`EXPANDS`).
+    ONE_RECORD: ClassVar[bool] = False
 
     def __init__(self, steps: Optional[Steps] = None, result: str = "") -> None:
         # Stores only: parsing BUILDS the inner ops (a marker is a construction), so it waits for first use.
@@ -142,11 +149,11 @@ class Subgraph:
                 "subgraph — a step inside a subgraph reads only the record the subgraph receives and the steps "
                 f"before it inside (the steps are: {names})"
             ) from missing
-        for step in parsed:
+        for step in parsed if type(self).ONE_RECORD else ():
             if step.op is not None and _op_expands(step.op):
                 raise TypeError(
-                    f"Subgraph: step {step.name!r} ({type(step.op).__name__}) is a 1→N expanding op, and a "
-                    "subgraph returns one record per record it receives — move the step out of the subgraph"
+                    f"{type(self).__name__}: step {step.name!r} ({type(step.op).__name__}) is a 1→N expanding op, "
+                    "and this subgraph needs one record back for each run of its steps — move the step out of it"
                 )
         return parsed, output
 
@@ -168,8 +175,29 @@ class Subgraph:
             self._readers = _result_readers(steps, output)
         return self._readers
 
-    def __call__(self, record: Record) -> Optional[Record]:
-        """Run the inner steps on ``record`` on the engine's kernel; ``None`` = an inner step dropped it."""
+    @property
+    def EXPANDS(self) -> bool:  # noqa: N802 — the engine's expansion mark (recordstream.core.families._op_expands)
+        """Whether an inner op expands 1→N: the subgraph then hands on every record its result step ends with, as an
+        expanding op of its own. Read off the parsed inner ops (a nested expanding subgraph counts); a subgraph whose
+        inside does not parse (no steps, a refusal) does not expand — the refusal is raised where it is opened."""
+        try:
+            steps = self.flow_steps
+        except (ValueError, TypeError):  # no steps, or a broken inside: refused where the subgraph is opened, located
+            return False
+        return any(step.op is not None and _op_expands(step.op) for step in steps)
+
+    def __call__(self, record: Record) -> Any:
+        """Run the inner steps on ``record`` on the engine's kernel: the one record of the result step (``None`` = an
+        inner step dropped it) — or, where an inner op expands (:attr:`EXPANDS`), every record it ends with, as a list.
+        Typed ``Any``: which of the two comes back is known only once the inside is read."""
+        if self.EXPANDS:
+            steps, output = self._ensure()
+            return run_steps_multi(record, steps, output, self.readers)
+        return self.run_one(record)
+
+    def run_one(self, record: Record) -> Optional[Record]:
+        """Run the inner steps on ``record`` and hand back the ONE record of the result step (``None`` = an inner step
+        dropped it) — what a subclass running its inside once per channel calls; an expanding inner op raises here."""
         steps, output = self._ensure()
         return run_steps(record, steps, output, self.readers)
 

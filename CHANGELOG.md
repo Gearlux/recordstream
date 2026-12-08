@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **A pipeline may split a record.** A `Subgraph` — and so a `PipelineFile` — holding a 1→N expanding step expands
+  itself (`EXPANDS`): it hands on every record its result step ends with, and the steps after it run once per part.
+  A subclass that needs one record back from its inside (`ONE_RECORD = True`) still refuses such a step and calls
+  `run_one` ([docs/graph.md](docs/graph.md)).
 - **A traced node's whole snapshot, and a record drawn by a view as a PNG.** `Tracer.snapshot(node, side)` answers the
   record a node received or handed on (`value` reads one entry of it); `views.drawn_png(view, record, size=, shown=, picture=)`
   draws it by a drawing view in the reader's steps and answers the PNG with the payload (`picture=False`: its

@@ -51,6 +51,7 @@ from tests._subgraph_ops import (
     SgMaskFraction,
     SgPut,
     SgRaiseBright,
+    SgSplit,
     demo_pixels,
     demo_record,
 )
@@ -248,25 +249,16 @@ class TestRefusedBeforeTheFirstRecord:
         )
         assert message.endswith(f"(at {path}:3:9)")
 
-    def test_an_expanding_inner_op(self, tmp_path: Path) -> None:
-        # critic §2.8: `expand/inline.yaml` died at the first record with the kernel's TypeError
-        text = f"""flow:
-  fan:
-    op: {SUBGRAPH}
-      steps:
-        split: {{op: !class:{OPS}.SgSplit {{parts: 2}}}}
-        stamp: {{op: !class:{OPS}.SgStamp {{key: stamp, value: 1.0}}}}
-  grey: {{op: !class:{OPS}.SgCount {{label: after}}}}
-outputs: grey
-"""
-        graph = FlowGraph.from_yaml(str(_write(tmp_path, text)), source=[demo_record()])
+    def test_a_subclass_needing_one_record_refuses_an_expanding_inner_op(self) -> None:
+        class Looped(Subgraph):
+            ONE_RECORD = True
+
         with pytest.raises(TypeError) as refused:
-            graph.collect()
-        assert str(refused.value).startswith(
-            "flow step 'fan' (a subgraph): Subgraph: step 'split' (SgSplit) is a 1→N expanding op, and a "
-            "subgraph returns one record per record it receives — move the step out of the subgraph"
+            Looped(steps={"split": SgSplit(parts=2)}).flow_steps
+        assert str(refused.value) == (
+            "Looped: step 'split' (SgSplit) is a 1→N expanding op, and this subgraph needs one record back for each "
+            "run of its steps — move the step out of it"
         )
-        assert SgCount.counts == {}
 
     def test_an_inner_from_naming_an_outer_step(self, tmp_path: Path) -> None:
         text = f"""flow:
@@ -863,3 +855,42 @@ class TestTheStreamedRouteNamesTheMember:
         with pytest.raises(ValueError, match=rf"^Stream.ops\[{where}\] \(a subgraph\): Subgraph: result 'nosuch'"):
             list(Stream(source=[demo_record(), demo_record()], ops=ops))
         assert SgCount.counts == {}
+
+
+class TestAnExpandingInside:
+    """An inner op that splits a record makes the subgraph split it: it hands on every record its result ends with."""
+
+    def test_the_steps_after_the_split_run_once_per_part_inside_and_after(self, tmp_path: Path) -> None:
+        text = f"""flow:
+  fan:
+    op: {SUBGRAPH}
+      steps:
+        split: {{op: !class:{OPS}.SgSplit {{parts: 3}}}}
+        stamp: {{op: !class:{OPS}.SgStamp {{key: stamp, value: 1.0}}}}
+  after: {{op: !class:{OPS}.SgCount {{label: after}}}}
+outputs: after
+"""
+        records = FlowGraph.from_yaml(str(_write(tmp_path, text)), source=[demo_record()]).collect()
+        assert [(one["part"], one["stamp"]) for one in records] == [(0, 1.0), (1, 1.0), (2, 1.0)]
+        assert SgCount.counts == {"after": 3}
+
+    def test_it_says_it_expands_and_one_without_such_a_step_does_not(self) -> None:
+        assert Subgraph(steps={"split": SgSplit(parts=2)}).EXPANDS is True
+        assert Subgraph(steps={"count": SgCount()}).EXPANDS is False
+        assert Subgraph().EXPANDS is False
+
+    def test_a_nested_expanding_subgraph_makes_the_outer_one_expand(self) -> None:
+        inner = Subgraph(steps={"split": SgSplit(parts=2)})
+        outer = Subgraph(steps={"inner": inner, "count": SgCount(label="outer")})
+        assert outer.EXPANDS is True
+        assert [one["part"] for one in outer({"x": 1})] == [0, 1]  # type: ignore[union-attr]
+        assert SgCount.counts == {"outer": 2}
+
+    def test_run_one_refuses_an_expanding_inside(self) -> None:
+        with pytest.raises(TypeError, match="1→N expanding op"):
+            Subgraph(steps={"split": SgSplit(parts=2)}).run_one({})
+
+    def test_a_tracer_runs_it_and_ends_with_every_part(self) -> None:
+        graph = FlowGraph(flow={"fan": Subgraph(steps={"split": SgSplit(parts=2)}), "count": SgCount(label="t")})
+        tracer = Tracer(graph).run({"x": 1})
+        assert [one["part"] for one in tracer.result] == [0, 1]

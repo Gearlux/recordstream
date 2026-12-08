@@ -39,6 +39,34 @@ def file(tmp_path: Path) -> str:
     return str(path)
 
 
+SPLITTING = """# pipeline: split and add — each record split in parts, a number added to each part's `x`
+parts: 2           # how many parts
+amount: 1          # what is added to each
+flow:
+  split: !class:tests._subgraph_ops.SgSplit
+    parts: !ref:parts
+  add: !class:tests.test_pipeline_file.AddField
+    amount: !ref:amount
+"""
+
+
+class TestAPipelineHoldingASplit:
+    """A pipeline holding a step that splits a record is a splitting step itself: it hands on every part."""
+
+    def test_used_in_a_stream_it_hands_on_every_part_through_the_steps_after_it(self, tmp_path: Path) -> None:
+        from recordstream import Stream
+
+        path = tmp_path / "split.yaml"
+        path.write_text(SPLITTING)
+        step = PipelineFile(file=str(path), settings={"parts": 3, "amount": 5})
+        assert step.EXPANDS is True
+        records = list(Stream(source=[{"x": 0}], ops=[step, AddField(amount=1)]))
+        assert [(one["part"], one["x"]) for one in records] == [(0, 6), (1, 6), (2, 6)]
+
+    def test_a_pipeline_without_one_does_not_split(self, file: str) -> None:
+        assert PipelineFile(file=file).EXPANDS is False
+
+
 def test_the_file_says_what_it_is_and_which_settings_it_has(file: str) -> None:
     assert pipeline_said(file) == ("add twice", "a number added to `x`, two times")
     assert pipeline_settings(file) == {"amount": 1}
@@ -139,9 +167,7 @@ class TestItsInsideInAGraph:
         assert (amount.value, amount.ref) == (3, "amount")
         assert graph.model.problems == []
 
-    def test_every_edit_of_a_step_inside_is_refused_and_the_file_stays_as_it_was(
-        self, graph: Any, file: str
-    ) -> None:
+    def test_every_edit_of_a_step_inside_is_refused_and_the_file_stays_as_it_was(self, graph: Any, file: str) -> None:
         for edit in (
             lambda: graph.set_param("add/second", "amount", 9),
             lambda: graph.remove_step("add/second"),

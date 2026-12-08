@@ -491,11 +491,14 @@ class TestAStructuralRefusalCarriesTheTracersWhere:
         with pytest.raises(ValueError, match=r"^Stream.ops\[0\] \(a subgraph\): Subgraph: result 'nosuch'"):
             Tracer(stream).names
 
-    def test_an_expanding_inner_op_keeps_its_kind(self) -> None:
+    def test_an_expanding_inner_op_of_a_one_record_subgraph_keeps_its_kind(self) -> None:
         from tests._subgraph_ops import SgSplit
 
-        graph = FlowGraph(flow={"prep": Subgraph(steps={"split": SgSplit()})})
-        with pytest.raises(TypeError, match=r"^fan.yaml: flow step 'prep' \(a subgraph\): Subgraph: step 'split'"):
+        class Looped(Subgraph):
+            ONE_RECORD = True
+
+        graph = FlowGraph(flow={"prep": Looped(steps={"split": SgSplit()})})
+        with pytest.raises(TypeError, match=r"^fan.yaml: flow step 'prep' \(a subgraph\): Looped: step 'split'"):
             Tracer(graph, where="fan.yaml").check({})
 
 
