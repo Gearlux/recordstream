@@ -176,6 +176,7 @@ class DatasetProcessor(ProgressReporting):
         stream = _within(stream, _start_index(self.start, sink), self.stop)
         total = _stream_total(stream)
         desc = self.progress_desc or "DatasetProcessor"
+        unfit = ""
         if workers == "auto":
             # ``auto`` picks: a stream that cannot be built on workers is built here, as ``workers: 1`` builds it. A
             # count that was asked for is refused instead (:func:`_records_from_workers`).
@@ -183,6 +184,18 @@ class DatasetProcessor(ProgressReporting):
             if unfit:
                 logger.info(f"workers: auto → the running process ({unfit})")
                 workers = 1
+        if workers == 1:  # the records are built here, one at a time: one process, told once
+            self._report_workers(
+                {
+                    "asked": self.workers if self.workers == "auto" else int(self.workers),
+                    "workers": 1,
+                    "building": 1,
+                    "processes": 0,
+                    "limit": "in_process",
+                    "reason": unfit or "workers: 1",
+                    "cores": os.cpu_count() or 1,
+                }
+            )
         records: Iterable[Any] = stream if workers == 1 else _records_from_workers(stream, workers, self)
         iterator = self._wrap_progress(records, total)
         stopped = False  # a caller's stop request, read after each record (ProgressReporting.set_stop_request)
@@ -216,6 +229,7 @@ class DatasetProcessor(ProgressReporting):
             _close(iterator)
             logger.info(f"Processed {len(results)} records.")
 
+        self._report_workers(None)  # its last record built: no process builds one any more
         stopped = stopped or self._stop_requested()  # a stop asked while the run was paused ends the records
         logger.info("Stopped as asked: what was written is kept." if stopped else "Processing complete.")
 
@@ -400,7 +414,8 @@ def _records_from_workers(
     the memory again every :data:`_MONITOR_SECONDS`, warns every :data:`_PAUSE_WARNING_SECONDS`, and goes on when the
     free memory is back over the reserve.
 
-    ``host`` is the run the records are built for: it is told of a pause and of its end
+    ``host`` is the run the records are built for: it is told how many records may build and how many do, whenever
+    that changes (:meth:`~recordstream.runnable.ProgressReporting.set_workers_listener`), of a pause and of its end
     (:meth:`~recordstream.runnable.ProgressReporting.set_pause_listener`), asked which reserve to keep
     (:meth:`~recordstream.runnable.ProgressReporting.set_reserve_request` — a lower one lets a paused run go on),
     and asked while paused whether to stop: a paused run that is told to stop ends its records there.
@@ -431,6 +446,7 @@ def _records_from_workers(
     paused_at: Optional[float] = None  # when the run paused: under the reserve with no record building
     warned_at = 0.0  # when the pause was last said
     kept_reserve: Optional[int] = None  # the reserve last kept: a caller may lower it while the run goes
+    told_workers: Optional[Dict[str, Any]] = None  # what the host was told last of the workers
     next_index = 0
     try:
         while next_index < count or waiting:
@@ -469,6 +485,21 @@ def _records_from_workers(
                 waiting.append((next_index, pool.submit(_build, next_index)))
                 next_index += 1
                 running += 1
+            now_workers: Dict[str, Any] = {
+                "asked": workers,
+                "workers": plan.workers,
+                "building": running,
+                # counted after the hand-out: the pool starts a process as a record is handed to it, so the reading
+                # taken before would trail the records building
+                "processes": len(_worker_pids(pool)),
+                "limit": plan.limit,
+                "cores": plan.cores,
+            }
+            if governor.measured:
+                now_workers["record_cores"] = round(plan.record_cores, 2)
+            if host is not None and now_workers != told_workers:
+                host._report_workers(now_workers)
+                told_workers = now_workers
             held = next_index < count and reading.available < reserve
             memory = f"Memory: {gigabytes(reading.available)} free, under the {gigabytes(reserve)} reserve"
             if held and running == 0:  # no record to wait for: only the machine's memory coming back moves the run

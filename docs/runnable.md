@@ -194,6 +194,12 @@ Orthogonal to entry points, a runnable may inherit two stateless mixins:
   answering a lower one; `how=` beside it is a mapping saying how the caller resumes a paused run, told with the
   pause as its `resume`. A paused run still asks the stop question, and ends there on yes. The workflow classes
   hand both to the step they run.
+  A run that builds records says in how many processes: `set_workers_listener(told)` is called with a mapping —
+  `asked` (the `workers` setting), `workers` (how many records may build at once now), `building` (how many do),
+  `limit` (what decided `workers`: `measuring`, `ceiling`, `memory`, `cores`, `gpu`, or `in_process` with its
+  `reason` for a run built in its own process), `processes` (the worker processes started), `cores` (the
+  machine's) and, once a record was measured, `record_cores` — whenever one of them changes, and with `None` once
+  the last record is built. The workflow classes hand it to the step they run too.
 
 Pins: `tests/test_runnable.py` / `tests/test_entrypoint.py` / `tests/test_stop_request.py`.
 
@@ -302,7 +308,8 @@ A run paused for good is the person's to move: free memory on the machine, stop 
 reserve. A program that started the run does the last two through the run's hooks (`set_stop_request`,
 `set_reserve_request`, above), and is told of the pause through `set_pause_listener`. A run kept by a
 `RunStatus` says its pause in its status file too (`paused`, what the step told, gone once it goes on), so a
-reader that did not start the run — it runs in a terminal — sees it.
+reader that did not start the run — it runs in a terminal — sees it. It says its workers there the same way
+(`workers`, what the step told `set_workers_listener`, gone once the last record is built).
 
 A run started with `recordstream run` in a terminal is resumed there (`recordstream.terminal`). When it pauses,
 one line says what Enter does; Enter halves the reserve the run is paused under, and a run still under the

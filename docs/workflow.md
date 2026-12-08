@@ -76,6 +76,7 @@ runnable: !class:recordstream.workflow.RunStatus
 | the run starts | `running` | `started`, `pid`, `host` |
 | while it goes, about once a second | `running` | `records` done, `total` |
 | the step waits for the machine (free memory) | `running` | `paused`: the free bytes, the reserve, the record not started, the seconds so far; gone once it goes on |
+| while the step builds records | `running` | `workers`: how many may build at once, how many do, what decided it, the processes started and the machine's cores; at once when the count changes, gone once the last record is built |
 | the step returns | `success` | `records`, `ended` |
 | the step raises | `failed` | `reason`; the error is raised again |
 | the run is asked to stop, or interrupted from the keyboard | `stopped` | `records` so far |

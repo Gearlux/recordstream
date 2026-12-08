@@ -11,6 +11,13 @@ All notable changes to this project are documented here. The format follows
   record a node received or handed on (`value` reads one entry of it); `views.drawn_png(view, record, size=, shown=)`
   draws it by a drawing view in the reader's steps and answers the PNG with the payload
   ([docs/trace.md](docs/trace.md), [docs/views.md](docs/views.md)).
+- **A run says how many processes build its records.** `ProgressReporting.set_workers_listener` is told, whenever
+  it changes, how many records a `DatasetProcessor` may build at once (`workers`), how many build now
+  (`building`), what decided the count (`limit`: measuring, the ceiling, memory, cores, the GPU, or `in_process`
+  with its `reason`), the worker processes started and the machine's cores — and `None` once the last record is
+  built. A `RunStatus` keeps it in its status file as `workers` while the step builds, so a reader that did not
+  start the run sees it; the workflow classes hand the listener to their step
+  ([docs/runnable.md](docs/runnable.md)).
 - **A paused run tells its caller, and takes a lower reserve from it.** `ProgressReporting.set_pause_listener`
   is told what a run waits for while a `DatasetProcessor` on workers is paused for memory (the free memory, the
   reserve, the record not started, the seconds so far) and `None` once it goes on;

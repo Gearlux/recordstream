@@ -1856,6 +1856,11 @@ on 64 GB, drove an 18 GB machine past 80 GB).
   (a half, a fixed number) is the caller's rule, never the processor's. `recordstream run` in a terminal is such
   a caller (`recordstream.terminal`): Enter halves the reserve a paused run is under, and the run tells with its
   pause how it is resumed (`resume`, the `how` handed in with the reserve question), so its status file says it.
+- **The count is told, not only logged.** How many records may build at once moves with the memory while a run
+  goes, so a reader asking "how many processes build this run now?" needs the count as it is, not the log's first
+  plan: the run tells `ProgressReporting.set_workers_listener` the planned count, the records building, what
+  decided the count and the machine's cores whenever one of them changes, and `RunStatus` keeps it in the status
+  file (`workers`), so a run in a terminal is seen too. A run built in its own process says so, with why.
 - **The loop waits only on the records still building.** Waiting on every record handed out made
   `wait(FIRST_COMPLETED)` return at once whenever a record built ahead of the first was done: measured, 729 407
   plans asked in 9.6 s and 1.2 records built at a time on 8 workers.

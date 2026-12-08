@@ -63,6 +63,15 @@ StopRequest = Callable[[], bool]
 #: question said so) — and ``None`` once the run goes on.
 PauseListener = Callable[[Optional[Mapping[str, Any]]], None]
 
+#: What a caller is told of the processes a run builds its records in: a JSON-safe mapping — ``asked`` (the run's
+#: ``workers`` setting: ``"auto"`` or a count), ``workers`` (how many records may build at once now), ``building``
+#: (how many build now), ``limit`` (what decided ``workers``: ``measuring``, ``ceiling``, ``memory``, ``cores``,
+#: ``gpu``, or ``in_process`` for a run that builds its records in its own process, with the ``reason``),
+#: ``processes`` (the worker processes started), ``cores`` (the machine's) and, once a record was measured,
+#: ``record_cores`` (the most cores one record kept busy) — told again whenever one of them changes, and ``None``
+#: once the run built its last record.
+WorkersListener = Callable[[Optional[Mapping[str, Any]]], None]
+
 #: The question a caller hands a run whose memory reserve it may lower: ``() -> Optional[int]``, the free bytes the
 #: run must leave the machine, ``None`` for the run's own reserve.
 ReserveRequest = Callable[[], Optional[int]]
@@ -172,6 +181,29 @@ class ProgressReporting:
             listener(pause)
         except Exception:  # noqa: BLE001 - telling of a pause must never break the run
             logger.debug("pause listener raised; ignoring", exc_info=True)
+
+    #: Set by the executor via :meth:`set_workers_listener`; ``None`` ⇒ nobody is told of the workers (the log says
+    #: what decided their count).
+    _workers_listener: Optional[WorkersListener] = None
+
+    def set_workers_listener(self, listener: Optional[WorkersListener]) -> None:
+        """Hand the run (or clear, with ``None``) who it tells of the processes it builds its records in: a mapping
+        of how many build and what decided it, again whenever that changes, and ``None`` once it built its last
+        record (:data:`WorkersListener`). Idempotent."""
+        self._workers_listener = listener
+
+    def _report_workers(self, workers: Optional[Mapping[str, Any]]) -> None:
+        """Tell the injected listener of the run's workers, or (``None``) that it built its last record; no-op when
+        unset.
+
+        Never raises — a broken listener must never break the run."""
+        listener = self._workers_listener
+        if listener is None:
+            return
+        try:
+            listener(workers)
+        except Exception:  # noqa: BLE001 - telling of the workers must never break the run
+            logger.debug("workers listener raised; ignoring", exc_info=True)
 
     #: Set by the executor via :meth:`set_reserve_request`; ``None`` ⇒ the run keeps its own memory reserve.
     _reserve_request: Optional[ReserveRequest] = None
@@ -308,6 +340,7 @@ __all__ = [
     "ReserveRequest",
     "RunnableTask",
     "TorchRunner",
+    "WorkersListener",
     "entrypoint",
     "entrypoint_tasks",
     "run_entrypoint",

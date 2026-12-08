@@ -115,6 +115,7 @@ def _run(
     pause_listener: Any = None,
     reserve_request: Any = None,
     stop_request: Any = None,
+    workers_listener: Any = None,
     **kwargs: Any,
 ) -> ListSink:
     sink = ListSink()
@@ -124,6 +125,7 @@ def _run(
     processor.set_pause_listener(pause_listener)
     processor.set_reserve_request(reserve_request)
     processor.set_stop_request(stop_request)
+    processor.set_workers_listener(workers_listener)
     processor.run()
     return sink
 
@@ -358,6 +360,92 @@ class TestAuto:
             for line in seen
             if line.startswith("workers:")
         )
+
+
+class TestWhoIsToldOfTheWorkers:
+    """A run tells who listens how many records may build at once, how many do and what decided it — whenever that
+    changes — and ``None`` once it built its last record."""
+
+    @pytest.mark.usefixtures("step_pool")
+    def test_auto_tells_the_measuring_worker_then_the_count_the_memory_holds(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """13 GB free − 2 GB reserve, records of 4 GB × 1.25: one worker measures, then two build at once."""
+        monkeypatch.setattr(processing, "measure", _costs(memory=4, footprint=0.5, cores=1.5))
+        monkeypatch.setattr(processing, "read_memory", _machine(13))
+        told: List[Optional[Dict[str, Any]]] = []
+        sink = _run("auto", source=IndexedRecords(count=8), workers_listener=told.append)
+        assert len(sink.records) == 8
+        assert told[-1] is None and None not in told[:-1]
+        first, *rest = told[:-1]
+        assert first == {
+            "asked": "auto",
+            "workers": 1,
+            "building": 1,
+            "processes": 0,
+            "limit": "measuring",
+            "cores": os.cpu_count(),
+        }
+        assert {(said["workers"], said["limit"]) for said in rest if said} == {(2, "memory")}
+        assert {said["record_cores"] for said in rest if said} == {1.5}
+        assert max(said["building"] for said in rest if said) == 2
+        assert all(said["building"] <= said["workers"] for said in told[:-1] if said)
+
+    @pytest.mark.usefixtures("step_pool")
+    def test_a_count_asked_for_is_told_as_asked(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(processing, "measure", _costs())
+        told: List[Optional[Dict[str, Any]]] = []
+        _run(3, source=IndexedRecords(count=6), workers_listener=told.append)
+        assert told[0] is not None and (told[0]["asked"], told[0]["workers"], told[0]["limit"]) == (3, 3, "ceiling")
+        assert max(said["building"] for said in told if said) == 3
+
+    def test_a_run_in_its_own_process_is_told_once_with_why(self) -> None:
+        told: List[Optional[Dict[str, Any]]] = []
+        _run(1, source=IndexedRecords(count=3), workers_listener=told.append)
+        assert told == [
+            {
+                "asked": 1,
+                "workers": 1,
+                "building": 1,
+                "processes": 0,
+                "limit": "in_process",
+                "reason": "workers: 1",
+                "cores": os.cpu_count(),
+            },
+            None,
+        ]
+
+    def test_auto_on_a_stream_workers_cannot_build_says_why_it_builds_here(self) -> None:
+        told: List[Optional[Dict[str, Any]]] = []
+        _run("auto", source=OnlyIterable(), workers_listener=told.append)
+        assert told[0] is not None and (told[0]["asked"], told[0]["limit"]) == ("auto", "in_process")
+        assert "cannot be indexed" in told[0]["reason"]
+        assert told[-1] is None
+
+    def test_real_workers_are_told_with_a_process_for_every_record_building(self) -> None:
+        """The processes are counted after the records are handed out: never fewer than the records building."""
+        told: List[Optional[Dict[str, Any]]] = []
+        sink = _run(2, source=IndexedRecords(count=6), workers_listener=told.append)
+        assert len(sink.records) == 6
+        building = [said for said in told if said and said["building"]]
+        assert building and all(said["processes"] >= said["building"] for said in building)
+
+    @pytest.mark.usefixtures("step_pool")
+    def test_a_workflow_hands_its_step_who_listens_to_the_workers(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+    ) -> None:
+        from recordstream.workflow import RunStatus, Sequence
+
+        monkeypatch.setattr(processing, "measure", _costs())
+        told: List[Any] = []
+        sink = ListSink()
+        SINKS.append(sink)
+        step = DatasetProcessor(stream=Stream(source=IndexedRecords(count=3)), sink=sink, workers=2)
+        run = RunStatus(step=Sequence(steps=[step]), path=str(tmp_path / "status.json"))
+        run.set_workers_listener(told.append)
+        run.run()
+        assert len(sink.records) == 3
+        assert told[0]["asked"] == 2 and told[-1] is None
 
 
 class TestTheMemoryGuard:
