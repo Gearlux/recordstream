@@ -95,9 +95,9 @@ def _with_settings(node: Any, values: Mapping[str, Any], folder: Path) -> Any:  
         return copy.deepcopy(value)
     if isinstance(node, _ConfluidFluid):
         node.kwargs = {key: _with_settings(value, values, folder) for key, value in node.kwargs.items()}
-        inner = node.kwargs.get("file")
-        if _is_pipeline(node) and isinstance(inner, str) and inner and "://" not in inner:
-            node.kwargs["file"] = str(folder / inner)  # an absolute path stays itself
+        named = node.kwargs.get("file")
+        if _is_pipeline(node) and isinstance(named, str) and named and "://" not in named:
+            node.kwargs["file"] = str(folder / named)  # an absolute path stays itself
         return node
     if isinstance(node, Mapping):
         return {key: _with_settings(value, values, folder) for key, value in node.items()}
