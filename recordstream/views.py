@@ -100,7 +100,10 @@ def _overlay(name: str, boxes: Boxes, canvas: Tuple[int, int], size: Tuple[int, 
     """The set ``boxes`` (entry ``name``, stated in ``canvas``) lying on a picture of ``size``, both ``(H, W)``."""
     stated = np.asarray(_numpy(boxes.boxes), dtype=np.float64).reshape(-1, 4)
     into: FrameMap = IDENTITY if canvas == size else (size[1] / canvas[1], size[0] / canvas[0], 0.0, 0.0)
-    return Overlay(name=name, boxes=stated, canvas=canvas, into=into, columns=_columns(boxes, len(stated)))
+    classes = list(boxes.classes) if boxes.classes else None
+    return Overlay(
+        name=name, boxes=stated, canvas=canvas, into=into, columns=_columns(boxes, len(stated)), classes=classes
+    )
 
 
 def _extremes(plane: np.ndarray) -> Tuple[float, float]:
@@ -437,6 +440,8 @@ def drawn_png(
         record: The record; it is left as it is.
         size: The ``(width, height)`` the drawing may take, in cells.
         shown: Which overlays (sets of boxes, masks) are drawn on the PNG — asked of each; ``None`` draws every one.
+            Each box is drawn in its type's colour among ALL the record's sets (``Raster.box_colours``), so a set
+            left out changes no other's colours.
         picture: Whether the drawing itself lies under them; ``False`` draws the overlays shown on black, a picture
             of the same size — what lies on a spectrogram, without the spectrogram.
     """
@@ -450,7 +455,9 @@ def drawn_png(
         black = np.zeros((*raster.data.shape[:2], 3), dtype=np.uint8)
         drawn = replace(drawn, data=black, kind="picture", low=None, high=None)
     out = io.BytesIO()
-    PILImage.fromarray(drawn.outlined(drawn.tinted(drawn.rgb(view.colormap)))).save(out, format="PNG", compress_level=1)
+    coloured = drawn.tinted(drawn.rgb(view.colormap))
+    # in the whole drawing's colours: a layer left out changes no other's
+    PILImage.fromarray(drawn.outlined(coloured, raster.box_colours())).save(out, format="PNG", compress_level=1)
     return Drawn(png=out.getvalue(), raster=raster)
 
 

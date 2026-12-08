@@ -143,6 +143,13 @@ All notable changes to this project are documented here. The format follows
   refused at its `file:line:col`.
 
 ### Changed
+- **A box is outlined in its TYPE's colour, never its set's.** `Raster.box_colours()` answers
+  `{set: {label: colour}}`: a class id (and a name the set's `classes` hold) is its mask class's colour
+  (`MASK_COLOURS`), any other name a colour of the new `LABEL_COLOURS` (eighteen) by a hash of its text, so a type
+  keeps its colour from record to record; two names that hash alike in one picture are told apart. A box without a
+  label keeps its set's colour (`BOX_COLOURS`). `outlined(rgb, colours=)` draws in the whole drawing's colours, so a
+  set left out (`drawn_png(shown=)`) changes no other's; `Raster.legend()` says what each colour stands for, per set
+  and per mask, in JSON ([docs/views.md](docs/views.md)).
 - **Low memory pauses a run on workers; it never stops it.** `DatasetProcessor` used to end its workers and raise
   `OutOfMemory` when the machine's free memory was under the reserve with at most one record building — one 0.5 s
   reading of the whole machine could end hours of work. Now a record building under the reserve is left to finish,

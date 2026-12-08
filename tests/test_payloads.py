@@ -1,6 +1,7 @@
 """The payloads a drawing view answers with: a raster before it is coloured, and the boxes lying on it."""
 
 import json
+import zlib
 from typing import Any
 
 import numpy as np
@@ -10,6 +11,7 @@ from recordstream.frames import IDENTITY
 from recordstream.ops.image import Colormap, ConvertToImage, value_to_image
 from recordstream.payloads import (
     BOX_COLOURS,
+    LABEL_COLOURS,
     MASK_COLOURS,
     Axis,
     Overlay,
@@ -19,6 +21,7 @@ from recordstream.payloads import (
     Series,
     Table,
     payload_from_json,
+    label_key,
     payload_json,
 )
 
@@ -197,18 +200,18 @@ class TestTheBoxesAreOutlinedOverTheColouredRaster:
         expected[2:6, 3] = BOX_COLOURS[0]
         assert np.array_equal(raster.outlined(raster.rgb()), expected)
 
-    def test_each_set_of_boxes_is_outlined_in_its_own_colour_and_a_mask_in_none(self) -> None:
+    def test_a_set_without_labels_is_outlined_in_its_own_colour_and_a_mask_in_none(self) -> None:
         mask = Overlay(name="mask", boxes=np.zeros((0, 4)), canvas=(12, 16), kind="mask", cells=np.ones((12, 16)))
         truth, found = _boxes("truth", [1, 1, 5, 5]), _boxes("found", [8, 4, 14, 10])
         raster = self._raster((12, 16), truth, mask, found)
-        assert raster.box_colours() == {"truth": BOX_COLOURS[0], "found": BOX_COLOURS[1]}
+        assert raster.box_colours() == {"truth": {None: BOX_COLOURS[0]}, "found": {None: BOX_COLOURS[1]}}
         expected = _ring((12, 16), 1, 1, 4, 4, BOX_COLOURS[0]) + _ring((12, 16), 8, 4, 13, 9, BOX_COLOURS[1])
         assert np.array_equal(raster.outlined(raster.rgb()), expected)
 
     def test_past_the_last_colour_the_colours_come_round_again(self) -> None:
         sets = [_boxes(f"set{index}", [0, 0, 1, 1]) for index in range(len(BOX_COLOURS) + 1)]
         colours = self._raster((4, 4), *sets).box_colours()
-        assert list(colours.values()) == [*BOX_COLOURS, BOX_COLOURS[0]]
+        assert [one[None] for one in colours.values()] == [*BOX_COLOURS, BOX_COLOURS[0]]
 
     def test_a_raster_without_boxes_is_its_colours_as_they_are(self) -> None:
         pixels = np.random.default_rng(4).integers(0, 255, (6, 8, 3), dtype=np.uint8)
@@ -232,6 +235,101 @@ class TestTheBoxesAreOutlinedOverTheColouredRaster:
         raster = self._raster((6, 8), _boxes("found", [1, 1, 3, 3]))
         with pytest.raises(PayloadError, match=r"colours of shape \(8, 6, 3\) — this raster is coloured \(6, 8, 3\)"):
             raster.outlined(np.zeros((8, 6, 3), dtype=np.uint8))
+
+
+def _labelled(name: str, labels: "list[Any]", classes: "list[Any] | None" = None) -> Overlay:
+    """A set of one-cell boxes side by side, one a label."""
+    rows = [[2 * index, 0, 2 * index + 1, 1] for index in range(len(labels))]
+    return Overlay(
+        name=name,
+        boxes=np.array(rows, dtype=np.float64).reshape(-1, 4),
+        canvas=(2, 2 * len(labels)),
+        columns={"label": list(labels)},
+        classes=classes,
+    )
+
+
+class TestEachTypeOfBoxIsOneColour:
+    """A box is outlined in its LABEL's colour, the same in every set and every record — never its set's."""
+
+    def _raster(self, *overlays: Overlay) -> Raster:
+        width = max(overlay.canvas[1] for overlay in overlays)
+        return Raster(data=np.zeros((2, width, 3), dtype=np.uint8), overlays=list(overlays))
+
+    def test_boxes_of_one_set_are_outlined_in_their_types_colours(self) -> None:
+        blocks = _labelled("blocks", ["NR_PDCCH", "NR_SSB", "NR_PDCCH"])
+        raster = self._raster(blocks)
+        colours = raster.box_colours()["blocks"]
+        assert list(colours) == ["NR_PDCCH", "NR_SSB"] and colours["NR_PDCCH"] != colours["NR_SSB"]
+        drawn = raster.outlined(raster.rgb())
+        assert [tuple(drawn[0, column]) for column in (0, 2, 4)] == [
+            colours["NR_PDCCH"],
+            colours["NR_SSB"],
+            colours["NR_PDCCH"],
+        ]
+
+    def test_a_name_is_the_colour_its_text_hashes_to_in_every_record(self) -> None:
+        alone = self._raster(_labelled("bands", ["5GNR"])).box_colours()["bands"]["5GNR"]
+        beside = self._raster(_labelled("bands", ["NR_SSB", "5GNR", "LTE"])).box_colours()["bands"]["5GNR"]
+        assert alone == beside == LABEL_COLOURS[zlib.crc32(b"5GNR") % len(LABEL_COLOURS)]
+
+    def test_a_label_two_sets_hold_is_one_colour(self) -> None:
+        colours = self._raster(_labelled("truth", ["car", "dog"]), _labelled("found", ["dog"])).box_colours()
+        assert colours["truth"]["dog"] == colours["found"]["dog"]
+
+    def test_two_names_that_hash_alike_are_told_apart_the_first_by_name_keeping_its_own(self) -> None:
+        size = len(LABEL_COLOURS)
+        hashes: "dict[int, list[str]]" = {}
+        for index in range(200):
+            hashes.setdefault(zlib.crc32(f"type{index}".encode()) % size, []).append(f"type{index}")
+        first, second = sorted(next(names for names in hashes.values() if len(names) >= 2))[:2]
+        colours = self._raster(_labelled("set", [second, first])).box_colours()["set"]
+        assert colours[first] == LABEL_COLOURS[zlib.crc32(first.encode()) % size]
+        assert colours[second] != colours[first]
+
+    def test_a_class_id_is_its_mask_class_s_colour_and_so_is_a_name_the_set_s_classes_hold(self) -> None:
+        ids = self._raster(_labelled("ids", [0, 3, np.int64(3)])).box_colours()["ids"]
+        assert ids == {0: MASK_COLOURS[0], 3: MASK_COLOURS[3]}
+        named = self._raster(_labelled("named", ["road", "car"], classes=["road", "sky", "car"])).box_colours()
+        assert named["named"] == {"road": MASK_COLOURS[0], "car": MASK_COLOURS[2]}
+
+    def test_a_box_without_a_label_beside_labelled_ones_is_its_set_s_colour(self) -> None:
+        colours = self._raster(_labelled("found", ["cat", None])).box_colours()["found"]
+        assert (
+            colours[None] == BOX_COLOURS[0] and colours["cat"] == LABEL_COLOURS[zlib.crc32(b"cat") % len(LABEL_COLOURS)]
+        )
+
+    def test_the_legend_says_each_type_s_colour_and_each_mask_class_s(self) -> None:
+        mask = Overlay(
+            name="mask", boxes=np.zeros((0, 4)), canvas=(2, 4), kind="mask", cells=np.zeros((2, 4)), classes=["sea"]
+        )
+        mask.columns = {"value": [0]}
+        raster = self._raster(_labelled("blocks", ["NR_SSB", None]), mask)
+        ssb = LABEL_COLOURS[zlib.crc32(b"NR_SSB") % len(LABEL_COLOURS)]
+        assert raster.legend() == {
+            "blocks": [
+                {"label": "NR_SSB", "colour": "#%02x%02x%02x" % ssb},
+                {"label": None, "colour": "#%02x%02x%02x" % BOX_COLOURS[0]},
+            ],
+            "mask": [{"value": 0, "label": "sea", "colour": "#%02x%02x%02x" % MASK_COLOURS[0]}],
+        }
+        json.dumps(raster.legend())
+
+    def test_colours_handed_in_are_the_ones_drawn_so_a_set_left_out_changes_no_other_s(self) -> None:
+        both = self._raster(_labelled("truth", ["cat"]), _labelled("found", ["dog"]))
+        alone = self._raster(_labelled("found", ["dog"]))
+        drawn = alone.outlined(alone.rgb(), both.box_colours())
+        assert tuple(drawn[0, 0]) == both.box_colours()["found"]["dog"]
+        unnamed = self._raster(_boxes("truth", [0, 0, 1, 1]), _boxes("found", [2, 0, 3, 1]))
+        kept = self._raster(_boxes("found", [2, 0, 3, 1]))
+        assert tuple(kept.outlined(kept.rgb(), unnamed.box_colours())[0, 2]) == BOX_COLOURS[1]
+
+    @pytest.mark.parametrize(
+        "label, key",
+        [(None, None), (2, 2), (np.int32(2), 2), (2.0, 2), (-1, "-1"), (1.5, "1.5"), (True, "True"), ("a", "a")],
+    )
+    def test_a_label_is_keyed_as_a_class_id_or_as_its_text(self, label: Any, key: Any) -> None:
+        assert label_key(label) == key
 
 
 def _mask(name: str, cells: "list[list[int]]", values: "list[int] | None" = None) -> Overlay:
