@@ -4,11 +4,11 @@ A summary (type, shape, dtype, range) says that a step ran; a picture says what 
 RASTER: an image, a mask, or any 2-D array of numbers (a spectrogram, a heat map). The drawing itself is
 :func:`recordstream.ops.image.value_to_image`'s — greyscale, quantized by the one quantizer — so a picture here and a
 preview anywhere else agree; this module adds the question "does this value have one", the width, the boxes drawn over
-it and the PNG.
+it — each in its type's colour, as every drawing of recordstream's (``Raster.box_colours``) — and the PNG.
 """
 
 import io
-from typing import Any, Optional, Sequence
+from typing import Any, List, Optional, Sequence, Tuple
 
 import numpy as np
 from PIL import Image as PILImage
@@ -21,8 +21,6 @@ __all__ = ["picture", "pictured"]
 
 #: The planes a 3-D array may hold to be drawn as an image: grey, RGB, RGBA.
 _PLANES = (1, 3, 4)
-#: The outline of a box: a colour a greyscale raster never holds, one pixel wide at any width.
-_BOX_COLOUR = (255, 64, 64)
 #: zlib's fastest level: a 12-megapixel raster is written in a fraction of the default's time, a few percent larger.
 _PNG_LEVEL = 1
 
@@ -47,6 +45,33 @@ def _raster(value: Any) -> Optional[np.ndarray]:  # any record value
 def pictured(value: Any) -> bool:  # any record value
     """Whether ``value`` has a picture: an image, a mask, or a 2-D array of numbers."""
     return _raster(value) is not None
+
+
+def _colours(boxes: Sequence[Boxes]) -> List[List[Tuple[int, int, int]]]:
+    """The colour each box of each set is outlined in: its TYPE's, as recordstream draws every box
+    (``Raster.box_colours`` — one colour per label, the same in every set and record; a box without a label in its
+    set's). A colour a grey picture may hold itself (a grey, white) is its set's instead, so an outline is never lost
+    in the picture under it."""
+    from recordstream.payloads import BOX_COLOURS, Overlay, Raster, _labels_of
+    from recordstream.views import _columns  # the one reading of a set's labels; imported at use, as the renderer
+
+    overlays = [
+        Overlay(
+            name=str(index),
+            boxes=_corners(held),
+            canvas=(1, 1),
+            columns=_columns(held, len(_corners(held))),
+            classes=list(held.classes) if held.classes else None,
+        )
+        for index, held in enumerate(boxes)
+    ]
+    colours = Raster(data=np.zeros((1, 1), dtype=np.uint8), overlays=overlays).box_colours()
+    drawn = []
+    for place, overlay in enumerate(overlays):
+        own = BOX_COLOURS[place % len(BOX_COLOURS)]
+        types = [colours[overlay.name][key] for key in _labels_of(overlay, len(overlay.boxes))]
+        drawn.append([own if colour[0] == colour[1] == colour[2] else colour for colour in types])
+    return drawn
 
 
 def _corners(boxes: Boxes) -> np.ndarray:
@@ -83,11 +108,14 @@ def picture(value: Any, *, width: Optional[int] = None, boxes: Sequence[Boxes] =
         drawn = drawn.resize((width, max(1, round(drawn.height * scale))), PILImage.Resampling.BILINEAR)
     outlined = False
     pen = ImageDraw.Draw(drawn)
-    for held in boxes:
-        for x0, y0, x1, y1 in _corners(held):
+    if boxes and drawn.mode != "RGB":
+        drawn = drawn.convert("RGB")  # a grey raster takes coloured outlines
+        pen = ImageDraw.Draw(drawn)
+    for held, colours in zip(boxes, _colours(boxes) if boxes else []):
+        for (x0, y0, x1, y1), colour in zip(_corners(held), colours):
             # half-open pixel boxes: the last pixel INSIDE is x1 - 1, y1 - 1
             right, bottom = max(x0, x1 - 1) * scale, max(y0, y1 - 1) * scale
-            pen.rectangle((x0 * scale, y0 * scale, right, bottom), outline=_BOX_COLOUR, width=1)
+            pen.rectangle((x0 * scale, y0 * scale, right, bottom), outline=colour, width=1)
             outlined = True
     if not outlined and raster.ndim == 2:
         drawn = drawn.convert("L")  # a grey raster is one plane on the wire: a third of the bytes

@@ -150,6 +150,9 @@ All notable changes to this project are documented here. The format follows
   label keeps its set's colour (`BOX_COLOURS`). `outlined(rgb, colours=)` draws in the whole drawing's colours, so a
   set left out (`drawn_png(shown=)`) changes no other's; `Raster.legend()` says what each colour stands for, per set
   and per mask, in JSON ([docs/views.md](docs/views.md)).
+- **A traced entry's picture (`Tracer.picture`) outlines each box in its type's colour** too, as every drawing of
+  recordstream's, in place of one red for every box; a type drawn grey or white there is its set's colour, so a grey
+  picture never hides it ([docs/trace.md](docs/trace.md)).
 - **Low memory pauses a run on workers; it never stops it.** `DatasetProcessor` used to end its workers and raise
   `OutOfMemory` when the machine's free memory was under the reserve with at most one record building — one 0.5 s
   reading of the whole machine could end hours of work. Now a record building under the reserve is left to finish,

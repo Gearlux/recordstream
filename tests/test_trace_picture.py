@@ -130,6 +130,48 @@ class TestThePicture:
         assert _read(picture(Image(pixels), boxes=[boxes])).convert("RGB").getpixel((20, 20)) != (0, 0, 0)
 
 
+class TestEachBoxIsItsTypesColour:
+    """The run tab's picture outlines each box in its TYPE's colour, as every drawing of recordstream's: one colour
+    per label, the same in every set; a box without one in its set's colour."""
+
+    PIXELS = np.zeros((40, 80, 3), dtype=np.uint8)
+
+    def _at(self, *boxes: Boxes, x: int = 0, y: int = 0) -> Tuple[int, int, int]:
+        return _read(picture(Image(self.PIXELS), boxes=list(boxes))).convert("RGB").getpixel((x, y))
+
+    def test_two_types_in_one_set_are_two_colours_and_a_type_two_sets_hold_is_one(self) -> None:
+        from recordstream.payloads import Overlay, Raster
+
+        held = Boxes(boxes=[[0, 0, 10, 10], [20, 0, 30, 10]], labels=["car", "dog"], canvas=(40, 80))
+        other = Boxes(boxes=[[40, 0, 50, 10]], labels=["dog"], canvas=(40, 80))
+        car, dog, again = self._at(held, other), self._at(held, other, x=20), self._at(held, other, x=40)
+        assert car != dog and dog == again
+        types = Raster(
+            data=np.zeros((1, 1), dtype=np.uint8),
+            overlays=[Overlay(name="0", boxes=np.zeros((2, 4)), canvas=(1, 1), columns={"label": ["car", "dog"]})],
+        ).box_colours()["0"]
+        assert (car, dog) == (types["car"], types["dog"])  # recordstream's colours, never the picture's own
+
+    def test_a_class_id_is_named_through_the_set_s_classes(self) -> None:
+        from recordstream.payloads import MASK_COLOURS
+
+        held = Boxes(boxes=[[0, 0, 10, 10]], labels=[2], classes=["road", "sky", "car"], canvas=(40, 80))
+        assert self._at(held) == MASK_COLOURS[2]
+
+    def test_a_box_without_a_label_and_a_type_drawn_grey_or_white_are_the_set_s_colour(self) -> None:
+        import zlib
+
+        from recordstream.payloads import BOX_COLOURS, LABEL_COLOURS
+
+        assert self._at(Boxes(boxes=[[0, 0, 10, 10]], canvas=(40, 80))) == BOX_COLOURS[0]
+        white = next(
+            name
+            for name in (f"type{index}" for index in range(500))
+            if LABEL_COLOURS[zlib.crc32(name.encode()) % len(LABEL_COLOURS)] == (255, 255, 255)
+        )
+        assert self._at(Boxes(boxes=[[0, 0, 10, 10]], labels=[white], canvas=(40, 80))) == BOX_COLOURS[0]
+
+
 @configurable(category="op", group="test")
 class PictureBoxIt:
     """Adds one box around the image's centre — the frame the boxes are stated in is the image's."""
