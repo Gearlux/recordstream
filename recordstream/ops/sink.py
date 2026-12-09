@@ -5,9 +5,12 @@ sinks …) slot into a record-based op chain: on first call it opens the
 sink, every call writes the record and returns it unchanged, and ``close()``
 flushes + closes. Modality-neutral (duck-typed ``open``/``write``/``close``),
 so it lives in core recordstream.
+
+``SkipDone`` — drop a record whose output its check says is already written: a run that writes a
+dataset in place (:class:`~recordstream.workflow.CloneFolder`) builds only what is not done yet.
 """
 
-from typing import Any
+from typing import Any, Optional
 
 from confluid import configurable
 from loggair import get_logger
@@ -68,4 +71,42 @@ class RecordSinkOp:
         self._opened = False
 
 
-__all__ = ["RecordSinkOp"]
+@configurable(category="op", group="sink")
+class SkipDone:
+    """Drop a record whose output is already written, before the steps after it build it again.
+
+    ``check`` answers ``done(record)`` (:class:`~recordstream.storage.base.DoneCheck`): a node of its own,
+    independent of the sink — what makes a record done is the check's to say, whichever sink writes it. With no
+    ``check`` every record passes, so a graph can hold the node before its check is chosen. Put it as early in the
+    chain as the entries ``check`` reads allow, so a record already done costs nothing more; a record dropped here is
+    not written, and what the sink holds of it stays as it is. With workers each worker asks its own copy of
+    ``check``, so it must pickle — a ``check`` that does not makes the run build its records here.
+
+    YAML::
+
+        - !class:recordstream.ops.sink.SkipDone
+          check: !class:mypackage.AnalysedAlready {}
+
+    Args:
+        check: What answers ``done(record)``; none passes every record.
+    """
+
+    def __init__(self, check: Any = None) -> None:
+        # Partial / zero-arg: store config only; the check is asked lazily in __call__.
+        self.check = check
+
+    def __call__(self, record: Record) -> Optional[Record]:
+        if self.check is None:
+            return record
+        done = getattr(self.check, "done", None)
+        if not callable(done):
+            raise ValueError(
+                f"SkipDone: its check {type(self.check).__name__} has no done(record) — name an object that says "
+                "whether a record's output is written"
+            )
+        if done(record):
+            return None
+        return record
+
+
+__all__ = ["RecordSinkOp", "SkipDone"]

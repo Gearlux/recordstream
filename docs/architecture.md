@@ -3911,3 +3911,34 @@ nothing a reader could not have read where it lies.
 **What you may change.** The file's further keys. Not: records copied by this sink, ids computed from content, a walk
 on workers. Pins: `tests/test_selected_records.py`. Usage:
 [storage.md](storage.md#which-records-a-run-kept-selectedrecordssink).
+
+## 70. A run writes a dataset in place: cloned first, done records skipped (`CloneFolder`, `SkipDone`, `replaced`)
+
+**Context.** A run that derives metadata from a dataset's records — an analysis over every annotation — writes the
+whole dataset again through a dataset sink, when only the derived part is new. Run again after a stop, it builds
+every record again too: `start: resume` (§28) counts the records a sink holds from index 0, so records done out of
+order are built again.
+
+**Decision.**
+
+- **`workflow.CloneFolder(source, path)` clones the dataset before the run**, a step of the workflow (§32) with its
+  plan: copy-on-write where the file system can (`cp -c` on macOS, `cp --reflink=always` elsewhere), else its
+  `fallback` — links to the source's files (default), a whole copy, or a failure. The clone is made beside `path` and
+  moved in whole with a marker naming its source: a re-run keeps a clone of the same source, anything else at `path`
+  is refused and never deleted.
+- **The run reads the clone and writes into it:** its source and its sink name the clone's folder; its
+  `DatasetProcessor` says `checked_first: false`, so the workflow checks it once the clone is made. The sink writes a
+  file through `storage.base.replaced`, which replaces the file whole — a linked file is the source's, so it is never
+  opened to change it.
+- **`ops.sink.SkipDone(check)` is a node that drops a record whose output is written**, asking `check.done(record)`
+  (`storage.base.DoneCheck`). The check is a node of its own, independent of the sink: what makes a record done is
+  the check's to say, whichever sink writes it. With no check every record passes.
+
+**Consequences.**
+- A run writes only what it derives; with copy-on-write the clone takes the space of what was rewritten.
+- A run stopped half-way goes on where it is, whatever order the records were done in.
+- A clone is a copy of the source when it was made: a later change of the source is not read.
+
+**What you may change.** The fallbacks, the marker's further keys. Not: a folder deleted that this step did not make,
+a linked file written into, a done check of the processor's own, a done check tied to a sink. Pins: `tests/test_in_place_runs.py`. Usage:
+[workflow.md](workflow.md#a-run-that-writes-a-dataset-in-place-clonefolder-skipdone).

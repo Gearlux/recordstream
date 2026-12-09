@@ -14,6 +14,7 @@ The steps a shell script makes around its runs are runnables too:
 
 * :class:`Require` — refuse before anything runs, unless a condition holds.
 * :class:`ReplaceFolder` — empty a folder once; a marker in it makes a re-run resume.
+* :class:`CloneFolder` — clone a folder once, before a run reads and writes the clone in place.
 * :class:`RunConfig` — run one config in its own process (``recordstream run <config> --scope s key=value``).
 
 Every step can say what it would do without doing it — its ``plan()``, a :class:`Plan` —
@@ -848,6 +849,160 @@ class ReplaceFolder:
         return None
 
 
+#: How :class:`CloneFolder` copies a folder where the file system clones no file: links to the source's files,
+#: whole copies, or not at all (the step fails).
+CloneFallback = Literal["symlink", "copy", "none"]
+
+#: ``cp``'s flag that clones instead of copying: APFS's clonefile on macOS, a reflink elsewhere.
+_CLONE_FLAG = "-c" if sys.platform == "darwin" else "--reflink=always"
+
+
+def clone_tree(source: Path, target: Path, fallback: CloneFallback = "symlink") -> str:
+    """``source``, a folder, copied to ``target``, which must not be there — CLONED where the file system can (``cp
+    -c``, APFS's clonefile, on macOS; ``cp --reflink=always`` elsewhere: no space taken until one side changes), else
+    as ``fallback`` says: ``symlink`` makes the folders and links each file to the source's, ``copy`` copies it whole.
+    Answers how — ``clone``, ``symlink`` or ``copy``. A copy that fails leaves no ``target``.
+
+    A file of a clone is the clone's own; a linked file is the SOURCE's, so whoever writes into one writes the source:
+    a sink writing into a cloned folder replaces a file (:func:`recordstream.storage.base.replaced`), never opens
+    one to change it."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if shutil.which("cp") is not None:
+        done = subprocess.run(["cp", "-R", _CLONE_FLAG, str(source), str(target)], capture_output=True, text=True)
+        if done.returncode == 0:
+            return "clone"
+        shutil.rmtree(target, ignore_errors=True)
+        logger.info(f"{source} cannot be cloned to {target} ({done.stderr.strip()}): the fallback is {fallback}.")
+    if fallback == "none":
+        raise WorkflowError(f"{source} cannot be cloned to {target}, and the fallback is none")
+    try:
+        if fallback == "copy":
+            shutil.copytree(source, target, symlinks=True)
+        else:
+            _link_tree(source.absolute(), target)
+    except OSError as exc:
+        shutil.rmtree(target, ignore_errors=True)
+        raise WorkflowError(f"{source} could not be copied to {target} ({fallback}): {exc}") from exc
+    return fallback
+
+
+def _link_tree(source: Path, target: Path) -> None:
+    """``target`` made a folder of folders like ``source``'s, each file — and each link — in it a link to the
+    source's: a sink replaces a file in its own folder, never the source's folder."""
+    for folder, folders, files in os.walk(source):
+        here = target / Path(folder).relative_to(source)
+        here.mkdir(parents=True, exist_ok=True)
+        for name in files + [name for name in folders if (Path(folder) / name).is_symlink()]:
+            (here / name).symlink_to(Path(folder) / name)
+
+
+@configurable
+class CloneFolder:
+    """Clone ``source`` into ``path`` once, before the run reads it — a run that writes INTO ``path`` (its source
+    reads ``path``, its sink writes there) changes only what it rewrites, and the source stays as it was.
+
+    Cloned where the file system can (APFS on macOS, btrfs/XFS reflinks on Linux: no space taken until a file is
+    rewritten), else as ``fallback`` says (:func:`clone_tree`). The clone is made beside ``path`` and moved there
+    whole with its ``marker``, which names the source it is of: a ``path`` holding the marker of this ``source`` is
+    kept — a re-run goes on in it — and anything else at ``path`` is refused, never deleted.
+
+    Args:
+        source: The folder cloned.
+        path: The clone — a new folder, or one this step made of ``source``.
+        marker: The file inside the clone that says this step made it, and of what.
+        fallback: Where the file system clones no file: ``symlink`` (default) links each file to the source's,
+            ``copy`` copies it whole, ``none`` fails.
+        parents: Make the folders above ``path`` that are missing; false (default) refuses a missing parent, so a
+            mistyped path is not created.
+    """
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "runnable"
+
+    def __init__(
+        self,
+        source: str = "",
+        path: str = "",
+        marker: str = ".cloned",
+        fallback: CloneFallback = "symlink",
+        parents: bool = False,
+    ) -> None:
+        self.source = source
+        self.path = path
+        self.marker = marker
+        self.fallback = fallback
+        self.parents = parents
+
+    def plan(self) -> Plan:
+        title = f"clone {self.source} into {self.path}"
+        refusal = self._refusal()
+        if refusal:
+            return Plan(
+                title=title, checks=[Check(description=f"{self.path} may be a clone", ok=False, detail=refusal)]
+            )
+        if self._made():
+            return Plan(title=title, actions=[f"keep {self.path}: it is a clone of {self.source}"])
+        return Plan(title=title, actions=[f"clone {self.source} ({_size(Path(self.source))}) into {self.path}"])
+
+    def run(self) -> None:
+        refusal = self._refusal()
+        if refusal:
+            raise WorkflowError(refusal)
+        folder = Path(self.path)
+        if self._made():
+            logger.info(f"Keeping {folder}: it is a clone of {self.source}.")
+            return
+        making = folder.parent / f".{folder.name}.cloning"
+        if making.exists():  # a clone interrupted before it was moved in: this step's own, by its name
+            shutil.rmtree(making)
+        how = clone_tree(Path(self.source), making, self.fallback)
+        (making / self.marker).unlink(missing_ok=True)  # a source's own marker is never this clone's
+        (making / self.marker).write_text(json.dumps({"of": str(Path(self.source).absolute()), "how": how}))
+        making.rename(folder)
+        logger.info(f"Cloned {self.source} into {folder} ({how}).")
+
+    def _said(self) -> Dict[str, Any]:
+        """What the marker at ``path`` says — ``{}`` for none, or one that cannot be read."""
+        try:
+            said = json.loads((Path(self.path) / self.marker).read_text())
+        except (OSError, ValueError):
+            return {}
+        return said if isinstance(said, dict) else {}
+
+    def _made(self) -> bool:
+        """Whether ``path`` is the clone of ``source`` this step made."""
+        return self._said().get("of") == str(Path(self.source).absolute())
+
+    def _refusal(self) -> Optional[str]:
+        """Why ``source`` may not be cloned into ``path``, or ``None``."""
+        if not self.source or not self.path or not self.marker:
+            return (
+                f"CloneFolder: refusing to clone {self.source!r} into {self.path!r} with marker {self.marker!r} — "
+                "set all three"
+            )
+        if "${" in self.source or "${" in self.path:
+            return (
+                f"CloneFolder: refusing to clone {self.source} into {self.path}: a placeholder nothing filled — a "
+                "config key read in a string is dotted (${store.root}); a plain ${root} reads the environment variable"
+            )
+        source, folder = Path(self.source), Path(self.path)
+        if not source.is_dir():
+            return f"CloneFolder: {source} is not a folder"
+        inside, outside = source.resolve(), folder.expanduser().resolve()
+        if outside == inside or inside in outside.parents or outside in inside.parents:
+            return f"CloneFolder: {folder} and {source} lie in one another — a clone lies beside its source"
+        if folder.exists() and not self._made():
+            said = self._said().get("of")
+            what = f"a clone of {said}" if said else "not a clone this step made"
+            return f"CloneFolder: refusing {folder}: it is {what} — delete it or set another path"
+        if not self.parents and not folder.parent.is_dir():
+            return (
+                f"CloneFolder: {folder}: its folder {folder.parent} does not exist — make it, set another path, or "
+                "set parents: true"
+            )
+        return None
+
+
 def _size(folder: Path) -> str:
     """A folder's size as ``du -sh`` writes it (``88G``)."""
     total = float(sum(path.stat().st_size for path in folder.rglob("*") if path.is_file()))
@@ -1234,6 +1389,9 @@ __all__ = [
     "HasFiles",
     "Require",
     "ReplaceFolder",
+    "CloneFolder",
+    "CloneFallback",
+    "clone_tree",
     "RunConfig",
     "Check",
     "Plan",

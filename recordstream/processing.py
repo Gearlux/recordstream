@@ -140,6 +140,9 @@ class DatasetProcessor(ProgressReporting):
             already holds (its ``resume_index()``), when the run starts. The source must be indexable.
         stop: The first source index NOT built — the run builds source[start:stop]; None (default) builds to the
             source's end. A stop at or before the start builds nothing. The source must be indexable.
+        checked_first: Whether a workflow checks its source before its first step (its plan's ``checked_first``);
+            false for a run whose source an earlier step makes — a clone (:class:`~recordstream.workflow.CloneFolder`)
+            — checked when its turn comes.
     """
 
     #: The node a graph's drawing makes of it.
@@ -154,6 +157,7 @@ class DatasetProcessor(ProgressReporting):
         workers: Workers = "auto",
         start: Start = 0,
         stop: Optional[Annotated[int, Interval(ge=0)]] = None,
+        checked_first: bool = True,
     ) -> None:
         self.stream = stream
         self.sink = sink
@@ -162,6 +166,7 @@ class DatasetProcessor(ProgressReporting):
         self.workers = workers
         self.start = start
         self.stop = stop
+        self.checked_first = checked_first
 
     def run(self) -> None:
         logger.info("Starting DatasetProcessor...")
@@ -246,8 +251,15 @@ class DatasetProcessor(ProgressReporting):
         stopped = stopped or self._stop_requested()  # a stop asked while the run was paused ends the records
         logger.info("Stopped as asked: what was written is kept." if stopped else "Processing complete.")
 
-    @planning()
     def plan(self) -> Plan:
+        """What :meth:`run` would do (:meth:`_plan`), checked before a workflow's first step or when its turn comes
+        (``checked_first``)."""
+        plan = self._plan()
+        plan.checked_first = self.checked_first
+        return plan
+
+    @planning()
+    def _plan(self) -> Plan:
         """What :meth:`run` would do, no record built: the source's records, the first one built, how many are
         built, the sink, and what the sink says a run changes on disk (its ``planned_changes()``: the plan's
         actions) — or, when the source cannot be read or the start cannot be found, why, as a failed check. A source

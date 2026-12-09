@@ -1,5 +1,9 @@
 import json
-from typing import Any, ClassVar, Dict, Iterator, Protocol, Self, Tuple, runtime_checkable
+import os
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, ClassVar, Dict, Iterator, Protocol, Self, Tuple, Union, runtime_checkable
 
 import numpy as np
 
@@ -77,6 +81,35 @@ class DataSink(Protocol):
     def flush(self) -> None:
         """Ensure all pending writes are committed to storage."""
         ...
+
+
+@runtime_checkable
+class DoneCheck(Protocol):
+    """What says whether a record's output is already written — asked by
+    :class:`~recordstream.ops.sink.SkipDone` before the record is built. It is its own object, independent of the
+    sink that writes the record."""
+
+    def done(self, record: Record) -> bool:
+        """Whether ``record``'s output is already written."""
+        ...
+
+
+@contextmanager
+def replaced(path: Union[str, Path]) -> Iterator[Path]:
+    """A file to write in place of ``path``: the caller writes the path this yields, which then REPLACES ``path``
+    whole — never a file opened to change it. In a cloned folder (:class:`~recordstream.workflow.CloneFolder`) the
+    file at ``path`` may be a link to the source's, and writing into it would write the source; replacing it
+    replaces the link alone. Nothing replaces ``path`` when the block raises."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    handle, name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".writing", dir=target.parent)
+    os.close(handle)
+    written = Path(name)
+    try:
+        yield written
+        os.replace(written, target)
+    finally:
+        written.unlink(missing_ok=True)
 
 
 # --------------------------------------------------------------------------------------
