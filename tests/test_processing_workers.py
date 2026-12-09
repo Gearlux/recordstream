@@ -541,6 +541,7 @@ class TestTheMemoryGuard:
     @pytest.mark.usefixtures("step_pool")
     def test_a_lowered_reserve_lets_a_paused_run_go_on(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """1.5 GB free for good, under the 2 GB reserve: the run is paused until its caller asks for 1 GB."""
+        monkeypatch.setattr(processing, "measure", _costs())  # this process's own peak would be read as a record's
         monkeypatch.setattr(processing, "read_memory", _machine(1.5))
         monkeypatch.setattr(processing, "_MONITOR_SECONDS", 0.0)
         told: List[Any] = []
