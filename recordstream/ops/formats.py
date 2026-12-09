@@ -12,7 +12,7 @@ formats — the alternative, passing it through, was measured to produce a broke
 """
 
 from pathlib import Path
-from typing import ClassVar, Optional, Sequence
+from typing import Optional, Sequence
 
 from confluid import configurable
 
@@ -32,10 +32,6 @@ class ReadFile:
         formats: Formats to dispatch over, in order. ``None`` (default) = every
             installed format from the registry, resolved lazily on first call.
     """
-
-    #: It drops a record of its own accord (recordstream's ``DROPS``): a file a sibling's record carries is
-    #: consumed, not read again.
-    DROPS: ClassVar[bool] = True
 
     def __init__(
         self,
