@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **A sink may write only what changed: `KeepAsRead` and `DatasetStorage.as_read`.** `KeepAsRead(entry="as_read")`
+  keeps the record as read, a shallow copy, under its entry; `as_read_changes(record, entry)` answers the entries
+  made or replaced since (another object) and those taken away. A sink that writes only what changed names the entry
+  in `DatasetStorage.as_read`, so a host puts the step before the ones that change records
+  ([docs/storage.md](docs/storage.md)).
 - **An op's kind is its base class: `FilterTransform` and `ExpandTransform`.** A `FilterTransform` keeps a record or
   drops it and changes none (its `keep(record)`; `FilterOp` is one), so a host shows such a step as filtering. An
   `ExpandTransform` makes several records of one (its `expand(record)`; `expands` per instance where its settings

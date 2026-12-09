@@ -433,6 +433,9 @@ Each is a record of `docs/architecture.md`, by number.
   records walked for them, in the running process, never built in full or on workers. `SelectedRecordsSink` (§69,
   `tests/test_selected_records.py`) reads `record_id` and writes the kept ids and the source they name, never a record;
   `SelectedRecordsSource` reads it back through `PickedSource`, a split's parts as a folder each.
+- **A sink that writes only what changed says so: `DatasetStorage.as_read`,** the entry `KeepAsRead` keeps the
+  record as read under; what changed is `as_read_changes` alone — an entry that is another object, or gone — never a
+  comparison of values or a rule of the sink's own (`tests/test_structure_ops.py::TestKeepAsRead`).
 - **A dataset sink says what reads its folder back:** `DatasetStorage.read_by`, the dotted name of the class a graph
   builds to read it — a source, or the format a file source reads it through. A host handed a folder a sink wrote
   asks the sink's class, never a person and never a table of its own. A new `DatasetStorage` sink names its reader

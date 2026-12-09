@@ -147,6 +147,29 @@ ZarrGroupSink.read_by                        # "recordstream.storage.zarr.ZarrGr
 A domain package's sink takes one of the five too. Each type is a `Storage`, so a run opens and closes the sink as
 before. Sources stay a plain `Storage`.
 
+## A sink that writes only what changed
+
+A run that writes a dataset IN PLACE, into a clone of what it read, need not write each record whole. A sink that
+says `DatasetStorage.as_read` — the entry it reads the record as read from — writes only what the steps changed:
+`KeepAsRead` keeps the record as read under that entry, as the first step after the record is read, and the sink asks
+`as_read_changes(record, entry)` what changed since.
+
+```yaml
+ops:
+  - !class:recordstream.ops.structure.KeepAsRead {}   # record["as_read"]: the record as read
+  - !class:my_package.SomeStep {}                      # replaces some entries, adds others
+```
+
+```python
+from recordstream.ops.structure import as_read_changes
+
+said = as_read_changes(record)   # said.changed: made or replaced since; said.gone: taken away; said.record: without the copy
+```
+
+The copy is shallow — no value's data is copied — and an op answers a new value rather than changing one, so an entry
+is changed when it is no longer the object kept. One object held twice in a record is one object again after the
+record is pickled whole, so the answer is the same on workers. A record without the copy is refused, naming the step.
+
 ## What a run deletes
 
 A sink that replaces what it holds says so before a run, through `planned_changes()`: a line for each thing that is

@@ -220,6 +220,11 @@ class DatasetStorage(Storage):
     #: some the records walked for those entries alone (:func:`recordstream.projection.project`), so a sink that
     #: writes ids (``SelectedRecordsSink``) builds no record in full.
     reads: ClassVar[Tuple[str, ...]] = ()
+    #: The entry this sink reads each record AS READ from — what :class:`~recordstream.ops.structure.KeepAsRead`
+    #: keeps — to write only what changed since (:func:`~recordstream.ops.structure.as_read_changes`); ``""`` for a
+    #: sink that writes every record whole. A host that runs such a sink puts ``KeepAsRead(entry=as_read)`` before
+    #: the steps that change the records.
+    as_read: ClassVar[str] = ""
 
 
 class AnnotationStorage(Storage):
