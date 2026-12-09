@@ -7,8 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
-- **An op says it may drop a record.** `DROPS = True` marks an op that answers `None` for some records — `FilterOp`
-  carries it — so a host can show such a step as filtering. The engine drops a `None` whatever an op says.
+- **An op says it may drop a record.** `DROPS = True` marks an op that answers `None` for some records —
+  `FilterOp` and `ReadFile` carry it — so a host can show such a step as filtering. The engine drops a `None`
+  whatever an op says.
 - **A pipeline may split a record.** A `Subgraph` — and so a `PipelineFile` — holding a 1→N expanding step expands
   itself (`EXPANDS`): it hands on every record its result step ends with, and the steps after it run once per part.
   A subclass that needs one record back from its inside (`ONE_RECORD = True`) still refuses such a step and calls

@@ -276,6 +276,14 @@ class TestFilterDropRoutes:
         assert FilterOp.DROPS is True
         assert getattr(WrappedOp, "DROPS", False) is False
 
+    def test_every_op_that_drops_a_record_of_its_own_accord_says_so(self) -> None:
+        from recordstream.ops.formats import ReadFile, _ScanningReadFile
+
+        # A file a sibling's record carries is consumed, not read again: it drops that record itself.
+        assert ReadFile.DROPS is True and _ScanningReadFile.DROPS is True
+        # An op composing others drops only what an op it holds drops: it says nothing of its own.
+        assert getattr(Pipeline, "DROPS", False) is False
+
 
 # --------------------------------------------------------------------------- #
 # The open op-family registry (register_op_family) — third-party libraries
