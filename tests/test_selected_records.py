@@ -1,0 +1,193 @@
+"""``SelectedRecordsSink`` / ``SelectedRecordsSource``: a run that keeps some records of a source writes only WHICH it
+kept — their ids and the source they name — and the folder reads back as those records of that source, nothing copied.
+
+The known source: four files, ``a.txt`` … ``d.txt``, under one folder; a run keeps ``b.txt`` and ``c.txt``.
+"""
+
+from pathlib import Path
+from typing import Any, Collection, Dict, Iterator, List
+
+import confluid
+import pytest
+import yaml
+
+from recordstream import Stream
+from recordstream.processing import DatasetProcessor
+from recordstream.record_id import RECORD_ID, ROOT_VARS, record_ids
+from recordstream.sources import FilesSource, IdentifiedSource, PickedSource, RangeSource, SelectedRecordsSource
+from recordstream.storage.base import DatasetStorage
+from recordstream.storage.selected import SELECTED_FILE, SelectedRecordsSink
+
+
+@pytest.fixture(autouse=True)
+def no_ambient_roots(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ROOT_VARS:
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+def files(tmp_path: Path) -> FilesSource:
+    folder = tmp_path / "data"
+    folder.mkdir()
+    for name in ("a.txt", "b.txt", "c.txt", "d.txt"):
+        (folder / name).write_text(name)
+    return FilesSource(root=str(folder), pattern="*.txt")
+
+
+def _names(records: List[Dict[str, Any]]) -> List[str]:
+    return [Path(str(record["file"])).name for record in records]
+
+
+def _kept(source: Any) -> Stream:
+    """The run's stream: ``b.txt`` and ``c.txt`` of ``source``, each carrying its id."""
+    return Stream(source=IdentifiedSource(source=RangeSource(source=source, start=1, stop=3)))
+
+
+@confluid.configurable(category="source")
+class CountedReads:
+    """Four records named by key, counting every record read in full (``__getitem__``)."""
+
+    def __init__(self, count: int = 4) -> None:
+        self.count = count
+        self.reads = 0
+
+    def record_keys(self) -> List[str]:
+        return [f"r{place}" for place in range(self.count)]
+
+    def __len__(self) -> int:
+        return self.count
+
+    def __getitem__(self, index: int) -> Dict[str, Any]:
+        self.reads += 1
+        return {"signal": index}
+
+    def project(self, keys: Collection[str]) -> Iterator[Dict[str, Any]]:
+        for index in range(self.count):
+            yield {key: index for key in keys if key == "signal"}
+
+
+class TestARunWritesTheIdsKeptAndTheSourceTheyName:
+    def test_the_folder_holds_one_file_of_ids_and_no_record(self, files: FilesSource, tmp_path: Path) -> None:
+        folder = tmp_path / "kept"
+        DatasetProcessor(stream=_kept(files), sink=SelectedRecordsSink(path=str(folder), source=files), workers=1).run()
+        assert sorted(path.name for path in folder.iterdir()) == [SELECTED_FILE]
+        written = yaml.safe_load((folder / SELECTED_FILE).read_text())
+        assert written["ids"] == record_ids(files)[1:3]
+        assert written["source"]["_target_"] == "recordstream.sources.files.FilesSource"
+
+    def test_the_folder_reads_back_as_the_records_kept_of_that_source(self, files: FilesSource, tmp_path: Path) -> None:
+        folder = tmp_path / "kept"
+        DatasetProcessor(stream=_kept(files), sink=SelectedRecordsSink(path=str(folder), source=files), workers=1).run()
+        read = SelectedRecordsSource(folder=str(folder))
+        assert len(read) == 2 and _names(list(read)) == ["b.txt", "c.txt"] and _names([read[1]]) == ["c.txt"]
+        assert record_ids(read) == record_ids(files)[1:3], "a record keeps its id through the folder"
+
+    def test_a_stop_writes_the_ids_of_the_records_it_reached(self, files: FilesSource, tmp_path: Path) -> None:
+        folder = tmp_path / "kept"
+        DatasetProcessor(stream=_kept(files), sink=SelectedRecordsSink(path=str(folder), source=files), stop=1).run()
+        assert yaml.safe_load((folder / SELECTED_FILE).read_text())["ids"] == record_ids(files)[1:2]
+
+    def test_a_run_again_replaces_the_ids(self, files: FilesSource, tmp_path: Path) -> None:
+        folder = tmp_path / "kept"
+        DatasetProcessor(stream=_kept(files), sink=SelectedRecordsSink(path=str(folder), source=files)).run()
+        everything = Stream(source=IdentifiedSource(source=files))
+        DatasetProcessor(stream=everything, sink=SelectedRecordsSink(path=str(folder), source=files)).run()
+        assert _names(list(SelectedRecordsSource(folder=str(folder)))) == ["a.txt", "b.txt", "c.txt", "d.txt"]
+
+
+class TestNoRecordIsReadInFull:
+    def test_the_run_reads_only_the_ids_the_sink_reads(self, tmp_path: Path) -> None:
+        source = CountedReads()
+        folder = tmp_path / "kept"
+        sink = SelectedRecordsSink(path=str(folder), source=source)
+        DatasetProcessor(stream=_kept(source), sink=sink, workers="auto").run()
+        assert source.reads == 0, "a sink that reads only the record id is handed the id, no record built"
+        assert yaml.safe_load((folder / SELECTED_FILE).read_text())["ids"] == record_ids(source)[1:3]
+
+    def test_a_stream_without_ops_needs_no_identified_source_for_the_ids(self, tmp_path: Path) -> None:
+        source = CountedReads()
+        folder = tmp_path / "kept"
+        stream = Stream(source=RangeSource(source=source, start=1, stop=3))
+        DatasetProcessor(stream=stream, sink=SelectedRecordsSink(path=str(folder), source=source)).run()
+        assert source.reads == 0
+        assert yaml.safe_load((folder / SELECTED_FILE).read_text())["ids"] == record_ids(source)[1:3]
+
+    def test_a_sink_says_the_entries_it_reads_and_a_dataset_sink_reads_whole_records(self) -> None:
+        assert SelectedRecordsSink.reads == (RECORD_ID,)
+        assert DatasetStorage.reads == ()
+
+    def test_a_stream_with_ops_still_hands_each_record_its_id(self, files: FilesSource, tmp_path: Path) -> None:
+        def marked(record: Dict[str, Any]) -> Dict[str, Any]:
+            return {**record, "seen": True}
+
+        stream = Stream(source=IdentifiedSource(source=RangeSource(source=files, start=1, stop=3)), ops=[marked])
+        folder = tmp_path / "kept"
+        DatasetProcessor(stream=stream, sink=SelectedRecordsSink(path=str(folder), source=files), workers=1).run()
+        assert yaml.safe_load((folder / SELECTED_FILE).read_text())["ids"] == record_ids(files)[1:3]
+
+
+class TestWhatCannotBeWrittenOrReadIsRefused:
+    def test_a_record_without_its_id_names_the_source_that_gives_it(self, files: FilesSource, tmp_path: Path) -> None:
+        sink = SelectedRecordsSink(path=str(tmp_path / "kept"), source=files)
+        with pytest.raises(ValueError, match="IdentifiedSource"):
+            sink.write({"file": "a.txt"})
+
+    def test_no_folder_and_no_source_are_refused_at_flush(self, files: FilesSource, tmp_path: Path) -> None:
+        with pytest.raises(ValueError, match="path"):
+            SelectedRecordsSink(source=files).flush()
+        with pytest.raises(ValueError, match="source"):
+            SelectedRecordsSink(path=str(tmp_path / "kept")).flush()
+
+    def test_a_folder_holding_no_ids_is_refused_naming_the_file(self, tmp_path: Path) -> None:
+        with pytest.raises(FileNotFoundError, match=SELECTED_FILE):
+            len(SelectedRecordsSource(folder=str(tmp_path)))
+        with pytest.raises(ValueError, match="folder"):
+            len(SelectedRecordsSource())
+
+    def test_an_id_the_source_no_longer_holds_is_refused_when_read(self, files: FilesSource, tmp_path: Path) -> None:
+        folder = tmp_path / "kept"
+        DatasetProcessor(stream=_kept(files), sink=SelectedRecordsSink(path=str(folder), source=files)).run()
+        Path(files.root, "b.txt").unlink()
+        with pytest.raises(LookupError, match="b.txt"):
+            list(SelectedRecordsSource(folder=str(folder)))
+
+
+class TestTheSinkAndTheReaderAreFoundByName:
+    def test_the_sink_names_its_reader_and_both_are_registered(self) -> None:
+        registry = confluid.get_registry()
+        assert issubclass(SelectedRecordsSink, DatasetStorage)
+        assert SelectedRecordsSink.read_by == f"{SelectedRecordsSource.__module__}.{SelectedRecordsSource.__qualname__}"
+        assert registry.get_class("SelectedRecordsSink") is SelectedRecordsSink
+        assert registry.get_class("SelectedRecordsSource") is SelectedRecordsSource
+
+    def test_building_either_touches_nothing_on_disk(self, tmp_path: Path) -> None:
+        SelectedRecordsSink(path=str(tmp_path / "kept"))
+        SelectedRecordsSource(folder=str(tmp_path / "kept"))
+        assert not (tmp_path / "kept").exists()
+
+    def test_the_reader_is_a_pick_of_the_source_named(self, files: FilesSource, tmp_path: Path) -> None:
+        folder = tmp_path / "kept"
+        DatasetProcessor(stream=_kept(files), sink=SelectedRecordsSink(path=str(folder), source=files)).run()
+        assert isinstance(SelectedRecordsSource(folder=str(folder)).selected, PickedSource)
+
+
+class TestARunInPartsWritesAFileOfIdsPerPart:
+    def test_each_part_writes_its_ids_in_a_folder_of_its_name(self, files: FilesSource, tmp_path: Path) -> None:
+        folder = tmp_path / "kept"
+        for split, start, stop in (("train", 0, 3), ("val", 3, 4)):
+            stream = Stream(source=RangeSource(source=files, start=start, stop=stop))
+            DatasetProcessor(stream=stream, sink=SelectedRecordsSink(path=str(folder), source=files, split=split)).run()
+        assert sorted(path.name for path in folder.iterdir()) == ["train", "val"]
+        assert yaml.safe_load((folder / "val" / SELECTED_FILE).read_text())["ids"] == record_ids(files)[3:4]
+
+    def test_the_folder_reads_back_every_part_and_one_when_it_is_named(
+        self, files: FilesSource, tmp_path: Path
+    ) -> None:
+        folder = tmp_path / "kept"
+        for split, start, stop in (("val", 3, 4), ("train", 0, 3)):
+            stream = Stream(source=RangeSource(source=files, start=start, stop=stop))
+            DatasetProcessor(stream=stream, sink=SelectedRecordsSink(path=str(folder), source=files, split=split)).run()
+        every = SelectedRecordsSource(folder=str(folder))
+        assert len(every) == 4 and _names(list(every)) == ["a.txt", "b.txt", "c.txt", "d.txt"], "the parts by name"
+        assert record_ids(every) == record_ids(files)
+        assert _names(list(SelectedRecordsSource(folder=str(folder), split="val"))) == ["d.txt"]

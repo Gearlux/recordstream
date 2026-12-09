@@ -183,6 +183,10 @@ class DatasetStorage(Storage):
     #: (``recordstream.storage.directory.DirectorySource``), or the format a file source reads it through. ``""``
     #: for a sink that declares none.
     read_by: ClassVar[str] = ""
+    #: The only entries this sink reads of a record, ``()`` for the whole record. A run hands a sink that names
+    #: some the records walked for those entries alone (:func:`recordstream.projection.project`), so a sink that
+    #: writes ids (``SelectedRecordsSink``) builds no record in full.
+    reads: ClassVar[Tuple[str, ...]] = ()
 
 
 class AnnotationStorage(Storage):

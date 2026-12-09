@@ -22,8 +22,8 @@ A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record m
 | data model | `items.py`, `io.py` (the codec), `dispatch.py`, `transform.py` (`Transform`, `Pipeline`), `algorithm.py`, `frames.py`, `quantity.py`, `exceptions.py`, `_compat.py` |
 | engine | `core/` (`families` → `mapstyle` → `wrappers` → `stream`), `flow/` (`steps` → `parse` → `execute` → `graph`; `subgraph`, `trace`, `picture`; a graph's settings file: `settings`, `yamltext`, `classes`; its model and edits: `document`; a graph on one record: `session`), `compute.py` (kernels, backends, tracks) |
 | ops | `ops/`: `numpy`, `image`, `torch`, `target`, `structure`, `formula`, `formats` (`ReadFile`), `contract`, `predict`, `sink`, `debug`, `augmentations` (the albumentations transforms registered as augmentation steps); composing: `configure`, `enable`, `random_apply`, `parallel`, `derive` |
-| sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `repeat`, `identified`, `picked`, `tagged`; `draws.py`; `formats.py` (the file-format registry) |
-| storage | `storage/`: `base`, `hdf5`, `zarr`, `directory`, `grouped_files`, `query`, `cache`, `derived`, `tags` |
+| sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `where`, `repeat`, `identified`, `picked`, `selected`, `tagged`; `draws.py`; `formats.py` (the file-format registry) |
+| storage | `storage/`: `base`, `hdf5`, `zarr`, `directory`, `selected`, `grouped_files`, `query`, `cache`, `derived`, `tags` |
 | batching | `collate.py`, `batch.py` (read-back), `keras.py`, `loaders.py` |
 | boundaries | `projection.py`, `uri.py`, `record_id.py`, `parts.py` (+ `graphs/box.yaml`), `labels.py`, `outputs.py`, `predictions.py` |
 | drawing | `describe.py`, `payloads.py` (`Raster`, `Overlay`, `Series`, `Scatter`, `Table`), `views.py` (`ImageView`), `summaries.py` |
@@ -52,11 +52,11 @@ Each is a record of `docs/architecture.md`, by number.
 - Batching and models: §2 the collate registry · §10 `recordstream.keras` · §9 torch is an extra · §8b the model
   boundary · §30 a missing device falls back · §39 the score cut is its own step · §51 raw output, taps, `forward`.
 - Sources: §13 dataset identity · §17 a format answers from metadata · §18 view sources forward a key-restricted
-  walk · §19 cheap chains and twins · §61 `FilterSource`, a walk over a twin · §24 draws · §29 `Quantity` · §31
+  walk · §19 cheap chains and twins · §61 `FilterSource`, a walk over a twin · §68 `WhereSource`, conditions combined · §24 draws · §29 `Quantity` · §31
   `DifferenceSource` · §33 `FileSelection` · §34 grouped files · §26, §27, §63 a graph root's record entries, optional
   slots and view.
 - Ids, parts, stores: §35 record ids · §41 a file under a named root · §40 a box's id · §47 `box_of` · §48 parts
-  · §36 `DerivedStore` · §43 a kept value is on disk when put · §45 `MadeFrom` · §49 tags.
+  · §36 `DerivedStore` · §69 `SelectedRecordsSink`, a run that keeps records writes their ids · §43 a kept value is on disk when put · §45 `MadeFrom` · §49 tags.
 - Runnables: §7 `@entrypoint` is the dispatch table · §8a the autograd flag · §28 a dataset run on workers · §32
   a workflow is planned before it runs · §64 a run keeps its own status, a graph runs with its settings · §65 `RepeatSource`,
   an op's `role` · §66 library transforms registered as steps · §67 `PipelineFile`: a flow document on disk as one
@@ -296,6 +296,11 @@ Each is a record of `docs/architecture.md`, by number.
   (a class, "annotated only") is this source over it, never a knob of the domain source. The records WITHOUT an
   entry are the whole less the ones `drop_missing` keeps (`DifferenceSource` by record id), never a setting of
   their own (`::TestTheRecordsWithoutTheEntry`).
+- **`WhereSource` (§68, `tests/test_where_source.py`)** keeps records by conditions on several entries — `{entry,
+  is|matches}` combined by `all`, `any`, `not` — decided once from the projection of the entries named, refused as
+  `FilterSource` refuses (a value no record holds, a pattern none matches, conditions keeping none) and where a
+  condition is written wrong (`where.all[1]: …`; `check()` with no record read). A selection of several entries is
+  this tree, never filters stacked; `FilterSource` stays the one-entry case.
 - **`DifferenceSource` (§31, `tests/test_difference_source.py`)** compares ONE entry by a closed `compare`; a
   domain's notion of "the same record" is an entry a domain source writes, never a new `compare` spelling.
 - **Draws (§24, `tests/test_draws.py`, `tests/test_draw_source.py`, `tests/test_remembered.py`):** the generator is
@@ -414,6 +419,10 @@ Each is a record of `docs/architecture.md`, by number.
   `AnnotationStorage`, `ReportStorage`, `FileStorage`, `ToolOutputStorage` (`storage/base.py`); a host asks
   `issubclass(sink, DatasetStorage)`, never a sink's settings. A new sink picks its type in the same change; sources
   stay a plain `Storage` (`tests/test_sink_kinds.py`, [`docs/storage.md`](docs/storage.md)).
+- **A sink that reads some entries only says so: `DatasetStorage.reads`** — and `DatasetProcessor` hands it the
+  records walked for them, in the running process, never built in full or on workers. `SelectedRecordsSink` (§69,
+  `tests/test_selected_records.py`) reads `record_id` and writes the kept ids and the source they name, never a record;
+  `SelectedRecordsSource` reads it back through `PickedSource`, a split's parts as a folder each.
 - **A dataset sink says what reads its folder back:** `DatasetStorage.read_by`, the dotted name of the class a graph
   builds to read it — a source, or the format a file source reads it through. A host handed a folder a sink wrote
   asks the sink's class, never a person and never a table of its own. A new `DatasetStorage` sink names its reader

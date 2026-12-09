@@ -62,6 +62,8 @@ from recordstream.core.families import OpInvoker, OpMatcher, _extra_op_families
 from recordstream.core.stream import linear_steps
 from recordstream.flow import _run_on_graph_worker, _start_graph_worker
 from recordstream.items import Record
+from recordstream.projection import project
+from recordstream.record_id import RECORD_ID, record_ids
 from recordstream.resources import RecordCost, WorkerGovernor, gigabytes, measure, read_memory, reserve_for
 from recordstream.runnable import ProgressReporting
 from recordstream.sources.range import RangeSource
@@ -177,7 +179,14 @@ class DatasetProcessor(ProgressReporting):
         total = _stream_total(stream)
         desc = self.progress_desc or "DatasetProcessor"
         unfit = ""
-        if workers == "auto":
+        reads = _entries_read(sink)
+        if reads:
+            # A sink that reads some entries only is handed the records walked for them (the stream's cheap path,
+            # §18/§19): in the running process, since a walk is no record built on a worker.
+            unfit = f"{type(sink).__name__} reads only {', '.join(reads)}: the records are walked for it"
+            logger.info(f"workers: {self.workers} → the running process ({unfit})")
+            workers = 1
+        elif workers == "auto":
             # ``auto`` picks: a stream that cannot be built on workers is built here, as ``workers: 1`` builds it. A
             # count that was asked for is refused instead (:func:`_records_from_workers`).
             unfit = _unfit_for_workers(stream, workers)
@@ -196,7 +205,11 @@ class DatasetProcessor(ProgressReporting):
                     "cores": os.cpu_count() or 1,
                 }
             )
-        records: Iterable[Any] = stream if workers == 1 else _records_from_workers(stream, workers, self)
+        records: Iterable[Any] = (
+            _walked(stream, reads)
+            if reads
+            else stream if workers == 1 else _records_from_workers(stream, workers, self)
+        )
         iterator = self._wrap_progress(records, total)
         stopped = False  # a caller's stop request, read after each record (ProgressReporting.set_stop_request)
 
@@ -305,6 +318,30 @@ class DatasetProcessor(ProgressReporting):
             return records
         desc = self.progress_desc or "DatasetProcessor"
         return _ProgressIter(records, total=total, desc=desc)
+
+
+def _walked(stream: Stream, reads: Sequence[str]) -> Iterator[Record]:
+    """The records of ``stream`` carrying only ``reads`` — a walk, no record built where the stream answers cheaply.
+
+    A record's id (:data:`~recordstream.record_id.RECORD_ID`) of a stream running no op is the one
+    :func:`~recordstream.record_id.record_ids` gives it — the listing's, through every view — so a sink that reads
+    ids is handed them with no :class:`~recordstream.sources.IdentifiedSource` in the stream. A stream with ops may
+    drop or add records: its records carry an id only where the stream puts one there."""
+    others = [entry for entry in reads if entry != RECORD_ID]
+    if RECORD_ID not in reads or stream.ops:
+        yield from project(stream, reads)
+        return
+    ids = record_ids(stream)
+    if not others:
+        yield from ({RECORD_ID: record_id} for record_id in ids)
+        return
+    for record_id, record in zip(ids, project(stream, others)):
+        yield {**record, RECORD_ID: record_id}
+
+
+def _entries_read(sink: Any) -> Tuple[str, ...]:  # sink: any sink, or None
+    """The entries a sink says it reads of a record (``DatasetStorage.reads``), ``()`` for the whole record."""
+    return tuple(str(entry) for entry in getattr(sink, "reads", ()) or ())
 
 
 def _planned_changes(sink: Any) -> List[str]:  # sink: any sink, or None

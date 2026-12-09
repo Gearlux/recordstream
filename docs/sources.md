@@ -660,6 +660,40 @@ not_labelled: !class:recordstream.sources.difference.DifferenceSource
   key: record_id
 ```
 
+## Keeping records by conditions (`WhereSource`)
+
+`WhereSource(source, where)` is `source` limited to the records that meet conditions on their entries — several
+entries at once, a negation, an "or". A condition tests one entry: `is` one of some values (as `FilterSource` keeps a
+record, a set of boxes by its classes) or `matches` one of some patterns (the value as text, shell-style, the whole
+of it, case by case: a file's path). Conditions combine as `all`, `any` and `not`, nested as deep as needed.
+
+```yaml
+wlan_short: !class:recordstream.sources.where.WhereSource
+  source: !ref:recordings
+  where:
+    all:
+      - {entry: class, is: [WLAN]}
+      - not: {entry: file, matches: ["*/WLAN_Long/*"]}
+lte_or_bte: !class:recordstream.sources.where.WhereSource
+  source: !ref:recordings
+  where:
+    any:
+      - {entry: class, is: [LTE, BTE]}
+      - {entry: file, matches: ["*_Long/*", "*/Case0.scp"]}
+```
+
+- Only the entries the conditions name are read, through the source's projection, once, on first use: a source
+  whose twin knows each record's file and class decides with no record read whole. The kept records are then read
+  from `source` on demand, in its order, each keeping its id.
+- `where` empty (or `null`) keeps every record and reads none to decide. One value or pattern may be written alone.
+- A record without the entry meets no test of it, so `not` of a test keeps it.
+- Refused, where it is written (`where.all[1].not: …`): a condition with no entry, with both or neither of `is` and
+  `matches`, with no value; `all` / `any` holding no list or an empty one. `check()` refuses these with no record read.
+- Refused on first use, so a typo is never an empty dataset: a value no record's entry holds (naming the values held),
+  a pattern no record's entry matches (naming one value there), and conditions that together keep no record.
+- It is a view: record ids, `produces` and a key-restricted walk pass through to `source`. `FilterSource` is its
+  one-entry case and stays.
+
 ## Reading a source several times (`RepeatSource`)
 
 `RepeatSource` hands on every record of an indexable source, the whole of it `times` times, one time after the

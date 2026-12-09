@@ -161,7 +161,7 @@ recordstream-ops-augmentations = "recordstream.ops.augmentations"
 # PrintRecordOp (log/print a per-record summary). Entry-point changes need an editable reinstall
 # before StreamStudio/navigaitor discovery sees the module (`aisland setup`, never --reinstall).
 recordstream-ops-debug = "recordstream.ops.debug"
-# Storage SINKS (HDF5Sink / ZarrGroupSink / ZarrBatchSink / DirectorySink) carry
+# Storage SINKS (HDF5Sink / ZarrGroupSink / ZarrBatchSink / DirectorySink / SelectedRecordsSink) carry
 # category="sink" so StreamStudio surfaces them as DatasetProcessor sink nodes. They live under
 # recordstream.storage.* (NOT re-exported from the package root), and scan_module does not recurse
 # submodules, so each storage module needs its own entry point. The matching SOURCES in these
@@ -170,6 +170,7 @@ recordstream-ops-debug = "recordstream.ops.debug"
 recordstream-storage-hdf5 = "recordstream.storage.hdf5"
 recordstream-storage-zarr = "recordstream.storage.zarr"
 recordstream-storage-directory = "recordstream.storage.directory"
+recordstream-storage-selected = "recordstream.storage.selected"
 # The record model's op surface: Transform (type-dispatched record ops) + Pipeline (THE
 # compose op) live in recordstream.transform. Entry-point changes need an editable reinstall
 # before StreamStudio/navigaitor discovery sees the module (`aisland setup`, never --reinstall).

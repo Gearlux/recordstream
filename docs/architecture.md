@@ -3845,3 +3845,69 @@ class stating nothing: `first` adds 5, `second` its own default 1. As an ordinar
 **What you may change.** Further top-level keys beside `flow:` and `outputs:`, the first line's spelling. Not: a
 setting handed to a step that does not read it, a relative inner path read from the run's folder, building at
 construction. Pins: `tests/test_pipeline_file.py`. Usage: [graph.md](graph.md#pipeline-files-a-flow-document-used-as-one-op).
+
+## 68. Records kept by conditions on several entries, combined by all, any and not (`WhereSource`)
+
+**Context.** A dataset of recordings is cut into versions by what a record IS and by where it LIES: the WLAN
+recordings but not the long ones, the recordings of two standards under one folder. `FilterSource` (§61) keeps
+records by one entry; a second condition, a negation or an "or" needed a filter over a filter, a
+`DifferenceSource` and a `ConcatSource` — a graph nobody reads as the sentence it stands for.
+
+**Decision.**
+
+- **`WhereSource(source, where)`: one source, one condition tree.** A condition tests ONE entry: `{entry, is:
+  [values]}` (the entry holds one of them, as `FilterSource` keeps it — a set of boxes by its classes) or `{entry,
+  matches: [patterns]}` (the entry, as text, matches one of them: shell-style, the whole text, case by case — a
+  file's path). Conditions combine as `{all: [...]}`, `{any: [...]}` and `{not: ...}`, nested as deep as needed.
+  The tree is plain data, so a graph file and a page say it alike.
+- **Decided once, from the source's projection** (§61): only the entries the conditions name are walked, through
+  the source's twin where it has one, so a listing that names each record's file and class decides with no record
+  read whole. The kept records are read on demand; each keeps its id.
+- **A record without the entry meets no test of it**, so `not` of a test keeps it.
+- **What would leave an empty dataset by mistake is refused** — a value no record holds (naming the ones held), a
+  pattern no record matches (naming one value there), conditions that together keep none — and what is written
+  wrong is refused where it is written (`where.all[1].not: …`). `check()` refuses the second kind with no record
+  read, for a host that writes the tree before the data is there.
+- **`FilterSource` stays** the one-entry case; `WhereSource({entry, is})` keeps what it keeps.
+
+**Consequences.**
+- A host offers a selection as rows — an entry, a test, its values — joined by all or any, and writes the tree it
+  stands for into a graph; nothing of it is a host's own rule.
+- A pattern on a path depends on how the source spells the path: a listing's relative path and a file source's
+  absolute one match different patterns (`*/WLAN_Long/*` matches both).
+
+**What you may change.** Further tests of one entry (a range of numbers) as further keys beside `is` and `matches`.
+Not: a test reading two entries, a match by search instead of the whole text, an empty result answered, a record read
+whole to decide where the twin answers. Pins: `tests/test_where_source.py`. Usage:
+[sources.md](sources.md#keeping-records-by-conditions-wheresource).
+
+## 69. A run that keeps records but changes none writes their ids (`SelectedRecordsSink`, `DatasetStorage.reads`)
+
+**Context.** A version of a dataset that only CHOOSES records — a filter, a range, a split — holds records that are
+already on disk. Writing them again through a dataset sink copies the data, as many gigabytes as the part is, for
+nothing a reader could not have read where it lies.
+
+**Decision.**
+
+- **`SelectedRecordsSink(path, source, split)` writes one file, `<path>[/<split>]/selected.yaml`:** the source the records are
+  of, as confluid dumps it (importable class names), and the kept records' ids, in the order written. A run in the
+  parts of a split writes a folder per part.
+- **`SelectedRecordsSource(folder, split)` reads it back** as those records of that source, through `PickedSource`
+  (§35's one reader by id): nothing copied, each record keeping its id. With no `split` named, a folder of parts reads
+  every part end to end, by name. It is the sink's `read_by`.
+- **A sink may say it reads some entries only: `DatasetStorage.reads`.** `SelectedRecordsSink` reads `record_id`.
+  `DatasetProcessor` then hands it the records WALKED for those entries in the running process — the stream's cheap
+  path (§18, §19) — never built in full or on workers. A stream with no op gives each record the id `record_ids`
+  gives it through every view, so no `IdentifiedSource` is needed; under ops, a record carries an id only where the
+  stream puts one.
+
+**Consequences.**
+- Writing a version that only selects takes the time of a listing, and its folder holds a few kilobytes.
+- A version written so reads its records where the source reads them: a source moved or changed changes what it
+  reads, and an id the source no longer holds is refused when the records are first asked for.
+- A host that decides between this sink and a dataset sink asks whether the version changes records (a step, a copy),
+  never what the records are.
+
+**What you may change.** The file's further keys. Not: records copied by this sink, ids computed from content, a walk
+on workers. Pins: `tests/test_selected_records.py`. Usage:
+[storage.md](storage.md#which-records-a-run-kept-selectedrecordssink).

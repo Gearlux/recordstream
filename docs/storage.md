@@ -27,6 +27,7 @@ Every sink has a source that reads its layout back into record dicts of typed va
 | Zarr group (one group / record) | `ZarrGroupSink` | `ZarrGroupSource` | all keys + item types + attrs |
 | Zarr batch (one stacked array) | `ZarrBatchSink` | `ZarrBatchSource` | first record entry only (uniform shape) |
 | Directory (one dir / record) | `DirectorySink` | `DirectorySource` | all keys + item types + attrs |
+| Ids of the records kept (one file) | `SelectedRecordsSink` | `SelectedRecordsSource` | the records named, read from the source named |
 
 ```python
 from recordstream.storage.zarr import ZarrGroupSink, ZarrGroupSource
@@ -87,6 +88,39 @@ edits (see [record-model.md](record-model.md#storage--the-record-key-group-layou
 > Domain-specific storage formats implement the same `DataSink`/`DataSource` protocols in their own
 > package — e.g. a waveform-recording format pair lives in the signal-domain package, not here. The
 > engine never couples to a specific format.
+
+## Which records a run kept (`SelectedRecordsSink`)
+
+A version of a dataset that only chooses records — a filter, a range, a split — holds records already on disk.
+`SelectedRecordsSink(path, source, split)` writes which ones, never the records: one file, `<path>/selected.yaml`, holding
+`source` (the source the records are of, as confluid dumps it) and `ids` (each kept record's id, in the order
+written). `SelectedRecordsSource(folder)` reads the folder back as those records of that source.
+
+```yaml
+kept: !class:recordstream.sources.where.WhereSource
+  source: !ref:recordings
+  where: {entry: class, is: [WLAN]}
+write: !class:recordstream.processing.DatasetProcessor
+  stream: !class:recordstream.core.stream.Stream
+    source: !ref:kept
+  sink: !class:recordstream.storage.selected.SelectedRecordsSink
+    path: ${env:DATA_ROOT}/recordings-wlan
+    source: !ref:recordings
+```
+
+```python
+from recordstream.sources.selected import SelectedRecordsSource
+
+wlan = SelectedRecordsSource(folder="$DATA_ROOT/recordings-wlan")  # the WLAN records of `recordings`, read where they lie
+```
+
+- The sink reads one entry of a record, its id (`SelectedRecordsSink.reads`, `DatasetStorage.reads`): `DatasetProcessor`
+  hands it the records walked for that entry, in the running process, so a run over a listing reads no record whole.
+- A stream running no op gives each record its id through every view; under ops, read the stream through
+  `IdentifiedSource`, or a record without `record_id` is refused naming it.
+- `split: train` writes `<path>/train/selected.yaml`: a run in the parts of a split writes a folder per part.
+  `SelectedRecordsSource(folder)` reads every part end to end, the parts by name; `split: val` reads one.
+- A run again replaces the file. An id the source no longer holds is refused when the records are first asked for.
 
 ## What a sink writes: its type
 
