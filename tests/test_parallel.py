@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from confluid import to_pydantic
 
-from recordstream import FlowGraph, Image, Record, Transform, item_data
+from recordstream import ExpandTransform, FlowGraph, Image, Record, item_data
 from recordstream.core import Stream
 from recordstream.core.wrappers import WrappedOp
 from recordstream.ops.parallel import Parallel
@@ -23,12 +23,10 @@ def plus_one(x: np.ndarray) -> np.ndarray:
     return x + 1
 
 
-class _Copies(Transform):
+class _Copies(ExpandTransform):
     """A 1→N op: seed ``i`` becomes ``i % 3`` records, so every third seed yields none."""
 
-    EXPANDS = True
-
-    def __call__(self, record: Record) -> Any:  # type: ignore[override]
+    def expand(self, record: Record) -> Any:
         seed = int(record["x"][0])
         return [{**record, "copy": k} for k in range(seed % 3)]
 

@@ -79,7 +79,7 @@ def run_steps_multi(
     measured at 3.4 µs/record on a 23-step pipeline, roughly half the graph engine's total
     overhead over a flat op list).
 
-    EXPANSION semantics: a step whose op carries ``EXPANDS`` yields N children, and the
+    EXPANSION semantics: a step whose op is an ``ExpandTransform`` that expands yields N children, and the
     REMAINING subgraph runs once per child over its own shallow copy of the step environment
     (independent name→result maps, shared values — the graph twin of ``Context.copy()``).
     Traversal is DEPTH-FIRST, so sibling order matches the nested-loop intuition and the flat

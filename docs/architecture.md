@@ -820,7 +820,7 @@ when it dominates one (`Stream`, `FlowGraph`); otherwise the unit is the boundar
     core/    families.py  → mapstyle.py → wrappers.py → stream.py
     flow/    steps.py     → parse.py    → execute.py  → graph.py
 
-- `core/families.py` is the bottom: the registry, the built-in families, `_apply_op` and the `EXPANDS` protocol.
+- `core/families.py` is the bottom: the registry, the built-in families, `_apply_op` and the expansion protocol.
   Everything about applying ONE op to ONE record, importing nothing from its siblings.
 - `flow/execute.py` imports `core.families` directly, which keeps `flow` from reaching into `core.stream`.
   `core.stream` reaches `flow` only through imports inside function bodies.
@@ -1395,11 +1395,11 @@ them, as the lowering pass deleted in §3 did.
 
 **Decision.** `recordstream.flow.Tracer` wraps every node's op in a probe and hands the wrapped step list to the
 SAME kernel (`run_steps_multi`, `_run_from`). The probe forwards everything the kernel touches on an op (`setattr`
-for `bind:`, `getattr` for a `step.attr` output and for `EXPANDS`) and records around `_apply_op`: the input, the
-output, the wall time, the parameters the node ran with, the values `bind:` set. A breakpoint is an exception the
-probe raises after recording the node's input; `step()`, `resume()` and `rerun_from()` enter the kernel again at
-that node with the step environment rebuilt from the recorded outputs (copies, because the kernel moves a last
-read and the node may edit what it gets). Four rules:
+for `bind:`, `getattr` for a `step.attr` output, `__wrapped__` for an expanding op) and records around
+`_apply_op`: the input, the output, the wall time, the parameters the node ran with, the values `bind:` set. A
+breakpoint is an exception the probe raises after recording the node's input; `step()`, `resume()` and
+`rerun_from()` enter the kernel again at that node with the step environment rebuilt from the recorded outputs
+(copies, because the kernel moves a last read and the node may edit what it gets). Four rules:
 
 - **Snapshots are references.** Measured: one 1024x1024 float32 record through four nodes retains 5 MiB by
   reference and 37 MiB deep-copied; over 200 records of 64x64 through four ops a plain run costs 0.103 ms per
@@ -1496,11 +1496,11 @@ Five rules, each from a measured break:
   and a `from:` written inside an inner op's `!class:` marker (measured silently wrong: mask mean `0.0`) are
   refused naming the outer step and its line.
 - **An expanding inner op makes the subgraph expand.** A pipeline file that splits a record (one record per box of
-  a capture) is one step only if the subgraph can hand on several records: `EXPANDS` is read off the parsed inner
+  a capture) is one step only if the subgraph can hand on several records: `expands` is read off the parsed inner
   ops and `__call__` then answers every record the result step ends with (`run_steps_multi`), so the steps after it
   run once per part — on the kernel's own expansion rule, depth-first. A class that runs its inside once per item
   and gathers one record of each (a channel-at-a-time loop) says `ONE_RECORD`, calls `run_one`, and refuses an
-  expanding inner op when the inside is parsed. An inside that does not parse answers `EXPANDS` false, so the
+  expanding inner op when the inside is parsed. An inside that does not parse answers `expands` false, so the
   refusal is still raised where the subgraph is opened, located.
 - **A value inside is not read from outside.** An outer `bind: {value: measure.level}` reaching a step inside
   `measure` is refused; the fix is to move the step out.
@@ -2499,8 +2499,8 @@ hand, held together only by a sentence in the docs.
 **Decision.**
 
 - **`BoxesToRecords` is the step that makes a record per box**, on `derive` (§35): a box's record holds its one-row
-  `Boxes`, its row of each entry named in `rows`, the entries named in `keep` and the two ids. It is an `EXPANDS`
-  op, so the kernel runs the steps after it once per box; nothing new in the engine.
+  `Boxes`, its row of each entry named in `rows`, the entries named in `keep` and the two ids. It is an
+  `ExpandTransform`, so the kernel runs the steps after it once per box; nothing new in the engine.
 - **The id is `<the record's id>@<entry>.<place>`, written once in code**: `box_region(entry, place)` writes the
   part after the `@` and `split_box_region(region)` reads it back (`recordstream.record_id`); the step and every
   consumer call them. The reader takes ASCII digits only, so a region that is no box's reads as `None` and never

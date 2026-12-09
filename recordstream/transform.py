@@ -21,7 +21,7 @@ AS-IS; the engine invokes each op family natively (see ``recordstream.core.famil
 There are no wrapper/adapter classes.
 """
 
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from confluid import configurable
 
@@ -30,6 +30,8 @@ from recordstream.items import Record, item_data, with_data
 
 __all__ = [
     "Transform",
+    "FilterTransform",
+    "ExpandTransform",
     "Pipeline",
     "FunctionTransform",
     "as_transform",
@@ -99,6 +101,44 @@ class Transform:
                 continue
             out[key] = kernel(value, params)
         return out
+
+
+class FilterTransform(Transform):
+    """An op that KEEPS a record or DROPS it, and changes none: :meth:`keep` answers, and the record is handed on as
+    it came, or not at all (``None``). Being one is how an op says it filters — a host shows such a step as
+    filtering by its class, never by a mark it reads.
+
+    A subclass answers :meth:`keep` alone; an op that may drop a record AND changes the ones it keeps is no filter.
+    """
+
+    def keep(self, record: Record) -> bool:
+        """Whether ``record`` is handed on."""
+        raise NotImplementedError(f"{type(self).__name__} is a FilterTransform and answers no keep(record)")
+
+    def __call__(self, record: Record) -> Optional[Record]:
+        return record if self.keep(record) else None
+
+
+class ExpandTransform(Transform):
+    """An op that makes SEVERAL records of one: :meth:`expand` answers them (none drops the record), and the steps
+    after it run once per record it makes, depth-first — the pipeline holding one is then iterable-only. Being one is
+    how an op says it expands; the engine asks ``isinstance``, never a mark.
+
+    :attr:`expands` says whether THIS op expands: always, unless its settings decide — such a kind answers it per
+    instance and, when it does not expand, answers one record from ``__call__`` as any op does.
+    """
+
+    @property
+    def expands(self) -> bool:
+        """Whether this op makes several records of one (always, for a kind that does not answer it otherwise)."""
+        return True
+
+    def expand(self, record: Record) -> Iterable[Record]:
+        """The records made of ``record`` (none drops it)."""
+        raise NotImplementedError(f"{type(self).__name__} is an ExpandTransform and answers no expand(record)")
+
+    def __call__(self, record: Record) -> Any:
+        return self.expand(record)
 
 
 @configurable(category="op", group="compose")

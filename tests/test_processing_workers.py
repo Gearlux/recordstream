@@ -24,6 +24,7 @@ from recordstream.items import Record
 from recordstream.ops.parallel import Parallel
 from recordstream.processing import DatasetProcessor, Workers
 from recordstream.resources import MemoryReading, RecordCost
+from recordstream.transform import ExpandTransform
 
 GB = 2**30
 
@@ -68,12 +69,10 @@ class OnlyIterable:
         yield {"index": 0}
 
 
-class Halves:
+class Halves(ExpandTransform):
     """A 1 -> N op: a record becomes its two halves."""
 
-    EXPANDS = True
-
-    def __call__(self, record: Record) -> List[Record]:
+    def expand(self, record: Record) -> List[Record]:
         values = record["values"]
         return [dict(record, values=values[:128], half=0), dict(record, values=values[128:], half=1)]
 

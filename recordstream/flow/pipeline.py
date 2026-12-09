@@ -31,7 +31,7 @@ a ``pkg://`` reference name their file wherever they are read.
 
 The file is read on first use, so each use builds its own steps. It is a subgraph to the engine and to an editor
 (``FLOW_SUBGRAPH``): what a subgraph may hold, it may hold — a step that splits a record into several included,
-which makes the pipeline split it (``EXPANDS``).
+which makes the pipeline split it (``expands``).
 """
 
 import copy

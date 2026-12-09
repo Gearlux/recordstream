@@ -875,14 +875,14 @@ outputs: after
         assert SgCount.counts == {"after": 3}
 
     def test_it_says_it_expands_and_one_without_such_a_step_does_not(self) -> None:
-        assert Subgraph(steps={"split": SgSplit(parts=2)}).EXPANDS is True
-        assert Subgraph(steps={"count": SgCount()}).EXPANDS is False
-        assert Subgraph().EXPANDS is False
+        assert Subgraph(steps={"split": SgSplit(parts=2)}).expands is True
+        assert Subgraph(steps={"count": SgCount()}).expands is False
+        assert Subgraph().expands is False
 
     def test_a_nested_expanding_subgraph_makes_the_outer_one_expand(self) -> None:
         inner = Subgraph(steps={"split": SgSplit(parts=2)})
         outer = Subgraph(steps={"inner": inner, "count": SgCount(label="outer")})
-        assert outer.EXPANDS is True
+        assert outer.expands is True
         assert [one["part"] for one in outer({"x": 1})] == [0, 1]  # type: ignore[union-attr]
         assert SgCount.counts == {"outer": 2}
 

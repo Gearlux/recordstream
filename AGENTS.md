@@ -170,10 +170,14 @@ Each is a record of `docs/architecture.md`, by number.
   positional steps. Fan-out, fan-in and cross-step values are step grammar (`from:` / `merge_from:` / `bind:`),
   never ops; `from:` names an earlier step. The linear fast path must match the general path. A branchy graph has
   no flat spelling (`to_stream()` raises). Never reintroduce a lowering pass or a context/cell plane.
-- An `EXPANDS = True` op forks the remaining steps per child, depth-first; the pipeline is then iterable-only and
-  `run_steps` raises rather than drop siblings (`tests/test_typed_flow.py::TestExpandingSteps`).
-- An op that may drop a record (answers `None` for it) says `DROPS = True` (`FilterOp` does), so a host can show
-  it as filtering. It describes the op, never switches the engine: a `None` is dropped whatever an op says
+- **What kind of op it is, is its base class, never a class attribute the engine or a host looks for**
+  (`tests/test_filter_expand_transforms.py`). An op that makes several records of one is an `ExpandTransform`: its
+  `expand(record)` answers them, its `expands` whether it does — per instance where its settings decide (`Subgraph`,
+  a model stage read `per` sample) — and a stand-in for an op (the tracer's probe) is asked as the op it names as
+  `__wrapped__`. It forks the remaining steps per child, depth-first; the pipeline is then iterable-only and
+  `run_steps` raises rather than drop siblings (`tests/test_typed_flow.py::TestExpandingSteps`). An op that keeps
+  or drops a record and changes none is a `FilterTransform` (its `keep(record)`; `FilterOp` is one), which a host
+  shows as filtering. The engine drops a `None` whatever op answers it
   (`tests/test_op_families.py::TestFilterDropRoutes`).
 - **Layering (§12, `tests/test_module_layout.py`):** imports run one way inside `core/` and `flow/`; `flow.execute`
   imports `core.families` at module level, `core.stream` imports `flow` only inside function bodies. Private names
@@ -189,9 +193,9 @@ Each is a record of `docs/architecture.md`, by number.
   before any node runs. Its picture (`flow/picture.py`, `tests/test_trace_picture.py`) asks a stricter question of
   its own and draws through `ops.image.value_to_image` — never a second renderer, and not through `ImageView`.
 - **`Subgraph` (§23, `tests/test_subgraph.py`, `tests/test_trace_subgraph.py`):** the inside runs on the same
-  kernel, never flattened, never on its own executor. An expanding inner op makes it expand (`EXPANDS`, read off
-  the inner ops); a subclass needing one record back says `ONE_RECORD`, calls `run_one` and refuses one. The
-  parameter is `result`, never `outputs` (confluid broadcasts a document's `outputs:`); `consumes` / `produces` /
+  kernel, never flattened, never on its own executor. An expanding inner op makes it expand (it is an
+  `ExpandTransform`, its `expands` read off the inner ops); a subclass needing one record back says `ONE_RECORD`,
+  calls `run_one` and refuses one. The parameter is `result`, never `outputs` (confluid broadcasts a document's `outputs:`); `consumes` / `produces` /
   `flags` are derived on the lineage of `result`.
   Every structural mistake the record lists is refused before the first record, naming the outer step and
   `file:line:col`. Inner nodes are `<step>/<inner>`, so a step name holds no `/`. Reuse is by copy, never YAML

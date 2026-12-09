@@ -7,10 +7,16 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
-- **An op says it may drop a record.** `DROPS = True` marks an op that answers `None` for some records — `FilterOp`
-  carries it — so a host can show such a step as filtering. The engine drops a `None` whatever an op says.
+- **An op's kind is its base class: `FilterTransform` and `ExpandTransform`.** A `FilterTransform` keeps a record or
+  drops it and changes none (its `keep(record)`; `FilterOp` is one), so a host shows such a step as filtering. An
+  `ExpandTransform` makes several records of one (its `expand(record)`; `expands` per instance where its settings
+  decide: `Subgraph`, `PipelineFile`); `BoxesToRecords` and `CutBoxes` are ones.
+
+### Changed
+- **The engine asks `isinstance(op, ExpandTransform)`, never `EXPANDS`.** A class attribute `EXPANDS = True` marks
+  nothing any more: an expanding op subclasses `ExpandTransform` and answers `expand` in place of `__call__`.
 - **A pipeline may split a record.** A `Subgraph` — and so a `PipelineFile` — holding a 1→N expanding step expands
-  itself (`EXPANDS`): it hands on every record its result step ends with, and the steps after it run once per part.
+  itself (`expands`): it hands on every record its result step ends with, and the steps after it run once per part.
   A subclass that needs one record back from its inside (`ONE_RECORD = True`) still refuses such a step and calls
   `run_one` ([docs/graph.md](docs/graph.md)).
 - **Records kept by conditions on several entries.** `WhereSource(source, where)` keeps the records meeting a tree of

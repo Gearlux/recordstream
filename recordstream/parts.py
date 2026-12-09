@@ -16,9 +16,9 @@ and an app show a part without a rule of their own for what a box, a region or a
   (:func:`~recordstream.record_id.derive` with :func:`~recordstream.record_id.box_region`), and a part is kept under
   the place its id names — never by the order the graph made it in, which may leave parts out.
 * **A part that fails, fails alone.** The graph runs in two steps: its ops up to and including the first that makes
-  several records of one (``EXPANDS``) make the parts' records, then the remaining ops run once per part. A part
-  whose run fails there keeps its reason (:attr:`Parts.failed`); a failure before the parts have records is the
-  graph's, on the record.
+  several records of one (an ``ExpandTransform``) make the parts' records, then the remaining ops run once per part.
+  A part whose run fails there keeps its reason (:attr:`Parts.failed`); a failure before the parts have records is
+  the graph's, on the record.
 * **Any depth.** A part's record may hold a set of its own; its parts are made the same way, by the graph of THAT
   set's type. :func:`~recordstream.record_id.read_record` reads ``<id>@regions.2@bursts.0`` so, one level at a time.
 """

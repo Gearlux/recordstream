@@ -95,7 +95,7 @@ contract: !class:recordstream.ops.contract.GraphContract
 
 What a part graph must do:
 
-- **Make one record per part, named by it.** The first step that makes several records of one (an `EXPANDS` op:
+- **Make one record per part, named by it.** The first step that makes several records of one (an `ExpandTransform`:
   `BoxesToRecords`, `CutBoxes`, a domain's own cut) names each `<record id>@<entry>.<place>` —
   `derive(record, box_region(entry, place))`. A record it makes that names no part of the set asked for is refused.
 - **Read the set from the setting `part_graph_reads` names.** That setting receives the entry asked for.

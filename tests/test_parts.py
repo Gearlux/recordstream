@@ -13,7 +13,7 @@ from typing import Any, Dict, List
 import numpy as np
 import pytest
 
-from recordstream import Boxes, Image, Label
+from recordstream import Boxes, ExpandTransform, Image, Label
 from recordstream.core.stream import Stream
 from recordstream.frames import FRAMES
 from recordstream.ops.image import CutBoxes
@@ -59,15 +59,13 @@ class FailOnTheSecond:
         return record
 
 
-class EverySet:
+class EverySet(ExpandTransform):
     """Makes a record of every box of the sets ``a`` and ``b`` — a host's own graph, taking any set it knows."""
-
-    EXPANDS = True
 
     def __init__(self, names: "List[str] | None" = None) -> None:
         self.names = list(names or ["a", "b"])
 
-    def __call__(self, record: Dict[str, Any]) -> List[Dict[str, Any]]:
+    def expand(self, record: Dict[str, Any]) -> List[Dict[str, Any]]:
         made = []
         for name in self.names:
             for place, _ in enumerate(np.asarray(record[name].boxes).reshape(-1, 4)):
@@ -75,12 +73,10 @@ class EverySet:
         return made
 
 
-class NamesAnother:
+class NamesAnother(ExpandTransform):
     """Makes one record named for a set ``z`` its record does not hold."""
 
-    EXPANDS = True
-
-    def __call__(self, record: Dict[str, Any]) -> List[Dict[str, Any]]:
+    def expand(self, record: Dict[str, Any]) -> List[Dict[str, Any]]:
         return [derive(record, box_region("z", 0))]
 
 
@@ -231,7 +227,7 @@ class TestCuttingBoxes:
         assert CutBoxes(boxes="target")(_picture_record(target=Boxes(boxes=np.zeros((0, 4)), canvas=(8, 10)))) == []
 
     def test_it_makes_records_of_one(self) -> None:
-        assert CutBoxes.EXPANDS is True
+        assert issubclass(CutBoxes, ExpandTransform)
 
 
 class Pictures:

@@ -120,7 +120,7 @@ The same answer as the three steps written flat. The rules:
 | `result:` | the inner step whose record leaves the subgraph; blank = the last inner step. It is `result`, not `outputs`: the document's own top-level `outputs:` would be broadcast into a constructor parameter of that name |
 | what the inside reads | only the record the subgraph receives and the inner steps before it — an inner `from:` / `merge_from:` / `bind:` names an inner step |
 | what an outer step reads | the subgraph's result record (`from: prep`, `bind: {x: prep[key]}`); never a value of an inner step |
-| an expanding op | makes the subgraph expand: it hands on every record its result step ends with (`EXPANDS`, read off the inner ops), so a pipeline file may split a record into its parts. A subclass that runs its inside once per item and needs one record back (`ONE_RECORD`) refuses one |
+| an expanding op | makes the subgraph expand: it hands on every record its result step ends with (an `ExpandTransform` whose `expands` is read off the inner ops), so a pipeline file may split a record into its parts. A subclass that runs its inside once per item and needs one record back (`ONE_RECORD`) refuses one |
 | inner node names | `prep/grey` — in the tracer and in a visual editor. Inner names are scoped: an outer `grey` and an inner `grey` are two steps |
 | `consumes` / `produces` / `flags` | derived from the inner ops: by entry name when every inner op declares names, as a tuple of types when one declares types. `produces` and `flags` count only the inner steps on the `from:` / `merge_from:` lineage of `result` — the record the subgraph returns — so a gate after the subgraph sees a flag raised on that lineage, and an entry or flag of a sibling branch is refused exactly as for the same steps written flat |
 
@@ -321,7 +321,7 @@ one node, every refusal — is [trace.md](trace.md); rationale: [architecture.md
 
 ## Expanding (1→N) steps
 
-A step whose op carries `EXPANDS = True` yields several records from one. The remaining subgraph
+A step whose op is an `ExpandTransform` yields several records from one. The remaining subgraph
 runs once per child over its own shallow copy of the step environment, depth-first, so sibling
 order matches the nested-loop intuition. Such a pipeline is ITERABLE-ONLY: `__len__`/`__getitem__`
 raise, because the expanded index map is unknowable up front.

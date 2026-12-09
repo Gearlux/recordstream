@@ -11,7 +11,7 @@ submodule spelling.
 Submodules, bottom of the layer first (imports run strictly one way):
 
     - recordstream.core.families: the op-family registry + ``_apply_op``, the single
-      op-application chokepoint every composing op routes through, plus the ``EXPANDS``
+      op-application chokepoint every composing op routes through, plus the expansion
       protocol. Imports nothing from the rest of core.
     - recordstream.core.mapstyle: the ``MapStyle`` Protocol + the ``RecordSource`` union —
       "a dataset", said structurally so the engine never imports a framework.

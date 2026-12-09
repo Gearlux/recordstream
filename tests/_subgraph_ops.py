@@ -15,6 +15,7 @@ from confluid import configurable
 
 from recordstream.algorithm import Algorithm, Input, Output
 from recordstream.items import Image, Mask, Record
+from recordstream.transform import ExpandTransform
 
 #: The two rectangles of the demo image, as ``(x0, y0, x1, y1)`` half-open pixel boxes.
 DEMO_BOXES = [(15, 20, 61, 71), (90, 50, 146, 106)]
@@ -98,19 +99,17 @@ class SgStamp:
 
 
 @configurable(category="op", group="test")
-class SgSplit:
+class SgSplit(ExpandTransform):
     """A 1->N EXPANDING op: yields ``parts`` records tagged ``part`` 0, 1, …
 
     Args:
         parts: How many records to yield.
     """
 
-    EXPANDS = True
-
     def __init__(self, parts: int = 2) -> None:
         self.parts = parts
 
-    def __call__(self, record: Record) -> List[Record]:
+    def expand(self, record: Record) -> List[Record]:
         return [{**record, "part": i} for i in range(self.parts)]
 
 

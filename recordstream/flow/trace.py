@@ -23,7 +23,7 @@ read moves, in which order ``bind:`` sets a step's parameters, how a 1→N step 
 subgraph. A second executor would have to restate every one of those rules and would drift from
 them — the lowering pass deleted 2026-07-30 was that mistake in another shape. The probe forwards
 everything the kernel touches on an op (``setattr`` for ``bind:``, ``getattr`` for a ``step.attr``
-output and for ``EXPANDS``) and adds one thing: the record around ``_apply_op``. Measured on 200
+output and for an expanding op) and adds one thing: the record around ``_apply_op``. Measured on 200
 records of 64x64 through three ops: 0.107 ms per record plain, 0.115 ms traced.
 
 **Snapshots are references by default.** A node's input snapshot is the very object the kernel
@@ -135,10 +135,11 @@ class _Probe:
 
     The kernel touches a step's op in four ways, and the probe is transparent to all of them:
     ``bind:`` does ``setattr(op, param, value)``; a ``step.attr`` bind reads ``getattr(op, attr)``
-    through ``_read_output``; ``_op_expands`` reads ``EXPANDS``; ``_apply_op`` calls the op. A fan-in
-    step has no op — its probe is the identity, so the fan-in result is snapshotted like any other
-    node. The probe's own class carries no library's MRO, so the op-family dispatch treats it as a
-    native callable; the wrapped op is then dispatched by its REAL family inside :meth:`Tracer._visit`.
+    through ``_read_output``; ``_op_expands`` asks whether the op it wraps (``__wrapped__``) is an expanding
+    ``ExpandTransform``; ``_apply_op`` calls the op. A fan-in step has no op — its probe is the identity, so the
+    fan-in result is snapshotted like any other node. The probe's own class carries no library's MRO, so the
+    op-family dispatch treats it as a native callable; the wrapped op is then dispatched by its REAL family inside
+    :meth:`Tracer._visit`.
     """
 
     __slots__ = ("_inner", "_node", "_tracer")
@@ -150,6 +151,12 @@ class _Probe:
         object.__setattr__(self, "_inner", inner)
         object.__setattr__(self, "_node", node)
         object.__setattr__(self, "_tracer", tracer)
+
+    @property
+    def __wrapped__(self) -> Op:
+        """The op it stands in for (Python's ``inspect.unwrap`` convention): what is asked of the op's CLASS — whether
+        it expands — is asked of it."""
+        return self._inner
 
     def __getattr__(self, attr: str) -> Any:  # the wrapped op's attributes are its own — no narrower type
         if self._inner is None:

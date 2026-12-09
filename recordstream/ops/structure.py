@@ -16,6 +16,7 @@ from confluid import configurable, output
 
 from recordstream.items import Boxes, Label, Record
 from recordstream.record_id import box_region, derive
+from recordstream.transform import ExpandTransform
 
 __all__ = ["RenameField", "DropField", "CopyField", "SelectFields", "BoxesToRecords", "box_rows"]
 
@@ -225,7 +226,7 @@ def box_rows(found: Boxes) -> List[Boxes]:
 
 
 @configurable(category="op", group="structure")
-class BoxesToRecords:
+class BoxesToRecords(ExpandTransform):
     """One record per box: a record holding N boxes becomes N records, each a box and what belongs to it.
 
     A record that carries a set of boxes — a picture's labelled objects, a detector's answer — is one record per
@@ -255,8 +256,6 @@ class BoxesToRecords:
         - !class:recordstream.ops.structure.BoxesToRecords {boxes: target, rows: {box_latent: latent}}
     """
 
-    EXPANDS = True
-
     def __init__(
         self,
         boxes: str = "target",
@@ -269,7 +268,7 @@ class BoxesToRecords:
         self.keep: List[str] = list(keep) if keep else []
         self.output = output
 
-    def __call__(self, record: Record) -> List[Record]:
+    def expand(self, record: Record) -> List[Record]:
         for entry in (self.boxes, *self.rows, *self.keep):
             if entry not in record:
                 raise ValueError(f"BoxesToRecords: record has no field {entry!r} (fields: {sorted(record)})")
