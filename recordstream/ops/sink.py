@@ -10,12 +10,13 @@ so it lives in core recordstream.
 dataset in place (:class:`~recordstream.workflow.CloneFolder`) builds only what is not done yet.
 """
 
-from typing import Any, Optional
+from typing import Any
 
 from confluid import configurable
 from loggair import get_logger
 
 from recordstream.items import Record
+from recordstream.transform import FilterTransform
 
 logger = get_logger(__name__)
 
@@ -72,8 +73,9 @@ class RecordSinkOp:
 
 
 @configurable(category="op", group="sink")
-class SkipDone:
-    """Drop a record whose output is already written, before the steps after it build it again.
+class SkipDone(FilterTransform):
+    """Drop a record whose output is already written, before the steps after it build it again — a
+    :class:`~recordstream.transform.FilterTransform`: it keeps or drops a record and changes none.
 
     ``check`` answers ``done(record)`` (:class:`~recordstream.storage.base.DoneCheck`): a node of its own,
     independent of the sink — what makes a record done is the check's to say, whichever sink writes it. With no
@@ -95,18 +97,17 @@ class SkipDone:
         # Partial / zero-arg: store config only; the check is asked lazily in __call__.
         self.check = check
 
-    def __call__(self, record: Record) -> Optional[Record]:
+    def keep(self, record: Record) -> bool:
+        """Whether ``record`` is built: its output is not written yet (every record, with no check)."""
         if self.check is None:
-            return record
+            return True
         done = getattr(self.check, "done", None)
         if not callable(done):
             raise ValueError(
                 f"SkipDone: its check {type(self.check).__name__} has no done(record) — name an object that says "
                 "whether a record's output is written"
             )
-        if done(record):
-            return None
-        return record
+        return not done(record)
 
 
 __all__ = ["RecordSinkOp", "SkipDone"]

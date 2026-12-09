@@ -5,6 +5,7 @@ from typing import Any, List
 
 from recordstream import ExpandTransform, FilterOp, FilterTransform, Record
 from recordstream.core import Stream, _op_expands
+from recordstream.ops.sink import SkipDone
 
 
 class Even(FilterTransform):
@@ -57,6 +58,15 @@ class TestAFilterTransform:
     def test_filter_op_is_one(self) -> None:
         assert isinstance(FilterOp(lambda record: True), FilterTransform)
         assert FilterOp(lambda record: record["i"] > 0)({"i": 0}) is None
+
+    def test_skip_done_is_one_dropping_what_its_check_says_is_done(self) -> None:
+        class Even:
+            def done(self, record: Record) -> bool:
+                return bool(record["i"] % 2 == 0)
+
+        assert issubclass(SkipDone, FilterTransform)
+        assert [one["i"] for one in Stream(source=[{"i": i} for i in range(4)], ops=[SkipDone(Even())])] == [1, 3]
+        assert SkipDone()({"i": 0}) == {"i": 0}
 
 
 class TestAnExpandTransform:
