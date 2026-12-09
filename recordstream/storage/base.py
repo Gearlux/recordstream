@@ -1,6 +1,7 @@
 import json
 import os
-import tempfile
+import secrets
+import stat
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, ClassVar, Dict, Iterator, Protocol, Self, Tuple, Union, runtime_checkable
@@ -99,17 +100,32 @@ def replaced(path: Union[str, Path]) -> Iterator[Path]:
     """A file to write in place of ``path``: the caller writes the path this yields, which then REPLACES ``path``
     whole — never a file opened to change it. In a cloned folder (:class:`~recordstream.workflow.CloneFolder`) the
     file at ``path`` may be a link to the source's, and writing into it would write the source; replacing it
-    replaces the link alone. Nothing replaces ``path`` when the block raises."""
+    replaces the link alone. Nothing replaces ``path`` when the block raises.
+
+    The file keeps the permissions of the one it replaces — the file a link points at — and a new one gets those any
+    file made here gets (the process's umask), never a temporary file's owner-only ones."""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    handle, name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".writing", dir=target.parent)
-    os.close(handle)
-    written = Path(name)
+    written = _new_beside(target)
     try:
         yield written
+        if target.exists():
+            os.chmod(written, stat.S_IMODE(target.stat().st_mode))
         os.replace(written, target)
     finally:
         written.unlink(missing_ok=True)
+
+
+def _new_beside(target: Path) -> Path:
+    """An empty file of a name no other file has, beside ``target``, made as ``open`` makes one (mode 0666 less the
+    umask) — ``tempfile.mkstemp`` makes it owner-only."""
+    while True:
+        name = target.with_name(f".{target.name}.{secrets.token_hex(6)}.writing")
+        try:
+            os.close(os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666))
+        except FileExistsError:
+            continue
+        return name
 
 
 # --------------------------------------------------------------------------------------

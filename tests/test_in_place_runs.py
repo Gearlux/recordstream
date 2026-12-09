@@ -11,6 +11,7 @@ clone, ``SkipDone`` drops the records whose output the sink already holds, and t
 """
 
 import json
+import stat
 from pathlib import Path
 from typing import Any, Dict, Iterator, List
 
@@ -205,6 +206,20 @@ class TestReplaced:
                 raise RuntimeError("stopped")
         assert (tmp_path / "a.out").read_text() == "old"
         assert [path.name for path in tmp_path.iterdir()] == ["a.out"]
+
+    def test_the_file_keeps_the_permissions_of_the_one_it_replaces(self, tmp_path: Path, no_clone: None) -> None:
+        source = _dataset(tmp_path / "source", {"a": "old"})
+        (source / "a.out").chmod(0o640)
+        clone_tree(source, tmp_path / "clone")
+        with replaced(tmp_path / "clone" / "a.out") as path:
+            path.write_text("new")
+        assert stat.S_IMODE((tmp_path / "clone" / "a.out").stat().st_mode) == 0o640
+
+    def test_a_new_file_gets_the_permissions_any_file_made_here_gets(self, tmp_path: Path) -> None:
+        (tmp_path / "plain").write_text("made as open makes it")
+        with replaced(tmp_path / "new.out") as path:
+            path.write_text("new")
+        assert stat.S_IMODE((tmp_path / "new.out").stat().st_mode) == stat.S_IMODE((tmp_path / "plain").stat().st_mode)
 
 
 class TestSkipDone:

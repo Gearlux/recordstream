@@ -226,6 +226,8 @@ All notable changes to this project are documented here. The format follows
   where it took 245 µs with five. The names kept under are the same. Needs a confluid that has `dump_key`.
 
 ### Fixed
+- **A file `replaced` writes keeps the permissions of the one it replaces** — a new one those of any file made in
+  the process — never the owner-only ones of a temporary file (`storage.base.replaced`).
 - **`ConfigStreamSource` reads a config whose top is a class**: a training run writes `config/final.yaml` as the
   class it ran (`_target_:` at the top), so the whole file built that trainer and `val_set` was refused ("holds no
   'val_set' — it holds: nothing"). The config is now loaded without being built, the key is looked up among the
