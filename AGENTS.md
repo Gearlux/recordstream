@@ -172,6 +172,9 @@ Each is a record of `docs/architecture.md`, by number.
   no flat spelling (`to_stream()` raises). Never reintroduce a lowering pass or a context/cell plane.
 - An `EXPANDS = True` op forks the remaining steps per child, depth-first; the pipeline is then iterable-only and
   `run_steps` raises rather than drop siblings (`tests/test_typed_flow.py::TestExpandingSteps`).
+- An op that may drop a record (answers `None` for it) says `DROPS = True` (`FilterOp` does), so a host can show
+  it as filtering. It describes the op, never switches the engine: a `None` is dropped whatever an op says
+  (`tests/test_op_families.py::TestFilterDropRoutes`).
 - **Layering (§12, `tests/test_module_layout.py`):** imports run one way inside `core/` and `flow/`; `flow.execute`
   imports `core.families` at module level, `core.stream` imports `flow` only inside function bodies. Private names
   re-exported by `core/__init__.py` stay out of `__all__`. Monkeypatch the module that USES a symbol.

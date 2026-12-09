@@ -271,6 +271,11 @@ class TestFilterDropRoutes:
         with pytest.raises(ValueError, match="predicate"):
             FilterOp()({"i": 0})
 
+    def test_an_op_that_may_drop_a_record_says_so_and_one_that_never_does_says_nothing(self) -> None:
+        # ``DROPS`` describes the op to a host (a step shown as filtering); the engine drops a None whatever it says.
+        assert FilterOp.DROPS is True
+        assert getattr(WrappedOp, "DROPS", False) is False
+
 
 # --------------------------------------------------------------------------- #
 # The open op-family registry (register_op_family) — third-party libraries

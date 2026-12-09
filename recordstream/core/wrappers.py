@@ -29,6 +29,9 @@ class FilterOp:
 
     #: The node a graph's drawing makes of it.
     node_kind: ClassVar[str] = "op"
+    #: It may drop a record (it answers ``None`` for it). A description for a host — a step shown as filtering —
+    #: never a switch: the engine drops a ``None`` whatever an op says.
+    DROPS: ClassVar[bool] = True
 
     def __init__(self, p: Optional[Callable[[Record], bool]] = None):
         # Partial / zero-arg: store config only; a missing predicate is validated lazily in __call__.
