@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Generators: `GeneratorSource` and the `recordstream.generators` entry point.** A source that MAKES its records
+  subclasses `GeneratorSource` (`count` records, record `i` made from `seed` and `i`); a package declares a module
+  under `recordstream.generators` whose folder holds its GENERATOR GRAPHS — complete graphs, first line
+  `# generator graph: <title> — <description>` — and whose import imports its generator sources.
+  `generator_graphs()` and `generator_sources()` list them for any app (`recordstream/generators.py`).
 - **A sink may write only what changed: `KeepAsRead` and `DatasetStorage.as_read`.** `KeepAsRead(entry="as_read")`
   keeps the record as read, a shallow copy, under its entry; `as_read_changes(record, entry)` answers the entries
   made or replaced since (another object) and those taken away. A sink that writes only what changed names the entry
