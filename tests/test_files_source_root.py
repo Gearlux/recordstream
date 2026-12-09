@@ -246,3 +246,22 @@ class TestAnExcludeWithASlashMatchesThePath:
             "wideband/dvb/train/rec_0.meta",
             "wideband/dvb_rcs2/train/rec_0.meta",
         ]
+
+
+def test_the_shared_walk_skips_hidden_names_at_any_depth_and_linked_folders(tmp_path: Path) -> None:
+    """``glob_files`` is the listing every folder-walking source uses: a hidden folder's files are never listed, a
+    linked folder is not walked into."""
+    from recordstream.sources.files import glob_files
+
+    root = tmp_path / "root"
+    for name in ("a.txt", "deep/b.txt", ".sync/c.txt", "deep/.cache/d.txt", "deep/.DS_Store"):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text("x")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "e.txt").write_text("x")
+    (root / "linked").symlink_to(elsewhere, target_is_directory=True)
+
+    listed = [Path(file).relative_to(root).as_posix() for file in glob_files(root, "**/*")]
+    assert listed == ["a.txt", "deep/b.txt"]
+    assert [Path(file).name for file in glob_files(root, "*")] == ["a.txt"]

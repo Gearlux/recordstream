@@ -286,6 +286,9 @@ Each is a record of `docs/architecture.md`, by number.
   no `<group>_filter` knob. Directories and dotfiles are never listed; an empty match raises; listing is lazy.
   `source[i]` re-lists a `root` folder per access and `paths()` is the one-listing answer — never cache the folder
   listing to make the index fast (`tests/test_files_source_root.py`, `tests/test_files_source_formats.py`).
+- **Every source that lists a folder, here or in a domain package, lists through `sources.files.glob_files`**
+  (`**/<glob>` when it walks the folders below): never a hidden name at any depth, never into a linked folder; never
+  an `os.walk` or `rglob` of its own (`tests/test_files_source_root.py`).
 - **`FileSelection` is the way a run limits a dataset's files (§33, `tests/test_file_selection.py`):** a domain
   runnable takes the selection (or its `select(sets)` pairs), never a limit knob of its own.
 - **Grouped files (§34, `tests/test_grouped_files.py`):** the count behind `pick: next` is a `spawn`-context

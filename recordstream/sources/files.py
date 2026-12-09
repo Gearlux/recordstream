@@ -1,6 +1,7 @@
 """``FilesSource`` — file paths as records: a list you pass, or a folder it lists."""
 
 import os
+import sys
 from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any, Iterator, List, Optional, Sequence, Tuple
@@ -15,8 +16,18 @@ logger = get_logger(__name__)
 
 
 def glob_files(root: Path, pattern: str) -> List[str]:
-    """The files ``pattern`` matches under ``root``, sorted — never a folder, never a dotfile (``.DS_Store``)."""
-    return sorted(str(p) for p in root.glob(pattern) if p.is_file() and not p.name.startswith("."))
+    """The files ``pattern`` matches under ``root``, sorted — the one listing every source that lists a folder uses,
+    ``**/<glob>`` when it walks the folders below.
+
+    Never a folder, never a hidden name at any depth below ``root`` (a ``.DS_Store``, a ``.sync/`` folder's files), and
+    a linked folder is not walked into (Python 3.13+; 3.12's ``**`` follows one).
+    """
+    walk = {"recurse_symlinks": False} if sys.version_info >= (3, 13) else {}
+    return sorted(
+        str(p)
+        for p in root.glob(pattern, **walk)
+        if p.is_file() and not any(part.startswith(".") for part in p.relative_to(root).parts)
+    )
 
 
 def excluded_by(path: str, exclude: str, root: Optional[Path]) -> bool:
