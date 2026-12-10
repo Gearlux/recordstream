@@ -231,6 +231,8 @@ All notable changes to this project are documented here. The format follows
   where it took 245 µs with five. The names kept under are the same. Needs a confluid that has `dump_key`.
 
 ### Fixed
+- **`SelectedRecordsSource` reads the ids as they were written.** An id naming its root by a variable
+  (`$DATA_ROOT#a.txt`) was read back with the variable filled in by confluid, so no record matched it.
 - **A file `replaced` writes keeps the permissions of the one it replaces** — a new one those of any file made in
   the process — never the owner-only ones of a temporary file (`storage.base.replaced`).
 - **`ConfigStreamSource` reads a config whose top is a class**: a training run writes `config/final.yaml` as the

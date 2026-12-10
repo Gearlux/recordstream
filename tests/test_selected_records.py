@@ -82,6 +82,19 @@ class TestARunWritesTheIdsKeptAndTheSourceTheyName:
         assert len(read) == 2 and _names(list(read)) == ["b.txt", "c.txt"] and _names([read[1]]) == ["c.txt"]
         assert record_ids(read) == record_ids(files)[1:3], "a record keeps its id through the folder"
 
+    def test_ids_under_a_named_root_read_back_as_written(
+        self, files: FilesSource, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An id names its root by its VARIABLE (``$DATA_ROOT#data/b.txt``): reading the folder back keeps the id as
+        it was written — the variable is the id's word, never a setting to fill in."""
+        monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+        folder = tmp_path / "kept"
+        DatasetProcessor(stream=_kept(files), sink=SelectedRecordsSink(path=str(folder), source=files), workers=1).run()
+        written = yaml.safe_load((folder / SELECTED_FILE).read_text())["ids"]
+        assert written == ["$DATA_ROOT#data/b.txt", "$DATA_ROOT#data/c.txt"]
+        read = SelectedRecordsSource(folder=str(folder))
+        assert record_ids(read) == written and _names(list(read)) == ["b.txt", "c.txt"]
+
     def test_a_stop_writes_the_ids_of_the_records_it_reached(self, files: FilesSource, tmp_path: Path) -> None:
         folder = tmp_path / "kept"
         DatasetProcessor(stream=_kept(files), sink=SelectedRecordsSink(path=str(folder), source=files), stop=1).run()
