@@ -4044,3 +4044,21 @@ answer.tried, answer.named_at   # [0, 5, 10], 10
 - naming is read off the path the graph names, never off a domain word.
 
 Pins: `tests/test_flow_box.py`.
+
+## 73. Every edit of a graph document is `Graph`'s, the editor's text edits included (`flow/document.py`)
+
+**Context.** A design review asked whether the edits only the graph editor calls — copy, paste, templates, cutting
+steps into a subgraph or a file and back — belong in the editor's package, the document here keeping only the model
+and the edits the session, the MCP server and the Rust crate follow.
+
+**Decision.** `Graph` holds every edit. What a document is and how its nodes, wires, lists, maps, parameters and text
+change is recordstream's; the editor owns the page and when it calls them.
+
+**Consequences.** Measured over `Graph`: the 8 editor-only methods (`copy_text`, `paste_text`, `template_text`,
+`replace_text`, `convert_to_subgraph`, `extract_steps`, `include_steps`, `insert_steps`) are 670 lines and reach 21
+private members of the document's derivation — where a step lives, its level, its list, the commit — 5 to 8 each.
+Moved, the editor would import those private names across two published packages; made public, `Graph` would grow by
+21 names to lose 670 lines.
+
+**What you may change.** Where inside recordstream an edit is written, along a real seam (the model versus the edits).
+Not: an edit of a document held outside recordstream.
