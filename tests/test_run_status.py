@@ -239,3 +239,12 @@ class TestWhatAReaderIsTold:
         RunStatus(step=RunsAgain(), path=str(file)).run()
         assert refused and "already running" in refused[0]
         assert read(file)["status"] == "success"
+
+
+def test_the_status_words_are_one_type() -> None:
+    """``RunState`` is the type of a status a run's file says: its five words, no other."""
+    from typing import get_args
+
+    from recordstream.workflow import FAILED, INTERRUPTED, RUNNING, STOPPED, SUCCESS, RunState
+
+    assert get_args(RunState) == (RUNNING, SUCCESS, FAILED, STOPPED, INTERRUPTED)

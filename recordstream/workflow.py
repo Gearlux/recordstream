@@ -1195,6 +1195,8 @@ class RunConfig:
 RUNNING, SUCCESS, FAILED, STOPPED = "running", "success", "failed", "stopped"
 #: What :func:`run_status` says of a run whose file still says ``running`` and whose process is gone.
 INTERRUPTED = "interrupted"
+#: The type of a status a run's file says: one of the five words above.
+RunState = Literal["running", "success", "failed", "stopped", "interrupted"]
 #: How often, in seconds, a running run writes its status again.
 _STATUS_EVERY = 1.0
 
@@ -1376,6 +1378,7 @@ class RunStatus(TorchRunner, ProgressReporting):
 
 __all__ = [
     "Sequence",
+    "RunState",
     "RunStatus",
     "run_status",
     "Conditional",
