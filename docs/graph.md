@@ -237,7 +237,7 @@ Two functions read a file without building it, for a host that lists pipelines:
 
 A `file:` written in a `Stream` or a `flow:` that is not itself a pipeline file is read as any path is: from the
 folder the run starts in. Rationale:
-[architecture.md §67](architecture.md#67-a-flow-document-on-disk-is-used-as-one-op-its-settings-read-only-by-ref-pipelinefile).
+[architecture.md §67](architecture.md#67-a-flow-document-on-disk-is-used-as-one-op-meaning-what-it-means-alone-pipelinefile).
 
 ## Running one
 

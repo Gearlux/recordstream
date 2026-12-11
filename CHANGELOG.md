@@ -32,6 +32,10 @@ All notable changes to this project are documented here. The format follows
 - **`sources.base.KeptSource` and `entry_values`.** `FilterSource` and `WhereSource` share one indexable "kept
   records" source and one reading of an entry's values (a set of boxes gives its classes).
 - **`GraphRun(where=...)`** names the run's place in its refusals.
+- **A picture cut or mirrored with its boxes and mask outlines: `ops.crop.RandomCropDetection`,
+  `ops.flip.FlipDetection`, `sources.piece.PieceSource`**, and `items.POLYGONS`, the `Boxes.extras` key of each box's
+  outlines. A piece of one size (random, the middle, or the one keeping the most boxes), every piece side by side, a
+  flip: the boxes move with the pixels, a box the cut leaves too small is dropped.
 - **`workflow.RunState`**: the type of a status a run's file says, its five words.
 - **`storage.tags.shared_store(by)`**: the one shared tag store, kept per `DATA_ROOT` and writer for the process.
 - **`payloads.as_json(value)` and `uri.target_class(marker)`**: a value as JSON holds it, and the class a marker

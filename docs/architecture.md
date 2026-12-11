@@ -3997,11 +3997,11 @@ Usage: [settings.md](settings.md).
 
 ## 72. A pane graph states where the box goes and how it grows (`flow.box`: `app: box`, `app: grow`)
 
-**Context.** annotaide filled a pane's window "by shape": every op holding `start_s`/`stop_s` got the span, every op
+**Context.** An annotation app filled a pane's window "by shape": every op holding `start_s`/`stop_s` got the span, every op
 holding `f0_hz`/`f1_hz` the band. It also grew an identifying pane's box in steps until the pane named something. Two
-other programs needed the same rule and each copied or borrowed it. irisscan filled by the same attribute names in its
-own loop. waivefront's `PaneOverAnnotations` opened a whole annotation workspace to ask a pane, so waivefront imported
-annotaide.
+other programs needed the same rule and each copied or borrowed it: a scanning tool filled by the same attribute names
+in its own loop, and a signal package opened a whole annotation workspace to ask a pane, so it imported the
+annotation app.
 
 **Decision.** The graph states the rule and recordstream runs it.
 - `app: box` names the parameters that take the box's span (`y`) and band (`x`). `box_fill` reads it and refuses a
@@ -4019,8 +4019,9 @@ annotaide.
 - The record handed in is never changed.
 
 **Consequences.**
-- annotaide runs every window graph through `over_box` with its own runner, under its own lock, cancel and request
-  knobs. `PaneOverAnnotations` uses `Pane`. irisscan calls `over_box` with `grow=False` over its own built ops.
+- An annotation app runs every window graph through `over_box` with its own runner, under its own lock, cancel and
+  request knobs. A program that holds no app uses `Pane`; one with its own built ops calls `over_box` with
+  `grow=False`.
 - The shipped signal panes, the exports (by `include:`), the selection graph and the tool graphs state `app: box`.
   The identifying panes state `grow: {step: 0.05, max: 0.25, ...}`.
 - A graph run over a window without `app: box` is refused; it is never guessed.

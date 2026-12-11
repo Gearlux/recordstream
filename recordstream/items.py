@@ -51,6 +51,7 @@ _ItemT = TypeVar("_ItemT")
 Record = Dict[str, Any]
 
 __all__ = [
+    "POLYGONS",
     "Record",
     "NDArrayItem",
     "Image",
@@ -241,6 +242,12 @@ class Probabilities(NDArrayItem):
 
     _item_attrs: Tuple[str, ...] = ("classes",)
     classes: Optional[List[str]] = None
+
+
+#: The key of ``Boxes.extras`` under which each box's mask outlines are kept: per box a list of ``(k, 2)`` polygons in
+#: the boxes' pixels (an empty list: no mask of its own). A step that moves the boxes moves these with them; a
+#: producer and a reader import this name rather than spelling the string.
+POLYGONS = "polygons"
 
 
 # ---------------------------------------------------------------------------
