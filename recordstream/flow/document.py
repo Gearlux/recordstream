@@ -598,8 +598,9 @@ def _is_configurable(cls: Any) -> bool:  # any annotation leaf: a class, or some
         return False
 
 
-def _kind_of(cls: type) -> NodeKind:
-    """The node kind of a class: what it declares (:func:`_declared_kind`), its shape otherwise."""
+def class_kind(cls: type) -> NodeKind:
+    """The node kind of a class: what it declares (:func:`_declared_kind`), its shape otherwise. The one rule: a
+    catalogue that lists classes by kind asks it too, so a class is listed as the kind it is drawn as."""
     return _declared_kind(cls) or _guessed_kind(cls)
 
 
@@ -654,7 +655,7 @@ def _takes_one_argument(func: Any) -> bool:  # see _positional
 
 def _socket_of_class(cls: type) -> SocketType:
     """The socket a whole object of ``cls`` travels on: what its primary output carries."""
-    kind = _kind_of(cls)
+    kind = class_kind(cls)
     return {"engine": STREAM, "source": SOURCE, "op": OP, "algorithm": OP, "subgraph": OP, "sink": SINK}.get(
         kind, OBJECT
     )
@@ -1503,7 +1504,7 @@ class _Builder:
             self.model.nodes.append(node)
             self.problem(f"{name}: cannot resolve the class {str(marker.target)!r} at {loc}", loc)
             return node
-        kind = _kind_of(cls)
+        kind = class_kind(cls)
         read = self.value_references(kind, kwargs)
         described = _describe(
             cls, kind, {**kwargs, **{param: self.value_of(key) for param, key in read.items()}}, marker
@@ -3174,7 +3175,7 @@ BY_NAME_FIELD = "{at} is handed the top-level key {key} by its name — change {
 HOST_NOT_A_NODE = "{name} is the host's side of the graph, not a node of the document"
 
 #: The node kinds that are added AFTER a step or INTO an op list (``Graph.add_step``); a class of any other kind is a
-#: CARD of its own (``Graph.add_node``) — the kind the document derives (``_kind_of``), never the catalogue's word.
+#: CARD of its own (``Graph.add_node``) — the kind the document derives (``class_kind``), never the catalogue's word.
 _STEP_KINDS: Tuple[NodeKind, ...] = ("op", "algorithm", "subgraph")
 #: A card asked of a flow graph, whose top level is steps — the user's words (2026-10-05); ``{article} {kind}`` is the
 #: class's node kind (``a value``, ``an engine``).
@@ -4296,7 +4297,7 @@ class Graph:
         cls = _resolve(class_path)
         if cls is None:
             raise ValueError(f"cannot resolve the class {class_path!r}")
-        kind = _kind_of(cls)
+        kind = class_kind(cls)
         if kind in _STEP_KINDS:
             raise ValueError(CARD_IS_AN_OP.format(name=class_path.rsplit(".", 1)[-1]))
         text = YamlText(self.text)
@@ -4439,7 +4440,7 @@ class Graph:
         if after is not None and (derivation.model.node(after).kind == "host" or after == derivation.contract):
             after = None
         cls = _resolve(class_path)
-        kind = _kind_of(cls) if cls is not None else None
+        kind = class_kind(cls) if cls is not None else None
         if kind == "runnable":
             member = self._op_member(after) if after is not None else None
             target = member[0] if member is not None else (into if after is None else None)
@@ -5311,7 +5312,7 @@ class Graph:
     def _refuse_misfit(owner_path: str, class_path: str, derivation: Derivation) -> None:
         """A sequence takes runnables and an op list takes ops: a class of the other kind is refused, naming both."""
         cls = _resolve(class_path)
-        kind = _kind_of(cls) if cls is not None else None
+        kind = class_kind(cls) if cls is not None else None
         runs = derivation.model.sequence(owner_path) is not None
         short = class_path.rsplit(".", 1)[-1]
         if runs and kind is not None and kind != "runnable":
@@ -6026,6 +6027,7 @@ __all__ = [
     "WireEnds",
     "WireKind",
     "check",
+    "class_kind",
     "derive",
     "guesses",
 ]

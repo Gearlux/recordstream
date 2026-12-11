@@ -63,8 +63,8 @@ class Thing:
 
 
 class Untagged:
-    """No ``@configurable`` category and a ``__call__`` that takes the record: the catalogue lists it as a value
-    (``palette.kind_of``), the document derives an OP (``document._kind_of``) — and the document decides."""
+    """No ``@configurable`` category and a ``__call__`` that takes the record: the document derives an OP
+    (``document.class_kind``), from its shape."""
 
     def __call__(self, record: Record) -> Record:
         return record
