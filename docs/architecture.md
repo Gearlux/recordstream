@@ -3994,3 +3994,52 @@ folder, and only a program that knew the rule could run it. The owner ruled it a
 line that is not last, a second way of joining a graph and its settings. Pins: `tests/test_flow_settings.py::
 TestAGraphNamesItsSettingsFile`, `tests/test_cli_settings.py`, `tests/test_flow_graph.py`, `tests/test_flow_session.py`.
 Usage: [settings.md](settings.md).
+
+## 72. A pane graph states where the box goes and how it grows (`flow.box`: `app: box`, `app: grow`)
+
+**Context.** annotaide filled a pane's window "by shape": every op holding `start_s`/`stop_s` got the span, every op
+holding `f0_hz`/`f1_hz` the band. It also grew an identifying pane's box in steps until the pane named something. Two
+other programs needed the same rule and each copied or borrowed it. irisscan filled by the same attribute names in its
+own loop. waivefront's `PaneOverAnnotations` opened a whole annotation workspace to ask a pane, so waivefront imported
+annotaide.
+
+**Decision.** The graph states the rule and recordstream runs it.
+- `app: box` names the parameters that take the box's span (`y`) and band (`x`). `box_fill` reads it and refuses a
+  missing or malformed block, naming the file. `fill` writes each pair into every node holding both names
+  (`flow_nodes` walks `Subgraph` steps in place). It skips an axis the box lacks and refuses a `y` pair no node takes.
+- `app: grow: {step, max, named, refused}`: `over_box(run, nodes, record, box, declared, grow=)` runs the box as
+  drawn, then grows the band by `step` of its width about its centre, up to `max`.
+  - It stops at the first run where the dotted path `named` is non-empty, or where `refused` is truthy, or where the
+    answer is not a map.
+  - With nothing named, the answer is the as-drawn run's. A box with no band, or `grow=False`, runs once.
+  - The answer is a `BoxAnswer(record, tried, named_at, band)`.
+- `Pane(graph, settings=None)` opens a graph by path or `pkg://`, with `load_graph` and `runs_through`. It runs steps
+  with `run_steps`, and `Pane.optional` is the contract's `optional:` slots (what a pane may deliver beside its
+  answer).
+- The record handed in is never changed.
+
+**Consequences.**
+- annotaide runs every window graph through `over_box` with its own runner, under its own lock, cancel and request
+  knobs. `PaneOverAnnotations` uses `Pane`. irisscan calls `over_box` with `grow=False` over its own built ops.
+- The shipped signal panes, the exports (by `include:`), the selection graph and the tool graphs state `app: box`.
+  The identifying panes state `grow: {step: 0.05, max: 0.25, ...}`.
+- A graph run over a window without `app: box` is refused; it is never guessed.
+
+**Example.**
+```yaml
+app:
+  box: {y: [start_s, stop_s], x: [f0_hz, f1_hz]}
+  grow: {step: 0.05, max: 0.25, named: cell.annotation.label, refused: cell.refused}
+```
+```python
+answer = Pane("cell_view.yaml").over(record, {"y0": 0.0, "y1": 0.02, "x0": 1930e6, "x1": 1940e6})
+answer.tried, answer.named_at   # [0, 5, 10], 10
+```
+
+**What you may change.** How a growth step is spaced. What must hold:
+- the box as drawn is tried first;
+- a naming run ends the search;
+- a refusal is never grown;
+- naming is read off the path the graph names, never off a domain word.
+
+Pins: `tests/test_flow_box.py`.

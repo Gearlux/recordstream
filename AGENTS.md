@@ -224,6 +224,15 @@ Each is a record of `docs/architecture.md`, by number.
   `remove_step`, `add_node`, `add_wire`, `remove_wire`, `move_member`, `rename_node`;
   `tests/test_flow_session_edits.py`) each open a `Graph`, make ONE of its edits, `write()` and answer
   `{node, files}` as plain JSON — no rule of their own, `Graph`'s errors unchanged.
+- **A pane over one box (§72, `flow/box.py`, `tests/test_flow_box.py`):** the graph states where the box goes,
+  `app: box: {y: [low, high], x: [low, high]}`, and how far an identifying pane grows it,
+  `app: grow: {step, max, named, refused}`. `box_fill` reads the block and `fill` writes the pairs into every node
+  holding both names, a `Subgraph` step's nodes included (`flow_nodes`). `over_box` runs the box as drawn, then
+  widens the band by `step` of its width about its centre up to `max`. It stops at the first run whose `named` entry
+  is non-empty, at a truthy `refused`, or at an answer that is no map; with nothing named the answer is the as-drawn
+  run's. `Pane(graph, settings)` is the same rule for a program that holds no app. An app (annotaide) passes its own
+  runner. No op attribute name is a rule here: a y pair no node takes is refused, and a graph stating no `app: box`
+  is refused where it is opened.
 - **A graph's model and its edits (`flow/document.py`, `tests/test_flow_graph.py`, `tests/test_flow_document_*.py`,
   [`docs/document.md`](docs/document.md)):** `Graph` holds the texts of a graph's files and the model derived from
   them. Every edit goes through `_commit`: derive the candidate, check it, refuse it unchanged when it gains a
