@@ -132,7 +132,7 @@ def flow_nodes(ops: Iterable[Any]) -> List[Any]:
     return nodes
 
 
-def fill(nodes: Sequence[Any], declared: BoxFill, box: Mapping[str, float]) -> None:
+def fill(nodes: Sequence[Any], declared: BoxFill, box: Mapping[str, Any]) -> None:
     """``box`` (``{x0, x1, y0, y1}``) into every node holding both names of a pair the graph states for an axis the
     box has.
 
@@ -223,17 +223,19 @@ class Pane:
     """A pane graph opened from its file, with its settings — what a program that holds no app runs over boxes.
 
     Args:
-        graph: The graph's file.
+        graph: The graph's file, or a ``pkg://<distribution>/<path>`` reference to one a package ships.
         settings: The settings file kept elsewhere; ``None`` is the one the graph's ``include:`` line names.
     """
 
     def __init__(self, graph: Union[str, Path], settings: Optional[Union[str, Path]] = None) -> None:
+        from confluid.packages import is_package_reference, resolve_package_reference
+
         from recordstream.core.stream import linear_steps
         from recordstream.flow.graph import FlowGraph
         from recordstream.flow.session import runs_through
         from recordstream.flow.settings import load_graph
 
-        self.graph = Path(graph)
+        self.graph = Path(resolve_package_reference(str(graph))) if is_package_reference(graph) else Path(graph)
         built = load_graph(self.graph, None if settings is None else Path(settings))
         self.fill = box_fill(built, str(self.graph))
         through, _prefix = runs_through(built, self.graph)

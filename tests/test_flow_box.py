@@ -169,6 +169,22 @@ class TestTheGraphStatesItsBox:
         with pytest.raises(BoxError, match="view_probe.yaml"):
             Pane(_pane(tmp_path, {}, app=app))
 
+    def test_a_graph_a_package_ships_is_opened_by_its_reference(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import confluid.packages
+
+        path = _pane(tmp_path, {})
+        asked: List[str] = []
+
+        def resolved(reference: str) -> Path:
+            asked.append(reference)
+            return path
+
+        monkeypatch.setattr(confluid.packages, "resolve_package_reference", resolved)
+        assert Pane("pkg://probe/view_probe.yaml").graph == path
+        assert asked == ["pkg://probe/view_probe.yaml"]
+
     def test_the_declaration_is_read_as_written(self, tmp_path: Path) -> None:
         pane = Pane(_pane(tmp_path, {}))
         assert pane.fill == BoxFill(
