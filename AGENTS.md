@@ -51,8 +51,8 @@ Each is a record of `docs/architecture.md`, by number.
 - Discovery: §4 callable ↔ string, passive introspection · §11 the module path is the contract · §25 categories.
 - Batching and models: §2 the collate registry · §10 `recordstream.keras` · §9 torch is an extra · §8b the model
   boundary · §30 a missing device falls back · §39 the score cut is its own step · §51 raw output, taps, `forward`.
-- Sources: §13 dataset identity · §17 a format answers from metadata · §18 view sources forward a key-restricted
-  walk · §19 cheap chains and twins · §61 `FilterSource`, a walk over a twin · §68 `WhereSource`, conditions combined · §24 draws · §29 `Quantity` · §31
+- Sources: §13 dataset identity · §17 a format answers from metadata · §74 a format's optional parts are protocols ·
+  §18 view sources forward a key-restricted walk · §19 cheap chains and twins · §61 `FilterSource`, a walk over a twin · §68 `WhereSource`, conditions combined · §24 draws · §29 `Quantity` · §31
   `DifferenceSource` · §33 `FileSelection` · §34 grouped files · §26, §27, §63 a graph root's record entries, optional
   slots and view.
 - Ids, parts, stores: §35 record ids · §41 a file under a named root · §40 a box's id · §47 `box_of` · §48 parts
@@ -292,6 +292,10 @@ Each is a record of `docs/architecture.md`, by number.
   failure falls back to the full walk (`tests/test_huggingface_source.py::TestProjectionNarrowsTheDataset`).
 - `scan_file` never falls back to `read`, and a format that cannot answer cheaply does not implement `scan` (§17,
   `tests/test_formats.py::TestScanningAFileWithoutDecodingIt`).
+- **A format is ONE object; what it may do beyond reading is a declared protocol (§74):** `ScansFiles`, `WritesFiles`
+  (`write` + `written_last`), `WritesAnnotations`, each asked with `isinstance`, never a method found by `getattr`;
+  `scan_stands_in` stays an optional attribute outside `ScansFiles`
+  (`tests/test_formats.py::TestTheOptionalPartsAreDeclared`).
 
 ### Sources
 

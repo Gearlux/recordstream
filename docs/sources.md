@@ -218,6 +218,25 @@ answers(record, ("signal",))          # False — read the file if you need the 
 
 The marker rides the *value*, not the key, so a chain that renames the entry cannot lose it.
 
+### What else a format may do
+
+Every format reads. Beyond that, a format may implement three optional parts, each a protocol you check with
+`isinstance`:
+
+| protocol | its methods | what it is for |
+|---|---|---|
+| `ScansFiles` | `scan(path)` | the metadata alone, as above |
+| `WritesFiles` | `write(record, stem) -> [paths]`, `written_last(stem) -> path` | a whole record as new files; `written_last` names the file the write ends with, so a finished write is told from one stopped halfway |
+| `WritesAnnotations` | `write_annotations(record, path, *, output_dir="", skip_suffix="_source")` | a record's edited annotations back into the file it was read from |
+
+```python
+from recordstream.formats import WritesFiles, file_formats
+
+writers = [fmt.name for fmt in file_formats() if isinstance(fmt, WritesFiles)]
+```
+
+One format object carries every part it has, and leaves out a part it cannot do.
+
 ### A chain that reads files can answer cheaply too
 
 A `Stream` with ops has to run its chain — an op may consume one entry to make another — so a

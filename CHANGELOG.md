@@ -24,6 +24,10 @@ All notable changes to this project are documented here. The format follows
   run` no longer lays `<graph>.settings.yaml` over the graph by its name ([docs/settings.md](docs/settings.md)).
 
 ### Added
+- **A format's optional parts are declared protocols.** `ScansFiles` (`scan`), `WritesFiles` (`write`,
+  `written_last`) and `WritesAnnotations` (`write_annotations`) beside `FileFormat` in `recordstream.formats`, also
+  exported at the package root; `scan_file` and `scan_answered` ask `isinstance(fmt, ScansFiles)`
+  ([docs/sources.md](docs/sources.md)).
 - **`ClassCounts(first=True)` names each class's first record.** A `first` column, the place of the first record
   holding each class (`None` for a class no record holds), found in the walk that counts them; the table is
   unchanged without it ([docs/views.md](docs/views.md)).

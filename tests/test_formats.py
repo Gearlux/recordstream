@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Tuple
 import pytest
 
 import recordstream.formats as formats_module
-from recordstream.formats import FileFormat, file_formats, sibling
+from recordstream.formats import FileFormat, ScansFiles, WritesAnnotations, WritesFiles, file_formats, sibling
 
 
 class _FakeFormat:
@@ -118,6 +118,66 @@ class TestTheRegistry:
 
     def test_a_registry_shaped_object_satisfies_the_protocol(self) -> None:
         assert isinstance(_FakeFormat(), FileFormat)
+
+
+class _WritingFormat(_FakeFormat):
+    """A format that can also write a whole record as new files — the optional ``WritesFiles`` part."""
+
+    def write(self, record: Dict[str, Any], stem: Path) -> List[Path]:
+        path = Path(f"{stem}{self.primary}")
+        path.write_text(repr(sorted(record)))
+        return [path]
+
+    def written_last(self, stem: Path) -> Path:
+        return Path(f"{stem}{self.primary}")
+
+
+class _WriteOnlyFormat(_FakeFormat):
+    """``write`` without ``written_last``: half of the part, which is not the part."""
+
+    def write(self, record: Dict[str, Any], stem: Path) -> List[Path]:
+        return []
+
+
+class _AnnotationWritingFormat(_FakeFormat):
+    """A format that can write edited boxes back into the file it read — the optional ``WritesAnnotations`` part."""
+
+    def write_annotations(
+        self, record: Dict[str, Any], path: Path, *, output_dir: str = "", skip_suffix: str = "_source"
+    ) -> None:
+        return None
+
+
+class TestTheOptionalPartsAreDeclared:
+    """A format must be a ``FileFormat``; scanning, writing and writing annotations back are optional parts, each a
+    declared protocol a caller asks with ``isinstance`` — never a method looked up by name."""
+
+    def test_a_format_with_only_the_required_parts_is_none_of_the_optional_ones(self) -> None:
+        fmt = _FakeFormat()
+        assert isinstance(fmt, FileFormat)
+        assert not isinstance(fmt, ScansFiles)
+        assert not isinstance(fmt, WritesFiles)
+        assert not isinstance(fmt, WritesAnnotations)
+
+    def test_a_format_that_scans_is_a_ScansFiles(self) -> None:
+        assert isinstance(_ScanningFormat(), ScansFiles)
+        assert isinstance(_StandInFormat(), ScansFiles)
+
+    def test_a_format_that_writes_is_a_WritesFiles(self) -> None:
+        assert isinstance(_WritingFormat(), WritesFiles)
+
+    def test_a_format_that_writes_annotations_is_a_WritesAnnotations(self) -> None:
+        fmt = _AnnotationWritingFormat()
+        assert isinstance(fmt, WritesAnnotations)
+        assert not isinstance(fmt, WritesFiles)
+
+    def test_write_without_written_last_is_not_a_WritesFiles(self) -> None:
+        assert not isinstance(_WriteOnlyFormat(), WritesFiles)
+
+    def test_scan_stands_in_is_optional_for_a_ScansFiles(self) -> None:
+        """A scanner that names no stand-ins (most do not) is still a scanner: the attribute defaults to none."""
+        assert not hasattr(_ScanningFormat(), "scan_stands_in")
+        assert isinstance(_ScanningFormat(), ScansFiles)
 
 
 class TestSiblingPairing:

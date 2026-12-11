@@ -47,7 +47,15 @@ from recordstream.describe import DatasetSpec, DescribeError, Field, default_pic
 from recordstream.dispatch import dispatch, register_kernel, registered_kernels
 from recordstream.exceptions import RecordstreamError
 from recordstream.flow import FlowGraph
-from recordstream.formats import FORMAT_GROUP, FileFormat, file_formats, sibling
+from recordstream.formats import (
+    FORMAT_GROUP,
+    FileFormat,
+    ScansFiles,
+    WritesAnnotations,
+    WritesFiles,
+    file_formats,
+    sibling,
+)
 from recordstream.io import (
     EncodedField,
     EncodedItem,
@@ -269,6 +277,9 @@ __all__ = [
     # ---- file formats ----
     "FORMAT_GROUP",
     "FileFormat",
+    "ScansFiles",
+    "WritesAnnotations",
+    "WritesFiles",
     "file_formats",
     "sibling",
     # ---- dataset identity ----

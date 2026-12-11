@@ -17,12 +17,17 @@ half-installed format package must not blank every consumer's drop path.
 Whether a LONE half of a paired format is readable is each format's own decision:
 ``consumes`` gates only the companion of a PRESENT pair, so a format whose data half
 is self-describing simply matches and reads it standalone.
+
+Beyond reading, a format MAY implement optional parts, each a protocol of its own that a
+caller asks with ``isinstance``: :class:`ScansFiles` (the metadata alone, no payload),
+:class:`WritesFiles` (a whole record as new files) and :class:`WritesAnnotations` (edited
+annotations back into the file a record was read from).
 """
 
 import re
 from importlib import metadata
 from pathlib import Path
-from typing import Any, Collection, Iterable, List, Optional, Protocol, Sequence, Tuple, cast, runtime_checkable
+from typing import Any, Collection, Iterable, List, Optional, Protocol, Sequence, Tuple, runtime_checkable
 
 from loggair import get_logger
 
@@ -65,28 +70,68 @@ class FileFormat(Protocol):
         """Decode the file at ``path`` into a record; raise a LOCATED error."""
         ...
 
-    # OPTIONAL capabilities a format MAY implement — probed structurally by whoever
-    # dispatches them, never required. `scan` is the one this protocol documents:
-    #
-    #     def scan(self, path: Path) -> Record: ...
-    #
-    # "What does this file's METADATA say?" — its sidecar or its header, never its
-    # payload — answered as an ordinary record with the payload left out, so every op
-    # and graph downstream reads it exactly like a decoded one. It exists because for
-    # the formats that pair a small metadata file with a large data file the two
-    # questions differ in cost by orders of magnitude, and a consumer surveying a whole
-    # listing can only afford the cheap one. See :func:`scan_file`.
-    #
-    #     scan_stands_in: Tuple[str, ...]
-    #
-    # Which entries `scan` fills with a STAND-IN rather than the real thing — in practice
-    # the payload's own key. A survey wants the physics that lives ON that item (the rate,
-    # the centre, the position), so a format may keep the entry and empty its array rather
-    # than drop it; measured on two formats, `scan` reports 0 samples where `read` reports
-    # 1 000 001 and 100 000 000. That makes the entry PRESENT but not ANSWERED, which is a
-    # difference a survey may ignore and a caller answering a QUESTION about it may not.
-    # Absent (the default) means the cheap answer stands in for nothing. See
-    # :func:`scan_answered`.
+
+# The OPTIONAL parts a format MAY implement beside FileFormat — each a protocol of its own, which a caller asks with
+# `isinstance(fmt, ScansFiles)` and never by looking a method up by name. One format object carries every part it
+# has; a format that cannot do a part does not implement it, and the caller answers as it does for any file no
+# format claims.
+
+
+@runtime_checkable
+class ScansFiles(Protocol):
+    """A format that answers what a file's METADATA says — its sidecar or its header, never its payload.
+
+    The answer is an ordinary record with the payload left out, so every op and graph downstream reads it exactly
+    like a decoded one. It exists because for the formats that pair a small metadata file with a large data file the
+    two questions differ in cost by orders of magnitude, and a consumer surveying a whole listing can only afford the
+    cheap one. See :func:`scan_file`.
+
+    A scanning format MAY also name ``scan_stands_in: Tuple[str, ...]``: the entries ``scan`` fills with a STAND-IN
+    rather than the real thing — in practice the payload's own key. A survey wants the physics that lives ON that
+    item (the rate, the centre, the position), so a format may keep the entry and empty its array rather than drop
+    it; measured on two formats, ``scan`` reports 0 samples where ``read`` reports 1 000 001 and 100 000 000. That
+    makes the entry PRESENT but not ANSWERED, which a survey may ignore and a caller answering a QUESTION about it may
+    not. It is not part of the protocol, because most scanners stand in for nothing and say nothing: absent means
+    none (:func:`scan_answered`).
+    """
+
+    def scan(self, path: Path) -> Record:
+        """The record ``path``'s metadata alone describes; raise a LOCATED error for a malformed sidecar."""
+        ...
+
+
+@runtime_checkable
+class WritesFiles(Protocol):
+    """A format that writes a whole record as new files — the inverse of ``read``.
+
+    A caller that writes by file type, without knowing the type, writes through it: a converter writing every file
+    of a folder in another format. ``stem`` is the output path without an extension; the format adds its own.
+    """
+
+    def write(self, record: Record, stem: Path) -> List[Path]:
+        """Write ``record`` at ``stem`` and answer the paths written."""
+        ...
+
+    def written_last(self, stem: Path) -> Path:
+        """The file :meth:`write` always writes, and writes LAST — so a caller can tell a finished write from one
+        stopped halfway by that file's presence and time."""
+        ...
+
+
+@runtime_checkable
+class WritesAnnotations(Protocol):
+    """A format that writes a record's edited annotations back into the file the record was read from.
+
+    A sink that updates recordings of several formats in one pass routes each record to the format that claims its
+    file. ``output_dir`` set writes the updated file there and leaves the original as it is; entries whose key ends
+    with ``skip_suffix`` are a pre-edit original kept as provenance and are never written back.
+    """
+
+    def write_annotations(
+        self, record: Record, path: Path, *, output_dir: str = "", skip_suffix: str = "_source"
+    ) -> None:
+        """Write ``record``'s annotations into the file at ``path`` (or into ``output_dir``)."""
+        ...
 
 
 _FORMATS: Optional[Tuple[FileFormat, ...]] = None
@@ -156,8 +201,7 @@ def scan_file(path: Path, formats: Optional[Sequence[FileFormat]] = None) -> Opt
         if fmt.consumes(path):
             return None  # its metadata rides in with the sibling's record
         if fmt.matches(path):
-            scan = getattr(fmt, "scan", None)
-            return cast(Record, scan(path)) if callable(scan) else None
+            return fmt.scan(path) if isinstance(fmt, ScansFiles) else None
     return None
 
 
@@ -224,10 +268,10 @@ def scan_answered(path: Path, formats: Optional[Sequence[FileFormat]] = None) ->
         if fmt.consumes(path):
             return None
         if fmt.matches(path):
-            scan = getattr(fmt, "scan", None)
-            if not callable(scan):
+            if not isinstance(fmt, ScansFiles):
                 return None
-            record = dict(cast(Record, scan(path)))
+            record = dict(fmt.scan(path))
+            # optional beside the protocol: absent means the scan stands in for nothing (ScansFiles)
             for key in getattr(fmt, "scan_stands_in", ()) or ():
                 if key in record:
                     record[key] = STAND_IN
@@ -309,7 +353,10 @@ __all__ = [
     "FORMAT_GROUP",
     "STAND_IN",
     "FileFormat",
+    "ScansFiles",
     "StandIn",
+    "WritesAnnotations",
+    "WritesFiles",
     "answers",
     "bare_name",
     "file_formats",
