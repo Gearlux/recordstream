@@ -38,6 +38,8 @@ All notable changes to this project are documented here. The format follows
   `ops.flip.FlipDetection`, `sources.piece.PieceSource`**, and `items.POLYGONS`, the `Boxes.extras` key of each box's
   outlines. A piece of one size (random, the middle, or the one keeping the most boxes), every piece side by side, a
   flip: the boxes move with the pixels, a box the cut leaves too small is dropped.
+- **`ops.structure.SetRange(field, low, high)`**: states an item's range in a graph, each end a number or a record
+  entry's value (a measured floor).
 - **`Image.low` / `Image.high`**: the range a picture's values are meant to be read over; `ImageView` carries a
   stated end into `Raster.low` / `Raster.high`, an unset one stays the plane's own ([docs/views.md](docs/views.md)).
 - **`views.describe_views(fields)`**: each entry's views with their settings as JSON-schema properties, one answer

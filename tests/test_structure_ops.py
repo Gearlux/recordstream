@@ -300,3 +300,44 @@ class TestKeepAsRead:
             as_read_changes(_record(), "kept")
         with pytest.raises(ValueError, match="'entry'"):
             KeepAsRead(entry="")(_record())
+
+
+class TestSetRange:
+    """``SetRange(field, low, high)``: the range an item's values are read over, each end a number or a record
+    entry's value; the item's data and its other attributes as they were."""
+
+    def test_an_end_is_read_from_a_record_entry_and_the_other_given_as_a_number(self) -> None:
+        import numpy as np
+
+        from recordstream.items import Image
+        from recordstream.ops.structure import SetRange
+
+        plane = np.zeros((4, 4), dtype=np.float32)
+        record = {"image": Image(plane, layout="HWC"), "picture_floor": -71.5}
+        out = SetRange(field="image", low="picture_floor", high=-10)(record)
+        assert (out["image"].low, out["image"].high) == (-71.5, -10.0)
+        assert out["image"].layout == "HWC" and np.shares_memory(np.asarray(out["image"]), plane)
+        assert record["image"].low is None  # the record handed in is left as it was
+
+    def test_an_end_left_out_is_left_as_the_item_has_it(self) -> None:
+        import numpy as np
+
+        from recordstream.items import Image, Label
+        from recordstream.ops.structure import SetRange
+
+        record = {"image": Image(np.zeros((2, 2), dtype=np.float32), high=0.0), "floor": Label(-60.0)}
+        out = SetRange(field="image", low="floor")(record)
+        assert (out["image"].low, out["image"].high) == (-60.0, 0.0)
+
+    def test_an_item_with_no_range_or_a_missing_entry_is_refused_by_name(self) -> None:
+        import numpy as np
+
+        from recordstream.items import Image, Mask
+        from recordstream.ops.structure import SetRange
+
+        with pytest.raises(ValueError, match="'mask'.*Mask.*low / high"):
+            SetRange(field="mask", low=0)({"mask": Mask(np.zeros((2, 2), dtype=np.int64))})
+        with pytest.raises(ValueError, match="no entry 'floor'"):
+            SetRange(field="image", low="floor")({"image": Image(np.zeros((2, 2), dtype=np.float32))})
+        with pytest.raises(ValueError, match="'field'"):
+            SetRange(low=0)({"image": Image(np.zeros((2, 2), dtype=np.float32))})

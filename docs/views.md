@@ -247,6 +247,8 @@ tile.y                     # Axis(label='y', unit='px', start=12.0, step=0.125)
 - A picture may state the range its values are meant to be read over — a measured noise floor as `low`, say:
   `Image(plane, low=-70.0)`. A stated end is the raster's `low` / `high` for the whole picture, every part and every
   smaller copy; an end left unset is the plane's own lowest or highest finite value.
+  In a graph, the op `SetRange` states it, each end a number or a record entry an earlier op wrote:
+  `!class:recordstream.ops.structure.SetRange {field: image, low: picture_floor}`.
 - The axes say which part the cells cover, so `x.cell()` and `y.cell()` find a box in it as on any smaller raster.
 
 An extent with no area, or reaching outside the picture, is refused; the picture's size is the `raster` of its
