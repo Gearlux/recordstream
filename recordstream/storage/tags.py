@@ -288,4 +288,19 @@ class TagStore:
             os.close(fd)
 
 
-__all__ = ["SHARED_FOLDER", "SUFFIX", "TAG_WORD", "TagError", "TagStore", "checked_tags"]
+#: The shared stores this process holds, by expanded folder and writer: one kept per process reads the files again only
+#: when another writer changed them.
+_SHARED: Dict[Tuple[str, str], TagStore] = {}
+
+
+def shared_store(by: str) -> TagStore:
+    """The one store every program keeps its tags in (:data:`SHARED_FOLDER`), its changes written as ``by`` — the
+    same object for the same ``DATA_ROOT`` and writer for the life of the process. A ``DATA_ROOT`` that is not set is
+    refused when the store is first read or changed, naming the variable."""
+    key = (os.path.expandvars(SHARED_FOLDER), str(by))
+    if key not in _SHARED:
+        _SHARED[key] = TagStore(folder=SHARED_FOLDER, by=by)
+    return _SHARED[key]
+
+
+__all__ = ["SHARED_FOLDER", "SUFFIX", "TAG_WORD", "TagError", "TagStore", "checked_tags", "shared_store"]

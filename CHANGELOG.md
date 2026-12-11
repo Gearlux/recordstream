@@ -32,6 +32,7 @@ All notable changes to this project are documented here. The format follows
 - **`sources.base.KeptSource` and `entry_values`.** `FilterSource` and `WhereSource` share one indexable "kept
   records" source and one reading of an entry's values (a set of boxes gives its classes).
 - **`GraphRun(where=...)`** names the run's place in its refusals.
+- **`storage.tags.shared_store(by)`**: the one shared tag store, kept per `DATA_ROOT` and writer for the process.
 - **`payloads.as_json(value)` and `uri.target_class(marker)`**: a value as JSON holds it, and the class a marker
   builds, resolved without building.
 - **Scarce groups are shared between `val` and `test`.** A balanced or grouped `DatasetSplit` serves first the

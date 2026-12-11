@@ -2988,8 +2988,9 @@ shared by every program, keyed by the ids recordstream already gives — never a
 - **A record named by its place cannot be tagged.** `TaggedSource` refuses a source whose ids are places
   (`has_record_keys` false): a tag kept for `#17` would be another record's once the records or their order change. A
   Hub dataset pinned to a commit answers `record_ids_are_keys`: those places cannot change.
-- **One shared folder** (user approval). Programs that share tags name `SHARED_FOLDER` (`$DATA_ROOT/tags`), never a
-  copy of the text; there is no default folder. A folder naming an unset variable is refused, as it would otherwise
+- **One shared folder** (user approval). Programs that share tags take `shared_store(by)`, the store of
+  `SHARED_FOLDER` (`$DATA_ROOT/tags`) kept per folder and writer, never a store or a copy of the text of their own;
+  there is no default folder. A folder naming an unset variable is refused, as it would otherwise
   be made under its literal name where the program runs.
 - **A dataset is named on every machine by `dataset_id`** (user approval): the `dataset_uri`, else the folder named
   by its root (`$DATA_ROOT#captures`), else its place. A folder of files has no `dataset_uri`, and its `file://`

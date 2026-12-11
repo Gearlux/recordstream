@@ -222,3 +222,19 @@ class TestAFolderWithAnUnsetVariableIsRefused:
         monkeypatch.setenv("DATA_ROOT", str(tmp_path))
         TagStore(folder=tags_module.SHARED_FOLDER).add(RECORD, "hard")
         assert (tmp_path / "tags").is_dir()
+
+
+class TestTheSharedStore:
+    """``shared_store(by)``: the one store every program keeps its tags in, kept for the process."""
+
+    def test_it_is_the_shared_folder_and_one_store_per_folder_and_writer(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from recordstream.storage.tags import SHARED_FOLDER, shared_store
+
+        monkeypatch.setenv("DATA_ROOT", str(tmp_path / "one"))
+        store = shared_store("curaitor")
+        assert (store.folder, store.by) == (SHARED_FOLDER, "curaitor")
+        assert shared_store("curaitor") is store and shared_store("rederai") is not store
+        monkeypatch.setenv("DATA_ROOT", str(tmp_path / "two"))
+        assert shared_store("curaitor") is not store, "another DATA_ROOT is another folder"
