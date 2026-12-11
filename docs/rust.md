@@ -280,6 +280,14 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | `run_graph` with `file` | the file read by a registered format | refused: the crate reads no format |
 | the MCP protocol | the SDK's: the `initialize` handshake and the stateless one | the `initialize` handshake (2024-11-05 to 2025-11-25) |
 
+## Following the Python package
+
+`rust/parity.toml` lists which Rust file follows which Python module or name, and which Python modules have no Rust
+file. `aisland parity` reads it and says what changed on either side since the pairs were last accepted: a Python
+signature, default or public name, a changed body with its commits, or the Rust file. After bringing a pair together
+again, record it with `aisland parity --accept --pair <rust file>` and commit `rust/parity.lock.json` with the
+change. A new Rust file gets its pair in the ledger in the same change.
+
 ## What is not there yet
 
 Steps that make several
