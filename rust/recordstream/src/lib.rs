@@ -22,6 +22,7 @@
 //! # Ok::<(), Error>(())
 //! ```
 
+mod boxfill;
 mod contract;
 mod document;
 mod error;
@@ -39,6 +40,7 @@ mod value;
 mod wiring;
 mod yamltext;
 
+pub use boxfill::{box_fill, fill, BoxEdges, BoxFill, BoxNode, Growth};
 pub use contract::GraphContract;
 pub use error::{Error, StepReferenceError};
 pub use flow::{Entries, Flow, FlowStep, Op};

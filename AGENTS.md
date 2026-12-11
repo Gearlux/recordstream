@@ -36,7 +36,7 @@ by topic: the record — `record-model`, `algorithm`, `kinds`, `image`, `augment
 `architecture`.
 
 `rust/Cargo.toml` joins `rust/recordstream` (`src/`: `value`, `resolve`, `flow`, `error`, `graph`, `settings`,
-`yamltext`, `trace`, `contract`, `stream`, `subgraph`, `session`, `document`, `wiring`, `model`, `mcp`; `examples/`; integration suites in `tests/`, the
+`yamltext`, `trace`, `contract`, `stream`, `subgraph`, `session`, `document`, `wiring`, `model`, `mcp`, `boxfill`; `examples/`; integration suites in `tests/`, the
 Python server's answers in `tests/references/`).
 
 ## Architecture decisions
@@ -533,6 +533,9 @@ Usage: [`docs/views.md`](docs/views.md). Say which "view" is meant: a view SOURC
   (`yamltext.rs`) and writes nothing until the edited graph loads; cards, wires and op-list members are
   `wiring.rs` (§59), a wire saved only when the edited model draws it. The crate serves from no program of its own: a
   domain crate's program names its op crates and calls `mcp::serve()`.
+- **Where a pane's box goes is `boxfill.rs`** (`rust/recordstream/tests/test_boxfill.rs`): `box_fill` and `fill`
+  are `flow/box.py`'s, the refusals word for word; a domain crate fills its pane through them, never by parameter
+  names of its own. Nothing in the crate grows a box.
 - The crate imports no Python and the package does not load it. It names no domain, like the package.
 - Gates of a change under `rust/`, from `rust/`: `cargo fmt --all -- --check`, `cargo clippy --all-targets
   --all-features -- -D warnings`, `cargo test --all-features`, `cargo test`, `RUSTDOCFLAGS="-D warnings" cargo doc

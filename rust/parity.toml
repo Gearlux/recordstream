@@ -27,10 +27,20 @@ python = ["recordstream.flow.steps", "recordstream.flow.execute", "recordstream.
 [[pair]]
 rust = ["recordstream/src/graph.rs", "recordstream/src/session.rs"]
 python = ["recordstream.flow.session"]
+differs = [
+    "GraphRun(where=) is not there: it names the pane a box is pressed in, and no Rust caller runs a pane through a GraphRun",
+    "plot_of is not there: it reads a Series, Scatter or Table payload, and the crate has no payloads",
+]
 
 [[pair]]
 rust = "recordstream/src/settings.rs"
 python = ["recordstream.flow.settings"]
+differs = ["a class's `sockets` is not read: a Rust class declares none, its sockets are its slots' Rust types (docs/rust.md, a node's sockets)"]
+
+[[pair]]
+rust = "recordstream/src/boxfill.rs"
+python = ["recordstream.flow.box:box_fill", "recordstream.flow.box:fill", "recordstream.flow.box:BoxFill", "recordstream.flow.box:Growth"]
+differs = ["over_box, growths, Pane and flow_nodes are not there: no Rust caller grows a box, and a caller hands fill the nodes it built"]
 
 [[pair]]
 rust = "recordstream/src/stream.rs"

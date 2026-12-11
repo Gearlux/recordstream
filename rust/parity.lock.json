@@ -1,5 +1,47 @@
 {
   "pairs": {
+    "recordstream/src/boxfill.rs": {
+      "commit": "6a2af92552f7ce5e330c8d66065fedc605cddae8",
+      "python": {
+        "recordstream.flow.box:BoxFill": {
+          "code": "912c4457436d6231",
+          "file": "recordstream/flow/box.py",
+          "surface": {
+            "recordstream.flow.box:BoxFill": "class BoxFill(NamedTuple)",
+            "recordstream.flow.box:BoxFill.grow": ": Optional[Growth] = None",
+            "recordstream.flow.box:BoxFill.pairs": ": Dict[str, Tuple[str, str]]"
+          }
+        },
+        "recordstream.flow.box:Growth": {
+          "code": "2f731d613b5bc9db",
+          "file": "recordstream/flow/box.py",
+          "surface": {
+            "recordstream.flow.box:Growth": "class Growth(NamedTuple)",
+            "recordstream.flow.box:Growth.max": ": float",
+            "recordstream.flow.box:Growth.named": ": str",
+            "recordstream.flow.box:Growth.refused": ": str = ''",
+            "recordstream.flow.box:Growth.step": ": float"
+          }
+        },
+        "recordstream.flow.box:box_fill": {
+          "code": "8511f454655ab069",
+          "file": "recordstream/flow/box.py",
+          "surface": {
+            "recordstream.flow.box:box_fill": "(document: Any, where: str) -> BoxFill"
+          }
+        },
+        "recordstream.flow.box:fill": {
+          "code": "e577e3c3bb70ff4f",
+          "file": "recordstream/flow/box.py",
+          "surface": {
+            "recordstream.flow.box:fill": "(nodes: Sequence[Any], declared: BoxFill, box: Mapping[str, Any]) -> None"
+          }
+        }
+      },
+      "rust": {
+        "recordstream/src/boxfill.rs": "34984c82c44b5d23"
+      }
+    },
     "recordstream/src/contract.rs": {
       "commit": "a952212cd483f8bd2dd7da9bd0d0e62dc324d76b",
       "python": {
@@ -154,14 +196,14 @@
       }
     },
     "recordstream/src/graph.rs, recordstream/src/session.rs": {
-      "commit": "a952212cd483f8bd2dd7da9bd0d0e62dc324d76b",
+      "commit": "6a2af92552f7ce5e330c8d66065fedc605cddae8",
       "python": {
         "recordstream.flow.session": {
-          "code": "7e9a553ab5f2c5e8",
+          "code": "f64bb19360450741",
           "file": "recordstream/flow/session.py",
           "surface": {
             "recordstream.flow.session:GraphRun": "class GraphRun",
-            "recordstream.flow.session:GraphRun.__init__": "(self, graph: Path, tracer: Tracer, prefix: str='') -> None",
+            "recordstream.flow.session:GraphRun.__init__": "(self, graph: Path, tracer: Tracer, prefix: str='', *, where: str='') -> None",
             "recordstream.flow.session:GraphRun.engine_name": "(self, node: str) -> str",
             "recordstream.flow.session:GraphRun.names": "@property (self) -> List[str]",
             "recordstream.flow.session:GraphRun.to_dict": "(self) -> Dict[str, Any]",
@@ -171,11 +213,13 @@
             "recordstream.flow.session:add_wire": "(graph: Union[str, Path], source: str, source_socket: str, target: str, target_socket: str) -> Dict[str, Any]",
             "recordstream.flow.session:describe_graph": "(graph: Union[str, Path], settings: Optional[Union[str, Path]]=None) -> Dict[str, Any]",
             "recordstream.flow.session:move_member": "(graph: Union[str, Path], node: str, index: int) -> Dict[str, Any]",
+            "recordstream.flow.session:plot_of": "(contract: Any, record: Mapping[str, Any], label: str) -> Dict[str, Any]",
             "recordstream.flow.session:remove_step": "(graph: Union[str, Path], name: str) -> Dict[str, Any]",
             "recordstream.flow.session:remove_wire": "(graph: Union[str, Path], source: str, source_socket: str, target: str, target_socket: str) -> Dict[str, Any]",
             "recordstream.flow.session:rename_node": "(graph: Union[str, Path], old: str, new: str) -> Dict[str, Any]",
             "recordstream.flow.session:rerun_node": "(run: GraphRun, node: str, params: Optional[Mapping[str, Any]]=None) -> GraphRun",
             "recordstream.flow.session:run_graph": "(graph: Union[str, Path], record: Union[str, Path, Mapping[str, Any]], params: Optional[Mapping[str, Any]]=None, *, settings: Optional[Union[str, Path]]=None, until: Optional[str]=None) -> GraphRun",
+            "recordstream.flow.session:runs_through": "(built: Any, graph: Path) -> Tuple[Any, str]",
             "recordstream.flow.session:set_param": "(graph: Union[str, Path], node: str, param: str, value: Any) -> Dict[str, Any]",
             "recordstream.flow.session:set_setting": "(graph: Union[str, Path], key: str, value: Any, *, settings: Optional[Union[str, Path]]=None) -> Path"
           }
@@ -275,10 +319,10 @@
       }
     },
     "recordstream/src/settings.rs": {
-      "commit": "a952212cd483f8bd2dd7da9bd0d0e62dc324d76b",
+      "commit": "6a2af92552f7ce5e330c8d66065fedc605cddae8",
       "python": {
         "recordstream.flow.settings": {
-          "code": "0bae38620cd1df1c",
+          "code": "67f0943263fceef4",
           "file": "recordstream/flow/settings.py",
           "surface": {
             "recordstream.flow.settings:Declared": "class Declared(NamedTuple)",
@@ -301,6 +345,7 @@
             "recordstream.flow.settings:SettingNode.params": ": Tuple[str, ...]",
             "recordstream.flow.settings:SettingsError": "class SettingsError(RecordstreamError, ValueError)",
             "recordstream.flow.settings:composed": "(graph: Path, settings: Path) -> Tuple[Path, str]",
+            "recordstream.flow.settings:declared": "(graph: Path) -> Declared",
             "recordstream.flow.settings:declared_settings": "(text: str, file: Path, nodes: Sequence[SettingNode], *, gate: str) -> Declared",
             "recordstream.flow.settings:graph_mode": "(text: str, file: Path) -> Tuple[GraphMode, Optional[Tuple[str, str]]]",
             "recordstream.flow.settings:graph_name": "(settings: Path) -> str",
