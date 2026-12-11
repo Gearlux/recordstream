@@ -102,6 +102,23 @@ def _materialize(node: Any) -> Any:
     return flow(node) if isinstance(node, Fluid) else node
 
 
+def named_by(records: Any, *, through_ops: bool = True) -> Any:  # a source, view or stream
+    """What names ``records``: the source under a stream's ``ops`` — record ``i`` of a stream read by place is made
+    from record ``i`` of its source — unless an op makes several records of one; else ``records`` itself.
+
+    Args:
+        records: A source, a view or a stream.
+        through_ops: Look under a stream's ops at all; ``False`` answers ``records``.
+    """
+    from recordstream.core.families import _op_expands
+
+    ops = getattr(records, "ops", None) if through_ops else None
+    under = getattr(records, "source", None)
+    if isinstance(ops, (list, tuple)) and under is not None and not any(_op_expands(op) for op in ops):
+        return under
+    return records
+
+
 def named_roots() -> List[Tuple[str, Path]]:
     """The set roots as ``(variable name, resolved folder)``, the LONGEST path first.
 
@@ -501,6 +518,7 @@ __all__ = [
     "derived_id",
     "has_record_keys",
     "listed_root",
+    "named_by",
     "named_roots",
     "read_record",
     "record_ids",

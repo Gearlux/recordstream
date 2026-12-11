@@ -17,9 +17,8 @@ from typing import Any, Collection, Dict, Iterator, List, Mapping, Optional, Tup
 
 import numpy as np
 from confluid import configurable
-from confluid.registry import get_registry
 
-from recordstream.describe import Field, _chain, _contract_entries
+from recordstream.describe import Field, _chain, _contract_entries, offered
 from recordstream.exceptions import RecordstreamError
 from recordstream.items import Boxes, Label, MultiLabel, Record
 from recordstream.payloads import Payload, Scatter, Series, Table
@@ -298,22 +297,14 @@ def summaries_for(fields: Mapping[str, Field]) -> Dict[str, List[type]]:
 
         summaries_for(describe(stream).fields)      # {'boxes': [BoxSizes, ClassCounts], 'score': [Histogram]}
     """
-    registry = get_registry()
-    summaries: List[type] = []
-    for name in sorted(registry.list_classes(category=SUMMARY_CATEGORY)):
-        summary = registry.get_class(name)
-        if not isinstance(summary, type) or not callable(getattr(summary, "reads", None)):
-            raise SummaryError(
-                f"{getattr(summary, '__name__', name)} is registered as a summary and has no reads(field) — a "
-                "summary says which entries it reads"
-            )
-        summaries.append(summary)
-    allowed: Dict[str, List[type]] = {}
-    for entry, field in fields.items():
-        reading = [summary for summary in summaries if getattr(summary, "reads")(field)]
-        if reading:
-            allowed[entry] = reading
-    return allowed
+    return offered(
+        SUMMARY_CATEGORY,
+        "reads",
+        fields,
+        lambda name: SummaryError(
+            f"{name} is registered as a summary and has no reads(field) — a summary says which entries it reads"
+        ),
+    )
 
 
 __all__ = [

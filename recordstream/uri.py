@@ -101,13 +101,13 @@ def _materialize(node: Any) -> Any:
 
     if not isinstance(node, Fluid):
         return node
-    target = _target_class(node)
+    target = target_class(node)
     if target is not None and not _has_identity_surface(target):
         return None
     return flow(node)
 
 
-def _target_class(marker: Any) -> Optional[type]:
+def target_class(marker: Any) -> Optional[type]:
     """The marker's target as a CLASS, resolved without building — ``None`` when it cannot be.
 
     A builder FUNCTION target also answers ``None`` (its return type is unknowable statically),
@@ -228,4 +228,5 @@ __all__ = [
     "dataset_uri",
     "dataset_uris",
     "dataset_url",
+    "target_class",
 ]

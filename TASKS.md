@@ -53,9 +53,17 @@ Completed items are not archived here — git history is the record.
 - [ ] **Give `Stream`'s streamed route a graph shape** @low — a stream-level op sees the whole stream, so
   `Stream._iter_streamed` splits the chain at each one: a second iteration strategy. Done: a stream-level stage is
   a step kind of the one kernel.
-- [ ] **Should the tracer's picture go through `ImageView`?** @low — `flow/picture.py` draws through
-  `value_to_image` with a stricter question of its own. Routing it through the view would give a 2-D tensor a
-  picture and read a bare planes-first array by its shape — both change what a debugger shows. Decide first.
+- [ ] **"inputs" names two things** @low — `GraphContract.inputs` are a host's slots; the `app: inputs:` block
+  lists the settings a person tunes (`flow/settings.py`, `Declared`). Rename the block `app: settings:` so "inputs"
+  means the contract's only, and fold `FLOW_SUBGRAPH` into `node_kind = "subgraph"` (two marks of one thing). Both
+  touch every shipped graph and the Rust crate. Done: one word per meaning, the graphs and the Rust reader moved
+  with it.
+- [ ] **One graph folder for every host** @medium — annotaide, curaitor and rederai each write the same graph-folder
+  methods (`shipped_graphs`, `graph_file`, `settings_file`, `run_settings`, `load_graph`) and four rules of "is this
+  file a graph"; annotaide also edits the `include:` line itself (`_include_renamed`) and builds a hidden include
+  wrapper (`_load_extending`) beside `include_settings` and `composed`. Done: one class in `recordstream.flow`
+  (folder + shipped map → `graph_file`, `settings_file`, `run_settings`, `load`, `is_graph`, `rename`) the three
+  workspaces hold, the include rename and the extending load in `flow/settings.py`.
 
 ## Parallel runs and compute
 

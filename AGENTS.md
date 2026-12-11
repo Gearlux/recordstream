@@ -190,8 +190,8 @@ Each is a record of `docs/architecture.md`, by number.
 - **`Tracer` (§22, `tests/test_trace.py`) is a probe around the SAME kernel:** when the kernel touches an op in a
   new way, extend the probe, never special-case the tracer in the kernel. Its constructor stores only; snapshots
   are references; `rerun_from` rebuilds through the constructor; `check()` raises a located `ChainContractError`
-  before any node runs. Its picture (`flow/picture.py`, `tests/test_trace_picture.py`) asks a stricter question of
-  its own and draws through `ops.image.value_to_image` — never a second renderer, and not through `ImageView`.
+  before any node runs. Its picture (`flow/picture.py`, `tests/test_trace_picture.py`) asks `describe.raster_of`
+  and draws through `ImageView` and `Raster.outlined` — never a second raster rule or renderer of its own.
 - **`Subgraph` (§23, `tests/test_subgraph.py`, `tests/test_trace_subgraph.py`):** the inside runs on the same
   kernel, never flattened, never on its own executor. An expanding inner op makes it expand (it is an
   `ExpandTransform`, its `expands` read off the inner ops); a subclass needing one record back says `ONE_RECORD`,

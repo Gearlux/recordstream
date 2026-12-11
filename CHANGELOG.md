@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- **The trace picture follows the one raster rule.** `flow.picture` asks `describe.raster_of` what has a picture
+  (an array with its planes first, or seven planes, now has one, as every view draws it) and draws through
+  `ImageView` and `Raster.outlined`.
+- **One rule for which parameters are a graph's settings.** `flow.settings` reads a class that declares its
+  `sockets` as the graph document does: a parameter typed as a configurable class is a setting of it unless it is a
+  socket. The document's node list is pinned equal to the settings' (`tests/test_flow_settings.py`).
 - **A graph names its settings file in its own last line: `include: <graph>.settings.yaml`.** The graph file alone
   is the whole document — plain confluid reads it with its settings. `write_settings`, `include_settings` and
   `included_settings` (`flow.settings`) write and read the line; `load_graph(graph)` follows it; the graph editor
@@ -15,6 +21,16 @@ All notable changes to this project are documented here. The format follows
   run` no longer lays `<graph>.settings.yaml` over the graph by its name ([docs/settings.md](docs/settings.md)).
 
 ### Added
+- **Shared names the apps used to spell for themselves.** `record_id.named_by(records)` (what names a stream's
+  records), `views.default_view(record)` and `views.layer_shown(overlay, switched)`, `flow.settings.declared(graph)`
+  (a graph's app block over its own nodes), `flow.session.runs_through(built, graph)` and
+  `flow.session.plot_of(contract, record, label)` (the one plot a plot graph's contract names, as JSON);
+  `describe.offered(category, asked, fields, refused)` lists the registered views and summaries of each entry.
+- **`sources.base.KeptSource` and `entry_values`.** `FilterSource` and `WhereSource` share one indexable "kept
+  records" source and one reading of an entry's values (a set of boxes gives its classes).
+- **`GraphRun(where=...)`** names the run's place in its refusals.
+- **`payloads.as_json(value)` and `uri.target_class(marker)`**: a value as JSON holds it, and the class a marker
+  builds, resolved without building.
 - **Scarce groups are shared between `val` and `test`.** A balanced or grouped `DatasetSplit` serves first the
   part furthest behind its share; `val` no longer takes every unit that can be held out and leaves `test` none.
 - **A grouped split.** `DatasetSplit(group="provenance.pack_id")` keeps the records of one group — an entry, or a

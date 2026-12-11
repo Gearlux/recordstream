@@ -750,7 +750,7 @@ loader = DataLoader(cast(Any, stream), batch_size=32, shuffle=True, collate_fn=c
 **Context.** A single `sources.py` held unrelated `@configurable` classes: a loader that reaches the network
 (`HuggingFaceSource`) and pure view sources that only do index arithmetic (`DatasetSplit`, `RangeSource`,
 `ConcatSource`). Nothing tied them together but the word "source". Splitting the file is not free, because a class's
-**module path is a published contract**: `confluid.pydantic_export._qualname` builds
+**module path is a published contract**: `confluid.qualname` builds
 `f"{cls.__module__}.{cls.__qualname__}"`, and that string is the `!class:` tag a generated config writes and what a
 form spec or a tool schema reports. Moving a class to a submodule changes the tag every generator writes.
 
@@ -1417,12 +1417,14 @@ breakpoint is an exception the probe raises after recording the node's input; `s
   raised on its lineage, and a fork's sibling branch, whose entries and flags never arrive, does not count. A
   `bind:` reference is not lineage: it hands one value to a parameter, not a record. A refusal is raised before
   any node runs, located as `where:node: <message>`.
-- **An entry that is a raster has a picture.** A summary marks an image, a mask or a 2-D array of numbers with
+- **An entry that is a raster has a picture.** A summary marks a value that has a raster by the one rule
+  (`describe.raster_of`: an image, a mask, an array of numbers with two dimensions or three holding its planes) with
   `picture: true`, and `Tracer.picture(node, entry, side="output", width=None)` answers PNG bytes: an image as it
   is, a mask black and white, numbers grey from their lowest to their highest finite value, scaled down to `width`
-  (never up), every `Boxes` of the same snapshot outlined when its `canvas` is the raster's frame. The pixels are
-  `ops.image.value_to_image`'s (`recordstream.flow.picture` adds the width, the boxes and the PNG), so a picture
-  and every other preview agree. A summary alone says that a node ran, not what it made: a spectrogram pipeline's
+  (never up), every `Boxes` of the same snapshot outlined when its `canvas` is the raster's frame. The drawing is
+  `ImageView`'s in grey and the outlines are `Raster.outlined`'s (`recordstream.flow.picture` adds the width and
+  draws a grey or white type in its set's colour, which a grey picture never hides), so a picture and every view
+  agree. A summary alone says that a node ran, not what it made: a spectrogram pipeline's
   rows all read `float32, 819 x 15624`. Rejected: a renderer in the front end (it would import numpy and Pillow
   and restate the quantizer); a picture inside `to_dict()` (megabytes in every answer). A tensor and a signal have
   no picture.
@@ -1455,7 +1457,7 @@ tracer.run(seed, until="gated").statuses
 breakpoint may sit, which values have a picture. What must hold: the run stays the kernel's run (no second
 executor); a probe stays transparent to everything the kernel does to an op; snapshots stay references unless
 asked; a rerun rebuilds through the constructor from the live values; a refused value or a refused check leaves
-the trace as it was; a picture's pixels are `value_to_image`'s. Pins: `tests/test_trace.py`,
+the trace as it was; a picture is drawn by `ImageView` and `Raster.outlined`. Pins: `tests/test_trace.py`,
 `tests/test_trace_picture.py`. Usage: [trace.md](trace.md).
 
 ## 23. A subgraph is an op
@@ -2424,8 +2426,8 @@ same questions. Measured with the same records through all three:
   branch cannot answer for a shape alone, and describing must read no pixel.
 - A view is found by its discovery category, and a dataset is described by `describe` (§42). What is no picture has
   payloads of its own (§46).
-- The tracer's picture (`flow/picture.py`) is left as it is: its question is stricter — may a debugger show this
-  value without guessing — and it draws through `value_to_image` already.
+- The tracer's picture (`flow/picture.py`) asks `raster_of` too and draws through `ImageView` and
+  `Raster.outlined`: a second rule of what is a raster made a value a view draws have no picture in the debugger.
 
 **Example.** Usage: [`views.md`](views.md).
 
@@ -3305,7 +3307,7 @@ chose the registry: one registry and one way to build on both sides, since a gra
 - `fill(values)` hands the values to every op declaring all their names (the window to each op with `start_s` and
   `stop_s`), through confluid's slots, and says how many took them — what a Python host does by setting attributes.
 - A document holding one `Stream` — the whole document, or the object under one of its keys — is read as Python's
-  `_runs_through` reads it. Every object at its top is built by confluid (a contract apart), so `source: !ref:<key>`
+  `runs_through` reads it. Every object at its top is built by confluid (a contract apart), so `source: !ref:<key>`
   is the object under that key, and the stream's ops are the steps, `ops[0]`, `ops[1]` …, which the graph calls
   `<key>.ops[i]` (`<stem>.ops[i]` when the document is the stream). `Stream` and the trait `Source` are this crate's
   (`stream.rs`): a stream runs its source's records through its ops on the same kernel, `Flow::linear`, where an

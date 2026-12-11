@@ -595,24 +595,24 @@ Payload = Union[Series, Scatter, Table]
 _KINDS = "series, scatter or table"
 
 
-def _plain(value: Any) -> Any:  # an array, a numpy number, or what a column holds
+def as_json(value: Any) -> Any:  # an array, a numpy number, or what a column holds
     """``value`` as JSON holds it: an array as lists, a numpy number as a Python one, a number that is not finite
     as ``None`` — a gap, since JSON has no word for it."""
     if isinstance(value, np.ndarray):
-        return _plain(value.tolist())
+        return as_json(value.tolist())
     if isinstance(value, np.generic):
-        return _plain(value.item())
+        return as_json(value.item())
     if isinstance(value, float) and not math.isfinite(value):
         return None
     if isinstance(value, (list, tuple)):
-        return [_plain(cell) for cell in value]
+        return [as_json(cell) for cell in value]
     if isinstance(value, Mapping):
-        return {str(key): _plain(cell) for key, cell in value.items()}
+        return {str(key): as_json(cell) for key, cell in value.items()}
     return value
 
 
 def _along(values: np.ndarray, label: str, unit: str) -> Dict[str, Any]:
-    return {"label": label, "unit": unit, "values": _plain(values)}
+    return {"label": label, "unit": unit, "values": as_json(values)}
 
 
 def payload_json(payload: Payload) -> Dict[str, Any]:  # the form's values are lists, numbers, text and null
@@ -632,7 +632,7 @@ def payload_json(payload: Payload) -> Dict[str, Any]:  # the form's values are l
             "payload": "series",
             "x": _along(payload.x, payload.x_label, payload.x_unit),
             "y": {"label": payload.y_label, "unit": payload.y_unit},
-            "lines": [{"name": name, "values": _plain(line)} for name, line in payload.lines.items()],
+            "lines": [{"name": name, "values": as_json(line)} for name, line in payload.lines.items()],
         }
         if payload.step is not None:
             form["x"]["step"] = float(payload.step)
@@ -647,18 +647,18 @@ def payload_json(payload: Payload) -> Dict[str, Any]:  # the form's values are l
         if payload.z is not None:
             form["z"] = _along(payload.z, payload.z_label, payload.z_unit)
         if payload.value is not None:
-            form["value"] = {"label": payload.value_label, "values": _plain(payload.value)}
+            form["value"] = {"label": payload.value_label, "values": as_json(payload.value)}
         return form
     if isinstance(payload, Table):
         if payload.matrix is None:
-            columns = [{"name": name, "values": _plain(values)} for name, values in payload.columns.items()]
+            columns = [{"name": name, "values": as_json(values)} for name, values in payload.columns.items()]
             return {"payload": "table", "columns": columns}
         return {
             "payload": "table",
             "matrix": {
-                "values": _plain(payload.matrix),
-                "rows": {"title": payload.row_title, "labels": _plain(payload.row_labels)},
-                "columns": {"title": payload.column_title, "labels": _plain(payload.column_labels)},
+                "values": as_json(payload.matrix),
+                "rows": {"title": payload.row_title, "labels": as_json(payload.row_labels)},
+                "columns": {"title": payload.column_title, "labels": as_json(payload.column_labels)},
             },
         }
     if isinstance(payload, Raster):
@@ -732,6 +732,7 @@ __all__ = [
     "Scatter",
     "Series",
     "Table",
+    "as_json",
     "payload_from_json",
     "payload_json",
 ]

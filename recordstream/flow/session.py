@@ -35,11 +35,10 @@ from recordstream.exceptions import RecordstreamError
 from recordstream.flow.document import Graph
 from recordstream.flow.graph import FlowGraph
 from recordstream.flow.settings import (
-    GATE_PARAM,
     Declared,
     SettingField,
     SettingsError,
-    declared_settings,
+    declared,
     included_settings,
     load_graph,
     read_settings,
@@ -62,12 +61,14 @@ class GraphRun:
         tracer: The tracer holding the run.
         prefix: What the graph puts before the tracer's node names — ``""`` for a ``flow:``, ``stream.`` for the ops
             of the stream under the key ``stream``.
+        where: What a refusal names as the run's place; ``""`` is the graph's file.
     """
 
-    def __init__(self, graph: Path, tracer: Tracer, prefix: str = "") -> None:
+    def __init__(self, graph: Path, tracer: Tracer, prefix: str = "", *, where: str = "") -> None:
         self.graph = graph
         self.tracer = tracer
         self.prefix = prefix
+        self.where = where or str(graph)
 
     @property
     def names(self) -> List[str]:
@@ -78,7 +79,7 @@ class GraphRun:
         """The tracer's name of the node the graph calls ``node``; a ``KeyError`` naming the nodes there are."""
         local = node[len(self.prefix) :] if node.startswith(self.prefix) else None
         if local is None or local not in self.tracer.names:
-            raise KeyError(f"{self.graph}: no node {node!r} — the nodes are: {', '.join(self.names)}")
+            raise KeyError(f"{self.where}: no node {node!r} — the nodes are: {', '.join(self.names)}")
         return local
 
     def to_dict(self) -> Dict[str, Any]:
@@ -86,6 +87,9 @@ class GraphRun:
         answer = self.tracer.to_dict()
         if not self.prefix:
             return answer
+        # the tracer hands out rows it keeps (its check report): name copies, never its own
+        answer["nodes"] = [dict(row) for row in answer["nodes"]]
+        answer["check"] = [dict(row) for row in answer["check"]]
         for row in [*answer["nodes"], *answer["check"]]:
             for key in ("node", "parent"):
                 if isinstance(row.get(key), str):
@@ -99,7 +103,8 @@ class GraphRun:
 
 def _files(graph: Union[str, Path], settings: Optional[Union[str, Path]]) -> Tuple[Path, Path]:
     """The graph's file and its settings file — the one named, else the one the graph's ``include:`` line names, else
-    ``<graph>.settings.yaml`` beside it (where a first setting puts one, and the line naming it)."""
+    ``<graph>.settings.yaml`` beside it (where a first setting puts one, and the line naming it).
+    """
     graph = Path(graph)
     if settings is not None:
         return graph, Path(settings)
@@ -111,10 +116,6 @@ def _applied(graph: Path, settings: Optional[Union[str, Path]]) -> bool:
     never a file beside the graph that it does not name (:func:`_files` answers that path only as where a first
     setting goes)."""
     return settings is not None or included_settings(graph) is not None
-
-
-def _declared(graph: Path) -> Declared:
-    return declared_settings(graph.read_text(), graph, setting_nodes(graph), gate=GATE_PARAM)
 
 
 def _field(declared: Declared, key: str, value: Any, graph: Path, file: Path) -> SettingField:  # value: any YAML value
@@ -146,22 +147,22 @@ def describe_graph(graph: Union[str, Path], settings: Optional[Union[str, Path]]
             no setting is read, and ``settings_file`` is where a first one goes).
     """
     graph, file = _files(graph, settings)
-    declared = _declared(graph)
+    found = declared(graph)
     read = _applied(graph, settings) and file.is_file()
-    entries, refused = read_settings(file.read_text(), file, declared, graph.stem) if read else ([], [])
+    entries, refused = read_settings(file.read_text(), file, found, graph.stem) if read else ([], [])
     if refused:
         raise SettingsError("\n".join(message for message, _loc in refused))
     return {
         "graph": graph.stem,
         "file": str(graph),
         "settings_file": str(file),
-        "mode": declared.mode,
+        "mode": found.mode,
         "nodes": [
             {"node": node.name, "class": node.class_path, "params": list(node.params)} for node in setting_nodes(graph)
         ],
-        "settings": [{"key": field.key, "node": field.node, "param": field.param} for field in declared.fields],
+        "settings": [{"key": field.key, "node": field.node, "param": field.param} for field in found.fields],
         "set": {field.key: value for field, value in entries},
-        "problems": [message for message, _loc in declared.problems],
+        "problems": [message for message, _loc in found.problems],
     }
 
 
@@ -177,14 +178,17 @@ def _record(record: Union[str, Path, Mapping[str, Any]], graph: Path) -> Record:
     return read
 
 
-def _runs_through(built: Any, graph: Path) -> Tuple[Any, str]:  # built: what load_graph answers
+def runs_through(built: Any, graph: Path) -> Tuple[Any, str]:  # built: what load_graph answers
     """What a record runs through, and the prefix the graph puts before its node names: the ``flow:`` of a flow
     document, else the document's one ``Stream``."""
     from recordstream.core.stream import Stream  # core.stream reaches flow lazily, and flow reaches it the same way
 
     if isinstance(built, dict) and isinstance(built.get("flow"), dict):
         outputs = str(built.get("outputs") or "")
-        return FlowGraph(flow=built["flow"], outputs=outputs, compute=built.get("compute")), ""
+        return (
+            FlowGraph(flow=built["flow"], outputs=outputs, compute=built.get("compute")),
+            "",
+        )
     if isinstance(built, Stream):
         return built, f"{graph.stem}."
     streams = (
@@ -199,6 +203,37 @@ def _runs_through(built: Any, graph: Path) -> Tuple[Any, str]:  # built: what lo
             f"{graph}: several streams ({', '.join(key for key, _ in streams)}) — a record runs through one"
         )
     raise SessionError(f"{graph}: neither a flow: nor a Stream — there is nothing to run a record through")
+
+
+def plot_of(contract: Any, record: Mapping[str, Any], label: str) -> Dict[str, Any]:  # contract: a GraphContract
+    """The ONE plot ``contract`` names in its ``records``, read from ``record`` in its JSON form
+    (:func:`~recordstream.payloads.payload_json`): what an app draws of a graph that plots.
+
+    Args:
+        contract: The graph's contract.
+        record: The record the graph's run made.
+        label: What a refusal names the graph by (``view 'psd'``).
+
+    Raises:
+        SessionError: a contract naming no plot or several, a record without it, or an entry that is no ``Series``,
+            ``Scatter`` or ``Table`` — a plot is drawn by the word it carries, never by the shapes of its arrays.
+    """
+    from recordstream.payloads import Scatter, Series, Table, payload_json
+
+    plots = list(contract.records)
+    if len(plots) != 1:
+        named = f" ({', '.join(plots)})" if plots else ""
+        raise SessionError(f"{label} names {len(plots)} plots in its records{named} — it draws one")
+    name = plots[0]
+    if name not in record:
+        raise SessionError(f"{label} wrote no {name!r}, the plot its contract names")
+    plot = record[name]
+    if not isinstance(plot, (Series, Scatter, Table)):
+        raise SessionError(
+            f"{label}: {name!r} is a {type(plot).__name__}, no Series, Scatter or Table — a plot is drawn by the word "
+            "it carries, never by the shapes of its arrays"
+        )
+    return payload_json(plot)
 
 
 def run_graph(
@@ -225,12 +260,16 @@ def run_graph(
     applied = _applied(graph, settings)
     if params:
         held = file.read_text() if applied and file.is_file() else ""
-        text = _with(held, _declared(graph), params, graph, file)
+        text = _with(held, declared(graph), params, graph, file)
         built = load_graph(graph, file, text=text)
     else:
         built = load_graph(graph, file if applied else None)
-    through, prefix = _runs_through(built, graph)
-    run = GraphRun(graph, Tracer(through, where=str(graph) if not prefix else f"{graph}:{prefix[:-1]}"), prefix)
+    through, prefix = runs_through(built, graph)
+    run = GraphRun(
+        graph,
+        Tracer(through, where=str(graph) if not prefix else f"{graph}:{prefix[:-1]}"),
+        prefix,
+    )
     run.tracer.run(_record(record, graph), until=None if until is None else run.engine_name(until))
     return run
 
@@ -250,7 +289,11 @@ def rerun_node(run: GraphRun, node: str, params: Optional[Mapping[str, Any]] = N
 
 
 def set_setting(
-    graph: Union[str, Path], key: str, value: Any, *, settings: Optional[Union[str, Path]] = None
+    graph: Union[str, Path],
+    key: str,
+    value: Any,
+    *,
+    settings: Optional[Union[str, Path]] = None,
 ) -> Path:  # value: any YAML value
     """Set one setting of the graph in its settings file — its line replaced where it is, else appended — and answer
     the file. The graph's own file is written only to name its settings file in its last line (``include:``,
@@ -268,7 +311,13 @@ def set_setting(
             ``<graph>.settings.yaml`` beside it.
     """
     graph, file = _files(graph, settings)
-    text = _with(file.read_text() if file.is_file() else "", _declared(graph), {key: value}, graph, file)
+    text = _with(
+        file.read_text() if file.is_file() else "",
+        declared(graph),
+        {key: value},
+        graph,
+        file,
+    )
     load_graph(graph, file, text=text, solidify=False)
     if settings is None:
         write_settings(graph, text, file)
@@ -304,7 +353,11 @@ def set_param(graph: Union[str, Path], node: str, param: str, value: Any) -> Dic
 
 
 def add_step(
-    graph: Union[str, Path], name: str, after: str, class_path: str, params: Optional[Mapping[str, Any]] = None
+    graph: Union[str, Path],
+    name: str,
+    after: str,
+    class_path: str,
+    params: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Add a node of ``class_path`` after the node ``after`` and answer the name it got: a flow step is ``name``, a
     member of an op list is named by its place (``stream.ops[1]``).
@@ -346,7 +399,11 @@ def add_node(graph: Union[str, Path], class_path: str, params: Optional[Mapping[
 
 
 def add_wire(
-    graph: Union[str, Path], source: str, source_socket: str, target: str, target_socket: str
+    graph: Union[str, Path],
+    source: str,
+    source_socket: str,
+    target: str,
+    target_socket: str,
 ) -> Dict[str, Any]:
     """Wire the output ``source_socket`` of ``source`` into the input ``target_socket`` of ``target`` and answer the
     name the source has afterwards (a card moved out of a slot takes a top-level name).
@@ -363,7 +420,11 @@ def add_wire(
 
 
 def remove_wire(
-    graph: Union[str, Path], source: str, source_socket: str, target: str, target_socket: str
+    graph: Union[str, Path],
+    source: str,
+    source_socket: str,
+    target: str,
+    target_socket: str,
 ) -> Dict[str, Any]:
     """Remove one wire, named by its four ends as :func:`add_wire` names them. The nodes stay.
 

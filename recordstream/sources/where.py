@@ -1,14 +1,12 @@
 """``WhereSource`` — the records of a source that meet conditions on their entries, combined by all, any and not."""
 
 from fnmatch import fnmatchcase
-from typing import Any, Collection, Dict, Hashable, Iterator, List, Mapping, Optional, Set, Tuple
+from typing import Any, Dict, Hashable, Iterator, List, Mapping, Optional, Set, Tuple
 
 from confluid import configurable
 from loggair import get_logger
 
-from recordstream.items import Boxes, MultiLabel, Record, item_value
-from recordstream.sources.base import _guard_live_source, _pass_through
-from recordstream.sources.filter import _Kept, _listed
+from recordstream.sources.base import KeptSource, entry_values, listed
 
 logger = get_logger(__name__)
 
@@ -23,7 +21,7 @@ _Condition = Tuple[Any, ...]
 
 
 @configurable(category="source")
-class WhereSource:
+class WhereSource(KeptSource):
     """The records of ``source`` that meet the conditions ``where`` sets on their entries.
 
     A condition is one test of one entry — ``{entry: class, is: [WLAN, BTE]}``, the records whose ``class`` holds
@@ -55,16 +53,6 @@ class WhereSource:
         self.where = where
         self._indices: Optional[List[int]] = None
 
-    def _source(self) -> Any:
-        source = self.source
-        _guard_live_source(source, "WhereSource.source")
-        if source is None or not hasattr(source, "__len__") or not hasattr(source, "__getitem__"):
-            raise TypeError(
-                "WhereSource.source must be an indexable source (__len__ and __getitem__); "
-                f"got {type(source).__name__}"
-            )
-        return source
-
     @property
     def indices(self) -> List[int]:
         """The indices of ``source`` kept, in its order — decided on first access and cached."""
@@ -83,33 +71,6 @@ class WhereSource:
             ValueError: a condition written wrong, named by where it is (``where.all[1].not: …``)."""
         if self.where:
             _checked(self.where, "where")
-
-    @property
-    def produces(self) -> Any:
-        """The entries of ``source``'s records, in its own spelling: a selection keeps records, never changes one."""
-        return getattr(self.source, "produces", ())
-
-    def project(self, keys: Collection[str]) -> Iterator[Record]:
-        """The kept records carrying only ``keys``, through ``source``'s own projection."""
-        from recordstream.projection import project_indices
-
-        yield from project_indices(self.source, keys, self.indices)
-
-    def for_projection(self) -> _Kept:
-        """The source's cheap twin, holding the kept records — what a stream with ops walks in this source's place."""
-        from recordstream.projection import cheap_twin
-
-        return _Kept(cheap_twin(self._source()), self.indices)
-
-    def __iter__(self) -> Iterator[Record]:
-        for index in self.indices:
-            yield _pass_through(self.source[index])
-
-    def __getitem__(self, index: int) -> Any:
-        return _pass_through(self.source[self.indices[index]])
-
-    def __len__(self) -> int:
-        return len(self.indices)
 
 
 def _checked(node: Any, path: str) -> _Condition:
@@ -140,7 +101,7 @@ def _checked(node: Any, path: str) -> _Condition:
             f"WhereSource: {path}: one of is, matches — a condition on {entry!r} says which test it makes, and nothing "
             f"else{f' (not {unknown})' if unknown else ''}"
         )
-    values = list(_listed(node[tests[0]]))
+    values = listed(node[tests[0]])
     if not values:
         raise ValueError(f"WhereSource: {path}: at least one value for {entry!r} {tests[0]}")
     if tests[0] == "matches":
@@ -158,25 +119,6 @@ def _leaves(condition: _Condition) -> Iterator[_Condition]:
         yield from _leaves(condition[1])
     else:
         yield condition
-
-
-def _held(record: Record, entry: str, index: int) -> Optional[List[Any]]:
-    """What ``record``'s ``entry`` holds, as the tests compare it: a set's classes, else the one value — ``None`` for a
-    record without the entry."""
-    from recordstream.summaries import classes_held
-
-    if entry not in record:
-        return None
-    value = record[entry]
-    if isinstance(value, (Boxes, MultiLabel)):
-        classes = classes_held(value)
-        if classes is None:
-            raise ValueError(
-                f"WhereSource: record {index}'s {entry!r} carry no labels — a set of boxes is kept by the classes of "
-                "its boxes"
-            )
-        return list(classes)
-    return [item_value(value)]
 
 
 def _met(condition: _Condition, tested: Dict[int, bool]) -> bool:
@@ -205,7 +147,7 @@ def _decide(source: Any, where: _Condition) -> List[int]:
     count = 0
     for index, record in enumerate(project(source, entries)):
         count += 1
-        values = {entry: _held(record, entry, index) for entry in entries}
+        values = {entry: entry_values(record, entry, index, "WhereSource") for entry in entries}
         for entry, found in values.items():
             for value in found or []:
                 if isinstance(value, Hashable):

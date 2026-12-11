@@ -618,17 +618,24 @@ def _unwrap(annotation: Any) -> Any:  # any annotation form
     return annotation
 
 
+def _is_configurable(cls: Any) -> bool:  # any annotation leaf: a class, or something that is not one
+    try:
+        return bool(marks(cls).configurable) or marks(cls).category is not None
+    except Exception:
+        return False
+
+
 def _wired_by_annotation(annotation: Any) -> bool:  # any annotation form
     """Does the annotation alone say another node is wired in — an item, or a configurable class?"""
     plain = _unwrap(annotation)
-    if not isinstance(plain, type):
-        return False
-    if issubclass(plain, item_types()):
-        return True
-    try:
-        return bool(marks(plain).configurable) or marks(plain).category is not None
-    except Exception:
-        return False
+    return isinstance(plain, type) and (issubclass(plain, item_types()) or _is_configurable(plain))
+
+
+def _declared_sockets(cls: type) -> Optional[Dict[str, str]]:
+    """The socket types a class DECLARES (``sockets = {"picture": "Image", "level": "number"}``): a wired slot and an
+    ``@output`` by name, beside the engine grammar's slots; ``None`` when it declares none."""
+    declared = getattr(cls, "sockets", None)
+    return {str(name): str(kind) for name, kind in declared.items()} if isinstance(declared, dict) else None
 
 
 def _signature(cls: type) -> List[inspect.Parameter]:
@@ -641,13 +648,14 @@ def _signature(cls: type) -> List[inspect.Parameter]:
 
 def _typed_params(cls: type, kwargs: Mapping[str, Any], wired: Sequence[str] = ()) -> Tuple[str, ...]:
     """The constructor parameters of ``cls`` a VALUE is typed into, in the constructor's order: every parameter but
-    the ones another node is wired into — ``wired`` by rule, else by name (:data:`WIRED_SLOTS`), by annotation (an
-    item or a configurable class), or because the document puts a marker or a reference there — and but the step
-    grammar's keys and the gate."""
+    the ones another node is wired into — ``wired`` by rule, else by name (:data:`WIRED_SLOTS`), by the class's
+    ``sockets`` — or, of a class that declares none, by annotation (an item or a configurable class) — or because the
+    document puts a marker or a reference there — and but the step grammar's keys and the gate."""
     try:
         hints = get_type_hints(getattr(cls, "__init__"), include_extras=True)
     except Exception:
         hints = {}
+    declared = _declared_sockets(cls)
     found: List[str] = []
     for parameter in _signature(cls):
         name = parameter.name
@@ -659,7 +667,8 @@ def _typed_params(cls: type, kwargs: Mapping[str, Any], wired: Sequence[str] = (
                 continue
         elif (
             name in WIRED_SLOTS
-            or _wired_by_annotation(hints.get(name, parameter.annotation))
+            or (declared is not None and name in declared)
+            or (declared is None and _wired_by_annotation(hints.get(name, parameter.annotation)))
             or isinstance(value, Fluid)
             or (isinstance(value, (list, tuple)) and any(isinstance(item, Fluid) for item in value))
         ):
@@ -790,6 +799,13 @@ def setting_nodes(graph: Path, texts: Optional[Mapping[Path, str]] = None) -> Li
     return top.every()
 
 
+def declared(graph: Path) -> Declared:
+    """The settings the graph at ``graph`` declares (its ``app:`` block), resolved against its nodes
+    (:func:`setting_nodes`) — what its settings file may name."""
+    graph = Path(graph)
+    return declared_settings(graph.read_text(), graph, setting_nodes(graph), gate=GATE_PARAM)
+
+
 def load_graph(
     graph: Path,
     settings: Optional[Path] = None,
@@ -822,8 +838,8 @@ def load_graph(
     settings = Path(settings).resolve()
     if text is None:
         text = settings.read_text()
-    declared = declared_settings(graph.read_text(), graph, setting_nodes(graph), gate=GATE_PARAM)
-    _entries, refused = read_settings(text, settings, declared, graph_name(settings))
+    found = declared(graph)
+    _entries, refused = read_settings(text, settings, found, graph_name(settings))
     if refused:
         raise SettingsError("\n".join(message for message, _loc in refused))
     if settings == included:  # the graph names it: the graph file is the whole document

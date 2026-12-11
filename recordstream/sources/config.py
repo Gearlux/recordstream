@@ -90,15 +90,10 @@ class ConfigStreamSource:
     def _named(self) -> Any:
         """What names the records: :attr:`records`; with ``apply_ops``, the source under the stream's ops — record
         ``i`` of a stream read by place is made from record ``i`` of its source — unless an op makes several records
-        of one."""
-        from recordstream.core.families import _op_expands
+        of one (:func:`~recordstream.record_id.named_by`)."""
+        from recordstream.record_id import named_by
 
-        records = self.records
-        ops = getattr(records, "ops", None) if self.apply_ops else None
-        under = getattr(records, "source", None)
-        if isinstance(ops, (list, tuple)) and under is not None and not any(_op_expands(op) for op in ops):
-            return under
-        return records
+        return named_by(self.records, through_ops=self.apply_ops)
 
     def record_ids(self) -> List[str]:
         """Every record's id: the one the dataset the config reads gives it (``file:///data/train#a.png``,

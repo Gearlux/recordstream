@@ -32,7 +32,7 @@ from typing import Any, Dict
 import confluid
 import numpy as np
 import pytest
-from confluid.pydantic_export import _qualname
+from confluid import qualname
 from PIL import Image as PILImage
 
 import recordstream.flow as flow_pkg
@@ -107,7 +107,7 @@ class TestTheOp:
     def test_it_is_an_op_in_the_compose_group_at_its_submodule_path(self) -> None:
         assert Subgraph is CanonicalSubgraph
         assert "Subgraph" in flow_pkg.__all__
-        assert _qualname(Subgraph) == "recordstream.flow.subgraph.Subgraph"
+        assert qualname(Subgraph) == "recordstream.flow.subgraph.Subgraph"
         assert Subgraph.__confluid_category__ == "op"
         assert Subgraph.__confluid_group__ == "compose"
 

@@ -25,11 +25,10 @@ from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 import numpy as np
 from confluid import configurable
-from confluid.registry import get_registry
 from PIL import Image as PILImage
 
 from recordstream._compat import is_torch_tensor
-from recordstream.describe import DEFAULT_PICTURE, Field, default_picture, describe_record, raster_of
+from recordstream.describe import DEFAULT_PICTURE, Field, default_picture, describe_record, offered, raster_of
 from recordstream.exceptions import RecordstreamError
 from recordstream.frames import IDENTITY, FrameMap
 from recordstream.items import Boxes, Mask, Record, is_class_id
@@ -475,22 +474,46 @@ def views_for(fields: Mapping[str, Field]) -> Dict[str, List[type]]:
 
         views_for(describe(stream).fields)          # {'image': [ImageView]}
     """
-    registry = get_registry()
-    views: List[type] = []
-    for name in sorted(registry.list_classes(category=VIEW_CATEGORY)):
-        view = registry.get_class(name)
-        if not isinstance(view, type) or not callable(getattr(view, "draws", None)):
-            raise ViewError(
-                f"{getattr(view, '__name__', name)} is registered as a view and has no draws(field) — a drawing view "
-                "says which entries it draws"
-            )
-        views.append(view)
-    allowed: Dict[str, List[type]] = {}
-    for entry, field in fields.items():
-        drawing = [view for view in views if getattr(view, "draws")(field)]
-        if drawing:
-            allowed[entry] = drawing
-    return allowed
+    return offered(
+        VIEW_CATEGORY,
+        "draws",
+        fields,
+        lambda name: ViewError(
+            f"{name} is registered as a view and has no draws(field) — a drawing view says which entries it draws"
+        ),
+    )
 
 
-__all__ = ["VIEW_CATEGORY", "Drawn", "HeldPicture", "ImageView", "View", "ViewError", "drawn_png", "views_for"]
+def default_view(record: Record) -> Optional[View]:
+    """The view ``record`` is drawn by when no one names one, built: an :class:`ImageView` of its default picture
+    when it holds one (:func:`~recordstream.describe.default_picture`), else the first view :func:`views_for` offers
+    for its first entry a view draws, naming that entry — ``None`` when no view draws any of it.
+
+    The views offered are those registered so far: importing every package's views first is the caller's.
+    """
+    if default_picture(record) is not None:
+        return ImageView()
+    for entry, views in views_for(describe_record(record)).items():
+        built: View = views[0](entry=entry)
+        return built
+    return None
+
+
+def layer_shown(overlay: Overlay, switched: Mapping[str, bool]) -> bool:
+    """Whether a layer of a drawing is drawn: as the person switched it (``switched``, by the overlay's name), else a
+    set of boxes and not a mask — a mask covers the picture, so it is drawn once asked for."""
+    return bool(switched.get(overlay.name, overlay.kind == "boxes"))
+
+
+__all__ = [
+    "VIEW_CATEGORY",
+    "Drawn",
+    "HeldPicture",
+    "ImageView",
+    "View",
+    "ViewError",
+    "default_view",
+    "drawn_png",
+    "layer_shown",
+    "views_for",
+]

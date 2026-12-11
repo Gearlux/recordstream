@@ -20,7 +20,7 @@ from recordstream.exceptions import RecordstreamError
 from recordstream.items import Boxes, Image, Mask, item_value
 from recordstream.ops.image import Colormap, ConvertToImage, value_to_image
 from recordstream.payloads import Axis, Raster
-from recordstream.views import ImageView, View, ViewError, views_for
+from recordstream.views import ImageView, View, ViewError, default_view, layer_shown, views_for
 
 RNG = np.random.default_rng(7)
 
@@ -447,6 +447,36 @@ class TestWhichViewsADatasetAllows:
         monkeypatch.setattr(registry, "get_class", lambda name, **kw: Lost if name == "Lost" else found(name, **kw))
         with pytest.raises(ViewError, match=r"Lost is registered as a view and has no draws\(field\)"):
             views_for(describe_record(self._record()))
+
+
+class TestTheDefaultView:
+    """``default_view``: the view a record is drawn by when no one names one — built, naming its entry."""
+
+    def test_a_record_holding_a_picture_is_drawn_by_the_image_view(self) -> None:
+        view = default_view({"image": Image(_pixels(8, 10, 3)), "embedding": _numbers(16)})
+        assert type(view) is ImageView and view.entry == ""
+
+    def test_a_record_without_a_picture_is_drawn_by_the_first_view_offered_for_its_first_entry(self) -> None:
+        view = default_view({"file": "a/1.png", "embedding": _numbers(16)})
+        assert type(view) is StripView and view.entry == "embedding"
+
+    def test_a_record_no_view_draws_has_none(self) -> None:
+        assert default_view({"file": "a/1.png"}) is None
+
+
+class TestWhichLayerIsShown:
+    """``layer_shown``: a layer is drawn as the person switched it, else a set of boxes is and a mask is not."""
+
+    def _overlay(self, name: str, kind: str) -> Any:
+        return type("Layer", (), {"name": name, "kind": kind})()
+
+    def test_unswitched_boxes_are_drawn_and_a_mask_is_not(self) -> None:
+        assert layer_shown(self._overlay("boxes", "boxes"), {}) is True
+        assert layer_shown(self._overlay("mask", "mask"), {}) is False
+
+    def test_a_switch_wins(self) -> None:
+        assert layer_shown(self._overlay("boxes", "boxes"), {"boxes": False}) is False
+        assert layer_shown(self._overlay("mask", "mask"), {"mask": True}) is True
 
 
 def _part(array: np.ndarray, extent: Tuple[float, float, float, float], size: Tuple[int, int]) -> np.ndarray:

@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, List, Set
 
 import pytest
-from confluid.pydantic_export import _qualname
+from confluid import qualname
 from confluid.registry import get_registry, resolve_class
 
 import recordstream.core as core_pkg
@@ -90,8 +90,8 @@ def test_each_class_lives_in_its_declared_module(cls: type, module: str) -> None
 @pytest.mark.parametrize("cls,module", list(CLASS_MODULES.items()), ids=lambda v: getattr(v, "__name__", v))
 def test_the_canonical_class_path_is_the_submodule_one(cls: type, module: str) -> None:
     """``_qualname`` is what a generated config / form-spec / enrichment key spells out."""
-    assert _qualname(cls) == f"{module}.{cls.__name__}"
-    assert resolve_class(_qualname(cls)) is cls
+    assert qualname(cls) == f"{module}.{cls.__name__}"
+    assert resolve_class(qualname(cls)) is cls
 
 
 @pytest.mark.parametrize("cls", list(CLASS_MODULES), ids=lambda v: v.__name__)
