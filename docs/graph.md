@@ -223,7 +223,7 @@ what a subgraph may hold, it may hold. The file is read on first use, so each us
 
 | what | how it behaves |
 | --- | --- |
-| a setting | reaches a step ONLY where the step reads it by `!ref:`. An ordinary document hands a top-level value to every object below with a parameter of that name; a pipeline file does not, so a setting is named for what it is (`threshold_db`), never prefixed (`mask_threshold_db`) to keep it away from another step |
+| a setting | reaches every step that reads it by `!ref:` and, as in any document, every object below with a parameter of that name — the file means as a step what it means alone. Name a setting for what it is (`threshold_db`); a step that must keep its own value states it |
 | `!ref:a.b` | reads the entry `b` of the mapping setting `a` |
 | `file:` | a path, or `pkg://<distribution>/<path>` for a file a package ships |
 | a pipeline file inside a pipeline file | a relative `file:` is the file BESIDE the one that names it, whatever folder the run starts in, so a folder of pipelines moves as one; an absolute path and a `pkg://` reference name their file wherever they are read |

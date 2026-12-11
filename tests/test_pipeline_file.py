@@ -101,21 +101,23 @@ def test_a_setting_the_file_does_not_have_and_a_file_with_no_flow_are_refused(fi
         PipelineFile()({"x": 0})
 
 
-def test_a_setting_reaches_a_step_only_where_the_step_reads_it(tmp_path: Path) -> None:
-    """``amount`` is a parameter of BOTH steps and only the first reads the setting: the second keeps its own default
-    (a document's top-level values are otherwise handed to every object with a parameter of that name), so a setting
-    needs no prefix to stay away from another step."""
+def test_the_file_means_the_same_as_a_step_and_as_a_document_of_its_own(tmp_path: Path) -> None:
+    """``amount`` is a parameter of BOTH steps and only the first reads the setting by ``!ref:``. A document's
+    top-level value is handed to every object with a parameter of that name, so the second adds it too — as a step,
+    and as the file loaded on its own (``recordstream run``): one file, one meaning."""
     path = tmp_path / "add_once.yaml"
     path.write_text(
-        "# pipeline: add — a number added to `x`, then one\n"
+        "# pipeline: add — a number added to `x`, then again\n"
         "amount: 5\n"
         "flow:\n"
         "  first: !class:tests.test_pipeline_file.AddField\n"
         "    amount: !ref:amount\n"
         "  second: !class:tests.test_pipeline_file.AddField {}\n"
     )
-    assert PipelineFile(file=str(path))({"x": 0})["x"] == 6
-    assert PipelineFile(file=str(path), settings={"amount": 2})({"x": 0})["x"] == 3
+    alone = confluid.load(str(path))["flow"]
+    assert [step.amount for step in alone.values()] == [5, 5]
+    assert PipelineFile(file=str(path))({"x": 0})["x"] == 10
+    assert PipelineFile(file=str(path), settings={"amount": 2})({"x": 0})["x"] == 4
 
 
 def test_a_pipeline_inside_a_pipeline_is_named_beside_the_file_that_holds_it(

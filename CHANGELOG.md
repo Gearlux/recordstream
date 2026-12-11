@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- **A pipeline file means as a step what it means alone.** `PipelineFile` hands the whole file, with the use's
+  settings in place of its values, to confluid: a setting now reaches every step with a parameter of its name, as
+  under `recordstream run`, not only the steps that read it by `!ref:` ([docs/graph.md](docs/graph.md)).
 - **The trace picture follows the one raster rule.** `flow.picture` asks `describe.raster_of` what has a picture
   (an array with its planes first, or seven planes, now has one, as every view draws it) and draws through
   `ImageView` and `Raster.outlined`.
