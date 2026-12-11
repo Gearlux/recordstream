@@ -1,0 +1,63 @@
+# Which Rust file follows which Python module or name. `aisland parity` reads this file and says what changed on
+# either side since the pairs were last accepted (`aisland parity --accept`, which writes parity.lock.json).
+# A pair may carry `differs = ["<an accepted difference, with its reason>"]`.
+
+watch = ["recordstream.flow"]
+
+[[pair]]
+rust = "recordstream/src/contract.rs"
+python = ["recordstream.ops.contract"]
+
+[[pair]]
+rust = "recordstream/src/document.rs"
+python = ["recordstream.flow.document:Graph"]
+
+[[pair]]
+rust = "recordstream/src/wiring.rs"
+python = ["recordstream.flow.document:Graph"]
+
+[[pair]]
+rust = "recordstream/src/model.rs"
+python = ["recordstream.flow.document:_Builder", "recordstream.flow.document:check"]
+
+[[pair]]
+rust = "recordstream/src/flow.rs"
+python = ["recordstream.flow.steps", "recordstream.flow.execute", "recordstream.flow.parse"]
+
+[[pair]]
+rust = ["recordstream/src/graph.rs", "recordstream/src/session.rs"]
+python = ["recordstream.flow.session"]
+
+[[pair]]
+rust = "recordstream/src/settings.rs"
+python = ["recordstream.flow.settings"]
+
+[[pair]]
+rust = "recordstream/src/stream.rs"
+python = ["recordstream.core.stream:Stream"]
+
+[[pair]]
+rust = "recordstream/src/subgraph.rs"
+python = ["recordstream.flow.subgraph"]
+
+[[pair]]
+rust = "recordstream/src/trace.rs"
+python = ["recordstream.flow.trace"]
+
+[[pair]]
+rust = "recordstream/src/yamltext.rs"
+python = ["recordstream.flow.yamltext"]
+
+[[pair]]
+rust = "recordstream/src/mcp.rs"
+python = ["recordstream.mcp_server"]
+
+[[pair]]
+rust = "recordstream/src/error.rs"
+python = ["recordstream.exceptions"]
+
+[python_only]
+"recordstream.flow.classes" = "no Rust file follows it"
+"recordstream.flow.graph" = "no Rust file follows it"
+"recordstream.flow.picture" = "no Rust file follows it"
+"recordstream.flow.pipeline" = "no Rust file follows it"
