@@ -21,10 +21,12 @@ import io
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from dataclasses import fields as dataclass_fields
+from pathlib import Path
 from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Tuple, Union
 
 import numpy as np
 from confluid import configurable
+from loggair import get_logger
 from PIL import Image as PILImage
 
 from recordstream._compat import is_torch_tensor
@@ -34,6 +36,8 @@ from recordstream.frames import IDENTITY, FrameMap
 from recordstream.items import Boxes, Mask, Record, is_class_id
 from recordstream.ops.image import Colormap
 from recordstream.payloads import Axis, Overlay, Raster, RasterKind
+
+logger = get_logger(__name__)
 
 #: A set of boxes' per-box lists, named for ONE box (``Boxes`` names its lists in the plural).
 _ONE_BOX = {"labels": "label", "scores": "score"}
@@ -484,6 +488,64 @@ def views_for(fields: Mapping[str, Field]) -> Dict[str, List[type]]:
     )
 
 
+def _plot_reads(graph: Path) -> Optional[str]:
+    """The item type the plot graph ``graph`` reads, off its contract as written: the one input type of its one
+    ``GraphContract`` (``inputs: {input: Signal}`` → ``Signal``); ``None`` for a graph that reads more, holds no such
+    contract, or cannot be read — in the log. Nothing is built."""
+    import confluid
+
+    from recordstream.ops.contract import GraphContract
+    from recordstream.uri import target_class
+
+    try:
+        document = confluid.load(str(graph), until="document")
+    except Exception as exc:  # noqa: BLE001 - a graph that cannot be read draws nothing; the log says why
+        logger.debug(f"plots_for: {graph} cannot be read: {type(exc).__name__}: {exc}")
+        return None
+    values = document.values() if isinstance(document, Mapping) else [document]
+    contracts = [one for one in values if isinstance(one, confluid.Fluid) and target_class(one) is GraphContract]
+    inputs = contracts[0].kwargs.get("inputs") if len(contracts) == 1 else None
+    if not isinstance(inputs, Mapping) or len(inputs) != 1:
+        logger.debug(f"plots_for: {graph} reads no one entry by one contract, so it plots none")
+        return None
+    return str(next(iter(inputs.values())))
+
+
+def _is_kind(name: str, kind: str) -> bool:
+    """Whether the type named ``name`` is the item type named ``kind`` or a subclass of it."""
+    from recordstream.items import _ITEM_TYPES
+
+    own, wanted = _ITEM_TYPES.get(name), _ITEM_TYPES.get(kind)
+    if own is None or wanted is None:
+        return name == kind
+    return issubclass(own, wanted)
+
+
+def plots_for(fields: Mapping[str, Field], graphs: Mapping[str, Union[str, Path]]) -> Dict[str, List[str]]:
+    """The plot graphs each entry allows: ``{entry: [graph name, …]}``, entries no graph plots left out.
+
+    A plot graph draws an entry whose type is its contract's one input type, or a subclass of it — read off the
+    contract as written (§3: the contract says what a graph reads; a host only feeds it), the graph never built. Which
+    graphs a host offers is the host's (a workspace type's files, an editor's plugins); this answers only which of them
+    draw which entry, in the order given.
+
+    Args:
+        fields: A record's or a dataset's fields (:func:`~recordstream.describe.describe_record`).
+        graphs: The plot graphs to choose from, ``{name: file}``.
+
+    Example::
+
+        plots_for(describe_record(record), {"psd": "signal/psd.yaml"})   # {'iq': ['psd']}
+    """
+    reads = {name: _plot_reads(Path(file)) for name, file in graphs.items()}
+    allowed: Dict[str, List[str]] = {}
+    for entry, field in fields.items():
+        drawn = [name for name, kind in reads.items() if kind is not None and _is_kind(field.type, kind)]
+        if drawn:
+            allowed[entry] = drawn
+    return allowed
+
+
 def default_view(record: Record) -> Optional[View]:
     """The view ``record`` is drawn by when no one names one, built: an :class:`ImageView` of its default picture
     when it holds one (:func:`~recordstream.describe.default_picture`), else the first view :func:`views_for` offers
@@ -515,5 +577,6 @@ __all__ = [
     "default_view",
     "drawn_png",
     "layer_shown",
+    "plots_for",
     "views_for",
 ]

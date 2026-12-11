@@ -791,3 +791,53 @@ class TestARecordDrawnAsAPng:
         outlined = pixels.any(axis=2)
         assert outlined.any() and not outlined.all()  # the box's outline, and black everywhere else
         assert drawn.raster.low == raster.low  # the drawing's own range and axes are still answered
+
+
+class TestWhichPlotGraphsDrawAnEntry:
+    """``plots_for(fields, graphs)``: a plot graph draws an entry whose type is its contract's one input type — read
+    off the contract as written, the graph never built."""
+
+    @staticmethod
+    def _plot(folder: Any, name: str, inputs: str, body: str = "") -> Any:
+        path = folder / f"{name}.yaml"
+        path.write_text(
+            "stream: !class:recordstream.core.stream.Stream\n"
+            "  ops: []\n"
+            f"{body}"
+            "contract: !class:recordstream.ops.contract.GraphContract\n"
+            f"  name: {name}\n"
+            f"  inputs: {inputs}\n"
+            "  outputs: {}\n"
+            f"  records: {{{name}: '*'}}\n"
+        )
+        return path
+
+    def test_each_entry_is_drawn_by_the_graphs_reading_its_type_in_the_order_given(self, tmp_path: Any) -> None:
+        from recordstream.describe import Field
+        from recordstream.views import plots_for
+
+        graphs = {
+            "brightness": self._plot(tmp_path, "brightness", "{input: Image}"),
+            "coverage": self._plot(tmp_path, "coverage", "{input: Mask}"),
+            "histogram": self._plot(tmp_path, "histogram", "{picture: Image}"),
+        }
+        fields = {"image": Field(type="Image"), "mask": Field(type="Mask"), "label": Field(type="Label")}
+        assert plots_for(fields, graphs) == {"image": ["brightness", "histogram"], "mask": ["coverage"]}
+
+    def test_the_graph_is_never_built(self, tmp_path: Any) -> None:
+        """An op no package defines would refuse the build; the contract alone says what the graph draws."""
+        from recordstream.describe import Field
+        from recordstream.views import plots_for
+
+        body = "unbuilt: !class:nowhere.NoSuchOp {}\n"
+        graphs = {"brightness": self._plot(tmp_path, "brightness", "{input: Image}", body)}
+        assert plots_for({"image": Field(type="Image")}, graphs) == {"image": ["brightness"]}
+
+    def test_a_graph_reading_two_entries_or_holding_no_contract_draws_none(self, tmp_path: Any) -> None:
+        from recordstream.describe import Field
+        from recordstream.views import plots_for
+
+        bare = tmp_path / "bare.yaml"
+        bare.write_text("stream: !class:recordstream.core.stream.Stream\n  ops: []\n")
+        graphs = {"pair": self._plot(tmp_path, "pair", "{a: Image, b: Image}"), "bare": bare}
+        assert plots_for({"image": Field(type="Image")}, graphs) == {}

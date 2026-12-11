@@ -389,6 +389,22 @@ of boxes, which is drawn ON a picture — is left out. `ImageView` draws every e
 The views are the classes registered under the discovery category `view`, so a discovery service lists them as it
 lists sources and ops, and reads a view's settings off its constructor.
 
+### Which plot graphs draw an entry (`plots_for`)
+
+A PLOT GRAPH is a graph that reads one entry and delivers one plot (a `Series`, `Scatter` or `Table`); its
+`GraphContract` says which: `inputs: {input: Signal}`, `records: {psd: '*'}`. Which graphs a program offers is its own
+(a workspace type's files, an editor's plugins); `plots_for` answers which of them draw which entry, off each
+contract as written — nothing is built:
+
+```python
+from recordstream.views import plots_for
+
+plots_for(describe_record(record), {"psd": "signal/psd.yaml", "time": "signal/time.yaml"})
+# {'iq': ['psd', 'time']}        an entry whose type is the contract's input type, or a subclass of it
+```
+
+A graph that reads more than one entry, holds no contract or cannot be read draws none (the log says why).
+
 ### A view of your own
 
 A view is a class that says which entries it draws and draws one:
