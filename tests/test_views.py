@@ -841,3 +841,30 @@ class TestWhichPlotGraphsDrawAnEntry:
         bare.write_text("stream: !class:recordstream.core.stream.Stream\n  ops: []\n")
         graphs = {"pair": self._plot(tmp_path, "pair", "{a: Image, b: Image}"), "bare": bare}
         assert plots_for({"image": Field(type="Image")}, graphs) == {}
+
+
+class TestTheViewsOfAnEntryWithTheirSettings:
+    """``describe_views(fields)``: each entry's views as a program offers them — name, class path, the docstring's
+    first line, and the settings as the JSON-schema properties of the constructor, ``entry`` left out (the answer is
+    keyed by it)."""
+
+    def test_a_picture_is_offered_the_image_view_with_its_settings(self) -> None:
+        from recordstream.describe import Field
+        from recordstream.views import ImageView, describe_views
+
+        answer = describe_views({"image": Field(type="Image", raster=(4, 4)), "label": Field(type="Label")})
+        assert list(answer) == ["image"]
+        (view,) = [one for one in answer["image"] if one["name"] == "ImageView"]
+        assert view["class_path"] == "recordstream.views.ImageView"
+        assert view["doc"] == (ImageView.__doc__ or "").strip().split("\n", 1)[0]
+        assert "entry" not in view["settings"]
+        assert view["settings"]["colormap"]["default"] == "viridis"
+        assert "turbo" in view["settings"]["colormap"]["enum"]
+
+    def test_the_answer_is_plain_json(self) -> None:
+        import json
+
+        from recordstream.describe import Field
+        from recordstream.views import describe_views
+
+        json.dumps(describe_views({"image": Field(type="Image", raster=(4, 4))}))

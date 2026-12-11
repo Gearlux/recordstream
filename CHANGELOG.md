@@ -38,6 +38,8 @@ All notable changes to this project are documented here. The format follows
   `ops.flip.FlipDetection`, `sources.piece.PieceSource`**, and `items.POLYGONS`, the `Boxes.extras` key of each box's
   outlines. A piece of one size (random, the middle, or the one keeping the most boxes), every piece side by side, a
   flip: the boxes move with the pixels, a box the cut leaves too small is dropped.
+- **`views.describe_views(fields)`**: each entry's views with their settings as JSON-schema properties, one answer
+  for every program that offers views ([docs/views.md](docs/views.md)).
 - **`views.plots_for(fields, graphs)`**: which plot graphs draw which entry, off each graph's contract input type,
   nothing built ([docs/views.md](docs/views.md)).
 - **`workflow.RunState`**: the type of a status a run's file says, its five words.

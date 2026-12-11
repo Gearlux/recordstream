@@ -389,6 +389,21 @@ of boxes, which is drawn ON a picture — is left out. `ImageView` draws every e
 The views are the classes registered under the discovery category `view`, so a discovery service lists them as it
 lists sources and ops, and reads a view's settings off its constructor.
 
+### The views of an entry with their settings (`describe_views`)
+
+What a program offers a person — each entry's views, each with its settings — in one plain-JSON answer:
+
+```python
+from recordstream.views import describe_views
+
+describe_views(describe_record(record))
+# {'image': [{'name': 'ImageView', 'class_path': 'recordstream.views.ImageView', 'doc': '…',
+#             'settings': {'picture': {…}, 'colormap': {'default': 'viridis', 'enum': [...], 'type': 'string', …}}}]}
+```
+
+`settings` are the JSON-schema properties of the view's constructor (confluid's schema of the class), `entry` left
+out: the answer is keyed by it. How a program lays them out — a popup's list, a form — is its own.
+
 ### Which plot graphs draw an entry (`plots_for`)
 
 A PLOT GRAPH is a graph that reads one entry and delivers one plot (a `Series`, `Scatter` or `Table`); its

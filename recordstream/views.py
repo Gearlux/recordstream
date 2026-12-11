@@ -488,6 +488,39 @@ def views_for(fields: Mapping[str, Field]) -> Dict[str, List[type]]:
     )
 
 
+def describe_views(fields: Mapping[str, Field]) -> Dict[str, List[Dict[str, Any]]]:
+    """The views each entry allows, as a program offers them: ``{entry: [{name, class_path, doc, settings}]}`` —
+    :func:`views_for`'s classes, each with its class path, its docstring's first line and its settings: the JSON-schema
+    properties of its constructor (type, default, description, choices as ``enum``), ``entry`` left out — the answer is
+    keyed by it. How a program lays the settings out (a popup's list, a form) is its own.
+
+    Example::
+
+        describe_views(describe_record(record))["image"][0]["settings"]["colormap"]["default"]   # 'viridis'
+    """
+    import warnings
+
+    from confluid import qualname, sanitize_schema, to_pydantic
+
+    described: Dict[type, Dict[str, Any]] = {}
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for entry, views in views_for(fields).items():
+        for view in views:
+            if view not in described:
+                with warnings.catch_warnings():  # a default pydantic cannot serialise is a lost default, not a view
+                    warnings.filterwarnings("ignore", module=r"pydantic\.json_schema")
+                    schema = sanitize_schema(to_pydantic(view).model_json_schema())
+                settings = {name: one for name, one in schema.get("properties", {}).items() if name != "entry"}
+                described[view] = {
+                    "name": view.__name__,
+                    "class_path": qualname(view),
+                    "doc": (view.__doc__ or "").strip().split("\n", 1)[0],
+                    "settings": settings,
+                }
+            out.setdefault(entry, []).append(described[view])
+    return out
+
+
 def _plot_reads(graph: Path) -> Optional[str]:
     """The item type the plot graph ``graph`` reads, off its contract as written: the one input type of its one
     ``GraphContract`` (``inputs: {input: Signal}`` → ``Signal``); ``None`` for a graph that reads more, holds no such
@@ -575,6 +608,7 @@ __all__ = [
     "View",
     "ViewError",
     "default_view",
+    "describe_views",
     "drawn_png",
     "layer_shown",
     "plots_for",
