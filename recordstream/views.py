@@ -21,20 +21,23 @@ import io
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from dataclasses import fields as dataclass_fields
+from pathlib import Path
 from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Tuple, Union
 
 import numpy as np
 from confluid import configurable
-from confluid.registry import get_registry
+from loggair import get_logger
 from PIL import Image as PILImage
 
 from recordstream._compat import is_torch_tensor
-from recordstream.describe import DEFAULT_PICTURE, Field, default_picture, describe_record, raster_of
+from recordstream.describe import DEFAULT_PICTURE, Field, default_picture, describe_record, offered, raster_of
 from recordstream.exceptions import RecordstreamError
 from recordstream.frames import IDENTITY, FrameMap
 from recordstream.items import Boxes, Mask, Record, is_class_id
 from recordstream.ops.image import Colormap
 from recordstream.payloads import Axis, Overlay, Raster, RasterKind
+
+logger = get_logger(__name__)
 
 #: A set of boxes' per-box lists, named for ONE box (``Boxes`` names its lists in the plural).
 _ONE_BOX = {"labels": "label", "scores": "score"}
@@ -403,7 +406,12 @@ class ImageView(View):
         if array.ndim == 2:
             if array.dtype != np.uint8:  # measured numbers: kept as numbers
                 kind, data = "values", array.astype(np.float32, copy=False)
-            ends = _extremes(data)
+            own = _extremes(data)
+            stated = (getattr(record[name], "low", None), getattr(record[name], "high", None))
+            ends = (
+                own[0] if stated[0] is None else float(stated[0]),
+                own[1] if stated[1] is None else float(stated[1]),
+            )
         fields = describe_record(record, picture=self.picture)
         return HeldPicture(record=record, name=name, data=data, kind=kind, ends=ends, fields=fields)
 
@@ -475,22 +483,139 @@ def views_for(fields: Mapping[str, Field]) -> Dict[str, List[type]]:
 
         views_for(describe(stream).fields)          # {'image': [ImageView]}
     """
-    registry = get_registry()
-    views: List[type] = []
-    for name in sorted(registry.list_classes(category=VIEW_CATEGORY)):
-        view = registry.get_class(name)
-        if not isinstance(view, type) or not callable(getattr(view, "draws", None)):
-            raise ViewError(
-                f"{getattr(view, '__name__', name)} is registered as a view and has no draws(field) — a drawing view "
-                "says which entries it draws"
-            )
-        views.append(view)
-    allowed: Dict[str, List[type]] = {}
+    return offered(
+        VIEW_CATEGORY,
+        "draws",
+        fields,
+        lambda name: ViewError(
+            f"{name} is registered as a view and has no draws(field) — a drawing view says which entries it draws"
+        ),
+    )
+
+
+def describe_views(fields: Mapping[str, Field]) -> Dict[str, List[Dict[str, Any]]]:
+    """The views each entry allows, as a program offers them: ``{entry: [{name, class_path, doc, settings}]}`` —
+    :func:`views_for`'s classes, each with its class path, its docstring's first line and its settings: the JSON-schema
+    properties of its constructor (type, default, description, choices as ``enum``), ``entry`` left out — the answer is
+    keyed by it. How a program lays the settings out (a popup's list, a form) is its own.
+
+    Example::
+
+        describe_views(describe_record(record))["image"][0]["settings"]["colormap"]["default"]   # 'viridis'
+    """
+    import warnings
+
+    from confluid import qualname, sanitize_schema, to_pydantic
+
+    described: Dict[type, Dict[str, Any]] = {}
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for entry, views in views_for(fields).items():
+        for view in views:
+            if view not in described:
+                with warnings.catch_warnings():  # a default pydantic cannot serialise is a lost default, not a view
+                    warnings.filterwarnings("ignore", module=r"pydantic\.json_schema")
+                    schema = sanitize_schema(to_pydantic(view).model_json_schema())
+                settings = {name: one for name, one in schema.get("properties", {}).items() if name != "entry"}
+                described[view] = {
+                    "name": view.__name__,
+                    "class_path": qualname(view),
+                    "doc": (view.__doc__ or "").strip().split("\n", 1)[0],
+                    "settings": settings,
+                }
+            out.setdefault(entry, []).append(described[view])
+    return out
+
+
+def _plot_reads(graph: Path) -> Optional[str]:
+    """The item type the plot graph ``graph`` reads, off its contract as written: the one input type of its one
+    ``GraphContract`` (``inputs: {input: Signal}`` → ``Signal``); ``None`` for a graph that reads more, holds no such
+    contract, or cannot be read — in the log. Nothing is built."""
+    import confluid
+
+    from recordstream.ops.contract import GraphContract
+    from recordstream.uri import target_class
+
+    try:
+        document = confluid.load(str(graph), until="document")
+    except Exception as exc:  # noqa: BLE001 - a graph that cannot be read draws nothing; the log says why
+        logger.debug(f"plots_for: {graph} cannot be read: {type(exc).__name__}: {exc}")
+        return None
+    values = document.values() if isinstance(document, Mapping) else [document]
+    contracts = [one for one in values if isinstance(one, confluid.Fluid) and target_class(one) is GraphContract]
+    inputs = contracts[0].kwargs.get("inputs") if len(contracts) == 1 else None
+    if not isinstance(inputs, Mapping) or len(inputs) != 1:
+        logger.debug(f"plots_for: {graph} reads no one entry by one contract, so it plots none")
+        return None
+    return str(next(iter(inputs.values())))
+
+
+def _is_kind(name: str, kind: str) -> bool:
+    """Whether the type named ``name`` is the item type named ``kind`` or a subclass of it."""
+    from recordstream.items import _ITEM_TYPES
+
+    own, wanted = _ITEM_TYPES.get(name), _ITEM_TYPES.get(kind)
+    if own is None or wanted is None:
+        return name == kind
+    return issubclass(own, wanted)
+
+
+def plots_for(fields: Mapping[str, Field], graphs: Mapping[str, Union[str, Path]]) -> Dict[str, List[str]]:
+    """The plot graphs each entry allows: ``{entry: [graph name, …]}``, entries no graph plots left out.
+
+    A plot graph draws an entry whose type is its contract's one input type, or a subclass of it — read off the
+    contract as written (§3: the contract says what a graph reads; a host only feeds it), the graph never built. Which
+    graphs a host offers is the host's (a workspace type's files, an editor's plugins); this answers only which of them
+    draw which entry, in the order given.
+
+    Args:
+        fields: A record's or a dataset's fields (:func:`~recordstream.describe.describe_record`).
+        graphs: The plot graphs to choose from, ``{name: file}``.
+
+    Example::
+
+        plots_for(describe_record(record), {"psd": "signal/psd.yaml"})   # {'iq': ['psd']}
+    """
+    reads = {name: _plot_reads(Path(file)) for name, file in graphs.items()}
+    allowed: Dict[str, List[str]] = {}
     for entry, field in fields.items():
-        drawing = [view for view in views if getattr(view, "draws")(field)]
-        if drawing:
-            allowed[entry] = drawing
+        drawn = [name for name, kind in reads.items() if kind is not None and _is_kind(field.type, kind)]
+        if drawn:
+            allowed[entry] = drawn
     return allowed
 
 
-__all__ = ["VIEW_CATEGORY", "Drawn", "HeldPicture", "ImageView", "View", "ViewError", "drawn_png", "views_for"]
+def default_view(record: Record) -> Optional[View]:
+    """The view ``record`` is drawn by when no one names one, built: an :class:`ImageView` of its default picture
+    when it holds one (:func:`~recordstream.describe.default_picture`), else the first view :func:`views_for` offers
+    for its first entry a view draws, naming that entry — ``None`` when no view draws any of it.
+
+    The views offered are those registered so far: importing every package's views first is the caller's.
+    """
+    if default_picture(record) is not None:
+        return ImageView()
+    for entry, views in views_for(describe_record(record)).items():
+        built: View = views[0](entry=entry)
+        return built
+    return None
+
+
+def layer_shown(overlay: Overlay, switched: Mapping[str, bool]) -> bool:
+    """Whether a layer of a drawing is drawn: as the person switched it (``switched``, by the overlay's name), else a
+    set of boxes and not a mask — a mask covers the picture, so it is drawn once asked for."""
+    return bool(switched.get(overlay.name, overlay.kind == "boxes"))
+
+
+__all__ = [
+    "VIEW_CATEGORY",
+    "Drawn",
+    "HeldPicture",
+    "ImageView",
+    "View",
+    "ViewError",
+    "default_view",
+    "describe_views",
+    "drawn_png",
+    "layer_shown",
+    "plots_for",
+    "views_for",
+]

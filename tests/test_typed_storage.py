@@ -258,7 +258,7 @@ class TestDirectory:
 class TestMetadataQueries:
     def test_record_metadata_shape(self) -> None:
         meta = record_metadata(_records()[0])
-        assert meta["image"] == {"layout": "CHW"}
+        assert meta["image"] == {"layout": "CHW", "low": None, "high": None}
         assert meta["sig"]["samplerate"] == 20e6
         assert meta["gain_db"] == {"value": -3.0}  # plain scalar -> its "value" attr
         assert meta["source_file"] == {"value": "a.iq"}

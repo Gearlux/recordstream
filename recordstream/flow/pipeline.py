@@ -21,9 +21,9 @@ values (a training dashboard's steps page) writes a pipeline the same way:
     ops:
       - !class:recordstream.flow.pipeline.PipelineFile {file: threshold.yaml, settings: {level: 0.2}}
 
-A setting reaches a step ONLY where the step reads it by ``!ref:``. A document's top-level values are otherwise
-handed to every object below that has a parameter of that name; a pipeline's settings are not — so a setting is
-named for what it is (``threshold_db``), never prefixed to keep it away from another step's parameter of that name.
+The file means as a step what it means alone: confluid loads the whole document with the use's settings in place
+of the file's values, so a setting reaches every step that reads it by ``!ref:`` and, as in any document, every
+object below with a parameter of that name. Name a setting for what it is (``threshold_db``).
 
 A pipeline file may hold another as a step. Named by a relative path, the inner file is the one BESIDE the file that
 names it (``file: threshold.yaml``: the same folder), so a folder of pipelines moves as one; an absolute path and
@@ -34,14 +34,12 @@ The file is read on first use, so each use builds its own steps. It is a subgrap
 which makes the pipeline split it (``expands``).
 """
 
-import copy
 import json
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 from confluid import configurable
 from confluid.fluid import Fluid as _ConfluidFluid
-from confluid.fluid import Reference as _ConfluidReference
 from confluid.fluid import Target as _ConfluidTarget
 
 from recordstream.flow.steps import FlowStep
@@ -82,28 +80,19 @@ def _is_pipeline(marker: _ConfluidFluid) -> bool:
     return isinstance(marker, _ConfluidTarget) and name == f"{__name__}.PipelineFile"
 
 
-def _with_settings(node: Any, values: Mapping[str, Any], folder: Path) -> Any:  # a document node: marker, list, mapping
-    """The document node ``node`` with every ``!ref:`` to a setting replaced by that setting's value (``!ref:a.b``
-    reads the entry ``b`` of the mapping setting ``a``); a reference to anything else is left as it is. A pipeline
-    file named INSIDE it by a relative path is the one beside the file that names it (``folder``)."""
-    if isinstance(node, _ConfluidReference):
-        name, *inner = str(node.target).split(".")
-        if name not in values:
-            return node
-        value = values[name]
-        for key in inner:
-            value = value[key] if isinstance(value, Mapping) else value[int(key)]
-        return copy.deepcopy(value)
+def _beside(node: Any, folder: Path) -> Any:  # a document node: marker, list, mapping
+    """The document node ``node`` with every pipeline file named INSIDE it by a relative path read from ``folder``,
+    the folder of the file that names it — a file location, never a value."""
     if isinstance(node, _ConfluidFluid):
-        node.kwargs = {key: _with_settings(value, values, folder) for key, value in node.kwargs.items()}
+        node.kwargs = {key: _beside(value, folder) for key, value in node.kwargs.items()}
         named = node.kwargs.get("file")
         if _is_pipeline(node) and isinstance(named, str) and named and "://" not in named:
             node.kwargs["file"] = str(folder / named)  # an absolute path stays itself
         return node
     if isinstance(node, Mapping):
-        return {key: _with_settings(value, values, folder) for key, value in node.items()}
+        return {key: _beside(value, folder) for key, value in node.items()}
     if isinstance(node, list):
-        return [_with_settings(value, values, folder) for value in node]
+        return [_beside(value, folder) for value in node]
     return node
 
 
@@ -177,12 +166,11 @@ class PipelineFile(Subgraph):
                 f"PipelineFile: {self.file} has no setting {', '.join(unknown)} — its settings are: "
                 f"{', '.join(has) or 'none'}"
             )
-        # The settings are put where the steps read them, and the steps are then built ALONE: a document's
-        # top-level values are handed to every object below with a parameter of that name, and a pipeline's
-        # settings reach a step only where it reads them by !ref:.
-        document = confluid.load(str(self.file), until="document")
-        values = {**has, **dict(self.settings or {})}
-        built = confluid.load({FLOW_KEY: _with_settings(document[FLOW_KEY], values, _path(str(self.file)).parent)})
+        # The use's settings replace the file's values and confluid loads the WHOLE document: it resolves every
+        # !ref: and hands each top-level value down as in any document, so the file means here what it means alone.
+        document = dict(confluid.load(str(self.file), until="document"))
+        document.update(self.settings or {})
+        built = confluid.load(_beside(document, _path(str(self.file)).parent))
         self.steps = dict(built[FLOW_KEY])
         self.result = str(document.get(OUTPUTS_KEY) or "")
         self._read = asked

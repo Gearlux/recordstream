@@ -1,10 +1,12 @@
-"""Shared internals for the view sources (``split`` / ``range`` / ``concat``)."""
+"""Shared internals for the view sources (``split`` / ``range`` / ``concat``, and the sources that keep records by a
+condition: ``filter`` / ``where``)."""
 
-from typing import Any
+from typing import Any, Collection, Iterator, List, Optional
 
 from confluid.fluid import Fluid as _ConfluidFluid
 
 from recordstream.core import _fluid_source_guidance
+from recordstream.items import Boxes, MultiLabel, Record, item_value
 
 
 def _guard_live_source(source: Any, slot: str) -> None:
@@ -31,3 +33,99 @@ def _pass_through(item: Any) -> Any:
     so a source's records flow through them unchanged.
     """
     return item
+
+
+def entry_values(record: Record, entry: str, index: int, owner: str) -> Optional[List[Any]]:
+    """What ``record``'s ``entry`` holds, as a condition on it compares it: a set of boxes' or a multi-label's classes,
+    else the one value — ``None`` for a record without the entry. ``owner`` names the source in a refusal.
+
+    Raises:
+        ValueError: a set of boxes whose boxes carry no labels.
+    """
+    from recordstream.summaries import classes_held
+
+    if entry not in record:
+        return None
+    value = record[entry]
+    if isinstance(value, (Boxes, MultiLabel)):
+        classes = classes_held(value)
+        if classes is None:
+            raise ValueError(
+                f"{owner}: record {index}'s {entry!r} carry no labels — a set of boxes is kept by the classes of its "
+                "boxes"
+            )
+        return list(classes)
+    return [item_value(value)]
+
+
+class KeptSource:
+    """The records of ``source`` at :attr:`indices`, read on demand in its order — the body of a source that keeps
+    records by a condition. A subclass decides :attr:`indices`. Not a node."""
+
+    source: Any
+
+    @property
+    def indices(self) -> List[int]:
+        raise NotImplementedError(f"{type(self).__name__} decides no indices")
+
+    def _source(self) -> Any:
+        source = self.source
+        name = type(self).__name__
+        _guard_live_source(source, f"{name}.source")
+        if source is None or not hasattr(source, "__len__") or not hasattr(source, "__getitem__"):
+            raise TypeError(
+                f"{name}.source must be an indexable source (__len__ and __getitem__); got {type(source).__name__}"
+            )
+        return source
+
+    @property
+    def produces(self) -> Any:
+        """The entries of ``source``'s records, in its own spelling: keeping records never changes one."""
+        return getattr(self.source, "produces", ())
+
+    def project(self, keys: Collection[str]) -> Iterator[Record]:
+        """The kept records carrying only ``keys``, through ``source``'s own projection."""
+        from recordstream.projection import project_indices
+
+        yield from project_indices(self.source, keys, self.indices)
+
+    def for_projection(self) -> "_Kept":
+        """The source's cheap twin, holding the kept records — what a stream with ops walks in this source's place."""
+        from recordstream.projection import cheap_twin
+
+        return _Kept(cheap_twin(self._source()), self.indices)
+
+    def __iter__(self) -> Iterator[Record]:
+        for index in self.indices:
+            yield _pass_through(self.source[index])
+
+    def __getitem__(self, index: int) -> Any:
+        return _pass_through(self.source[self.indices[index]])
+
+    def __len__(self) -> int:
+        return len(self.indices)
+
+
+class _Kept:
+    """The records of ``source`` at ``indices``, in that order — a :class:`KeptSource`'s twin. Not a node."""
+
+    def __init__(self, source: Any, indices: List[int]) -> None:
+        self.source = source
+        self.indices = indices
+
+    def __len__(self) -> int:
+        return len(self.indices)
+
+    def __getitem__(self, index: int) -> Any:
+        return self.source[self.indices[index]]
+
+    def __iter__(self) -> Iterator[Record]:
+        for index in self.indices:
+            yield self.source[index]
+
+
+def listed(values: Any) -> List[Any]:
+    """The values a setting names: none, the ones a list holds, or the one written alone."""
+    if values is None:
+        return []
+    return list(values) if isinstance(values, (list, tuple, set, frozenset)) else [values]

@@ -270,6 +270,14 @@ class TestRunningAGraphOnARecord:
         assert _value(run) == 3.0 * 2 + 10
         assert [node["node"] for node in run.to_dict()["nodes"]] == ["stream.ops[0]", "stream.ops[1]"]
 
+    def test_a_run_asked_twice_answers_the_same(self, tmp_path: Path) -> None:
+        """The graph's names are put on a copy: the tracer's own rows keep the engine's names."""
+        graph = _write(tmp_path, "chain.yaml", CHAIN_TEXT)
+        run = run_graph(graph, {"value": 3.0})
+        run.to_dict()
+        assert [row["node"] for row in run.to_dict()["check"]] == ["stream.ops[0]", "stream.ops[1]"]
+        assert [row["node"] for row in run.tracer.to_dict()["check"]] == ["ops[0]", "ops[1]"]
+
     def test_a_document_with_nothing_to_run_through_is_refused(self, tmp_path: Path) -> None:
         graph = _write(tmp_path, "nothing.yaml", NOTHING_TEXT)
         with pytest.raises(SessionError, match="nothing.yaml.*neither a flow: nor a Stream"):
@@ -398,3 +406,39 @@ def test_the_four_functions_take_a_path_as_text(tmp_path: Path) -> None:
     assert names["graph"] == "sum"
     set_setting(str(graph), "amount", 10.0)
     assert _value(run_graph(str(graph), {"value": 3.0})) == 32.0
+
+
+class TestThePlotAGraphNames:
+    """``plot_of``: the ONE plot a graph's contract names in its ``records``, in its JSON form — or a refusal."""
+
+    def _contract(self, *names: str) -> Any:
+        from recordstream.ops.contract import GraphContract
+
+        return GraphContract(records={name: "*" for name in names})
+
+    def test_the_named_plot_is_answered_in_its_json_form(self) -> None:
+        from recordstream.flow.session import plot_of
+        from recordstream.payloads import Series, payload_json
+
+        plot = Series(x=[0.0, 1.0], lines={"power": [1.0, 2.0]})
+        assert plot_of(self._contract("psd"), {"psd": plot, "other": 1}, "view 'psd'") == payload_json(plot)
+
+    def test_a_contract_naming_no_plot_or_several_is_refused(self) -> None:
+        from recordstream.flow.session import plot_of
+
+        with pytest.raises(SessionError, match=r"view 'x' names 0 plots in its records — it draws one"):
+            plot_of(self._contract(), {}, "view 'x'")
+        with pytest.raises(SessionError, match=r"names 2 plots in its records \(a, b\)"):
+            plot_of(self._contract("a", "b"), {}, "view 'x'")
+
+    def test_a_record_without_the_plot_is_refused(self) -> None:
+        from recordstream.flow.session import plot_of
+
+        with pytest.raises(SessionError, match=r"view 'x' wrote no 'psd', the plot its contract names"):
+            plot_of(self._contract("psd"), {}, "view 'x'")
+
+    def test_an_entry_that_is_no_plot_is_refused(self) -> None:
+        from recordstream.flow.session import plot_of
+
+        with pytest.raises(SessionError, match=r"'psd' is a list, no Series, Scatter or Table"):
+            plot_of(self._contract("psd"), {"psd": [1, 2]}, "view 'x'")

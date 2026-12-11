@@ -20,7 +20,7 @@ from recordstream.exceptions import RecordstreamError
 from recordstream.items import Boxes, Image, Mask, item_value
 from recordstream.ops.image import Colormap, ConvertToImage, value_to_image
 from recordstream.payloads import Axis, Raster
-from recordstream.views import ImageView, View, ViewError, views_for
+from recordstream.views import ImageView, View, ViewError, default_view, layer_shown, views_for
 
 RNG = np.random.default_rng(7)
 
@@ -449,6 +449,36 @@ class TestWhichViewsADatasetAllows:
             views_for(describe_record(self._record()))
 
 
+class TestTheDefaultView:
+    """``default_view``: the view a record is drawn by when no one names one — built, naming its entry."""
+
+    def test_a_record_holding_a_picture_is_drawn_by_the_image_view(self) -> None:
+        view = default_view({"image": Image(_pixels(8, 10, 3)), "embedding": _numbers(16)})
+        assert type(view) is ImageView and view.entry == ""
+
+    def test_a_record_without_a_picture_is_drawn_by_the_first_view_offered_for_its_first_entry(self) -> None:
+        view = default_view({"file": "a/1.png", "embedding": _numbers(16)})
+        assert type(view) is StripView and view.entry == "embedding"
+
+    def test_a_record_no_view_draws_has_none(self) -> None:
+        assert default_view({"file": "a/1.png"}) is None
+
+
+class TestWhichLayerIsShown:
+    """``layer_shown``: a layer is drawn as the person switched it, else a set of boxes is and a mask is not."""
+
+    def _overlay(self, name: str, kind: str) -> Any:
+        return type("Layer", (), {"name": name, "kind": kind})()
+
+    def test_unswitched_boxes_are_drawn_and_a_mask_is_not(self) -> None:
+        assert layer_shown(self._overlay("boxes", "boxes"), {}) is True
+        assert layer_shown(self._overlay("mask", "mask"), {}) is False
+
+    def test_a_switch_wins(self) -> None:
+        assert layer_shown(self._overlay("boxes", "boxes"), {"boxes": False}) is False
+        assert layer_shown(self._overlay("mask", "mask"), {"mask": True}) is True
+
+
 def _part(array: np.ndarray, extent: Tuple[float, float, float, float], size: Tuple[int, int]) -> np.ndarray:
     """The part ``extent`` of the WHOLE ``array`` at ``size`` (width, height), as PIL makes it in one call."""
     made = PILImage.fromarray(array).resize(size, PILImage.Resampling.BILINEAR, box=extent)
@@ -761,3 +791,133 @@ class TestARecordDrawnAsAPng:
         outlined = pixels.any(axis=2)
         assert outlined.any() and not outlined.all()  # the box's outline, and black everywhere else
         assert drawn.raster.low == raster.low  # the drawing's own range and axes are still answered
+
+
+class TestWhichPlotGraphsDrawAnEntry:
+    """``plots_for(fields, graphs)``: a plot graph draws an entry whose type is its contract's one input type — read
+    off the contract as written, the graph never built."""
+
+    @staticmethod
+    def _plot(folder: Any, name: str, inputs: str, body: str = "") -> Any:
+        path = folder / f"{name}.yaml"
+        path.write_text(
+            "stream: !class:recordstream.core.stream.Stream\n"
+            "  ops: []\n"
+            f"{body}"
+            "contract: !class:recordstream.ops.contract.GraphContract\n"
+            f"  name: {name}\n"
+            f"  inputs: {inputs}\n"
+            "  outputs: {}\n"
+            f"  records: {{{name}: '*'}}\n"
+        )
+        return path
+
+    def test_each_entry_is_drawn_by_the_graphs_reading_its_type_in_the_order_given(self, tmp_path: Any) -> None:
+        from recordstream.describe import Field
+        from recordstream.views import plots_for
+
+        graphs = {
+            "brightness": self._plot(tmp_path, "brightness", "{input: Image}"),
+            "coverage": self._plot(tmp_path, "coverage", "{input: Mask}"),
+            "histogram": self._plot(tmp_path, "histogram", "{picture: Image}"),
+        }
+        fields = {"image": Field(type="Image"), "mask": Field(type="Mask"), "label": Field(type="Label")}
+        assert plots_for(fields, graphs) == {"image": ["brightness", "histogram"], "mask": ["coverage"]}
+
+    def test_the_graph_is_never_built(self, tmp_path: Any) -> None:
+        """An op no package defines would refuse the build; the contract alone says what the graph draws."""
+        from recordstream.describe import Field
+        from recordstream.views import plots_for
+
+        body = "unbuilt: !class:nowhere.NoSuchOp {}\n"
+        graphs = {"brightness": self._plot(tmp_path, "brightness", "{input: Image}", body)}
+        assert plots_for({"image": Field(type="Image")}, graphs) == {"image": ["brightness"]}
+
+    def test_a_graph_reading_two_entries_or_holding_no_contract_draws_none(self, tmp_path: Any) -> None:
+        from recordstream.describe import Field
+        from recordstream.views import plots_for
+
+        bare = tmp_path / "bare.yaml"
+        bare.write_text("stream: !class:recordstream.core.stream.Stream\n  ops: []\n")
+        graphs = {"pair": self._plot(tmp_path, "pair", "{a: Image, b: Image}"), "bare": bare}
+        assert plots_for({"image": Field(type="Image")}, graphs) == {}
+
+
+class TestTheViewsOfAnEntryWithTheirSettings:
+    """``describe_views(fields)``: each entry's views as a program offers them — name, class path, the docstring's
+    first line, and the settings as the JSON-schema properties of the constructor, ``entry`` left out (the answer is
+    keyed by it)."""
+
+    def test_a_picture_is_offered_the_image_view_with_its_settings(self) -> None:
+        from recordstream.describe import Field
+        from recordstream.views import ImageView, describe_views
+
+        answer = describe_views({"image": Field(type="Image", raster=(4, 4)), "label": Field(type="Label")})
+        assert list(answer) == ["image"]
+        (view,) = [one for one in answer["image"] if one["name"] == "ImageView"]
+        assert view["class_path"] == "recordstream.views.ImageView"
+        assert view["doc"] == (ImageView.__doc__ or "").strip().split("\n", 1)[0]
+        assert "entry" not in view["settings"]
+        assert view["settings"]["colormap"]["default"] == "viridis"
+        assert "turbo" in view["settings"]["colormap"]["enum"]
+
+    def test_the_answer_is_plain_json(self) -> None:
+        import json
+
+        from recordstream.describe import Field
+        from recordstream.views import describe_views
+
+        json.dumps(describe_views({"image": Field(type="Image", raster=(4, 4))}))
+
+
+class TestAPictureStatesTheRangeItIsReadOver:
+    """``Image(low=, high=)``: the range a plane's values are meant to be read over. A stated end is the raster's
+    ``low`` / ``high`` for the whole picture, a part and a smaller copy alike; an unset end is the plane's own."""
+
+    @staticmethod
+    def _plane() -> Any:
+        plane = np.linspace(-90.0, -10.0, 40 * 60, dtype=np.float32).reshape(40, 60)
+        plane[0, 0] = np.nan
+        return plane
+
+    def test_stated_ends_are_carried_through_every_render(self) -> None:
+        from recordstream.items import Image
+        from recordstream.views import ImageView
+
+        record = {"image": Image(self._plane(), low=-70.0, high=-20.0)}
+        view = ImageView(entry="image")
+        for raster in (
+            view.render(record),
+            view.render(record, size=16),
+            view.render(record, extent=(10.0, 5.0, 30.0, 25.0)),
+            view.render(record, size=(8, 8)),
+            view.held(record).render(extent=(0.0, 0.0, 20.0, 20.0)),
+        ):
+            assert (raster.low, raster.high) == (-70.0, -20.0)
+
+    def test_one_stated_end_keeps_the_planes_own_other_end(self) -> None:
+        from recordstream.items import Image
+        from recordstream.views import ImageView
+
+        raster = ImageView(entry="image").render({"image": Image(self._plane(), low=-70.0)})
+        assert raster.low == -70.0
+        assert raster.high == pytest.approx(-10.0)
+
+    def test_unset_ends_are_the_planes_lowest_and_highest_finite_value(self) -> None:
+        from recordstream.items import Image
+        from recordstream.views import ImageView
+
+        plane = self._plane()
+        for raster in (
+            ImageView(entry="image").render({"image": Image(plane)}),
+            ImageView(entry="image").render({"image": Image(plane)}, extent=(10.0, 5.0, 30.0, 25.0)),
+        ):
+            assert raster.low == pytest.approx(float(np.nanmin(plane)))
+            assert raster.high == pytest.approx(-10.0)
+
+    def test_the_ends_survive_numpy_operations(self) -> None:
+        from recordstream.items import Image
+
+        image = Image(self._plane(), low=-70.0, high=-20.0)
+        cut = image[2:10]
+        assert (cut.low, cut.high) == (-70.0, -20.0)

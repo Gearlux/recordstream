@@ -21,8 +21,8 @@ A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record m
 |---|---|
 | data model | `items.py`, `io.py` (the codec), `dispatch.py`, `transform.py` (`Transform`, `Pipeline`), `algorithm.py`, `frames.py`, `quantity.py`, `exceptions.py`, `_compat.py` |
 | engine | `core/` (`families` → `mapstyle` → `wrappers` → `stream`), `flow/` (`steps` → `parse` → `execute` → `graph`; `subgraph`, `trace`, `picture`; a graph's settings file: `settings`, `yamltext`, `classes`; its model and edits: `document`; a graph on one record: `session`), `compute.py` (kernels, backends, tracks) |
-| ops | `ops/`: `numpy`, `image`, `torch`, `target`, `structure`, `formula`, `formats` (`ReadFile`), `contract`, `predict`, `sink`, `debug`, `augmentations` (the albumentations transforms registered as augmentation steps); composing: `configure`, `enable`, `random_apply`, `parallel`, `derive` |
-| sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `where`, `repeat`, `identified`, `picked`, `selected`, `tagged`; `draws.py`; `formats.py` (the file-format registry); `generators.py` (`GeneratorSource`, the generator graphs and sources packages ship, `recordstream.generators`) |
+| ops | `ops/`: `numpy`, `image`, `torch`, `target`, `structure`, `formula`, `formats` (`ReadFile`), `contract`, `predict`, `sink`, `debug`, `crop` (`RandomCropDetection`), `flip` (`FlipDetection`), `augmentations` (the albumentations transforms registered as augmentation steps); composing: `configure`, `enable`, `random_apply`, `parallel`, `derive` |
+| sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `where`, `repeat`, `identified`, `picked`, `piece` (`PieceSource`), `selected`, `tagged`; `draws.py`; `formats.py` (the file-format registry) |
 | storage | `storage/`: `base`, `hdf5`, `zarr`, `directory`, `selected`, `grouped_files`, `query`, `cache`, `derived`, `tags` |
 | batching | `collate.py`, `batch.py` (read-back), `keras.py`, `loaders.py` |
 | boundaries | `projection.py`, `uri.py`, `record_id.py`, `parts.py` (+ `graphs/box.yaml`), `labels.py`, `outputs.py`, `predictions.py` |
@@ -190,8 +190,8 @@ Each is a record of `docs/architecture.md`, by number.
 - **`Tracer` (§22, `tests/test_trace.py`) is a probe around the SAME kernel:** when the kernel touches an op in a
   new way, extend the probe, never special-case the tracer in the kernel. Its constructor stores only; snapshots
   are references; `rerun_from` rebuilds through the constructor; `check()` raises a located `ChainContractError`
-  before any node runs. Its picture (`flow/picture.py`, `tests/test_trace_picture.py`) asks a stricter question of
-  its own and draws through `ops.image.value_to_image` — never a second renderer, and not through `ImageView`.
+  before any node runs. Its picture (`flow/picture.py`, `tests/test_trace_picture.py`) asks `describe.raster_of`
+  and draws through `ImageView` and `Raster.outlined` — never a second raster rule or renderer of its own.
 - **`Subgraph` (§23, `tests/test_subgraph.py`, `tests/test_trace_subgraph.py`):** the inside runs on the same
   kernel, never flattened, never on its own executor. An expanding inner op makes it expand (it is an
   `ExpandTransform`, its `expands` read off the inner ops); a subclass needing one record back says `ONE_RECORD`,
@@ -224,6 +224,18 @@ Each is a record of `docs/architecture.md`, by number.
   `remove_step`, `add_node`, `add_wire`, `remove_wire`, `move_member`, `rename_node`;
   `tests/test_flow_session_edits.py`) each open a `Graph`, make ONE of its edits, `write()` and answer
   `{node, files}` as plain JSON — no rule of their own, `Graph`'s errors unchanged.
+- **What an app asks of the ops it ran (`folds.py`, `tests/test_folds.py`):** `folded(ops, records)` folds the
+  numbers of every op that `Folds` (`produces` + `fold(rows)`) over the records the app keeps, running nothing;
+  `kept_readers(ops)` names the ops reading their `truth` entry inside a `Derive`, which a truth edit does not rerun.
+- **A pane over one box (§72, `flow/box.py`, `tests/test_flow_box.py`):** the graph states where the box goes,
+  `app: box: {y: [low, high], x: [low, high]}`, and how far an identifying pane grows it,
+  `app: grow: {step, max, named, refused}`. `box_fill` reads the block and `fill` writes the pairs into every node
+  holding both names, a `Subgraph` step's nodes included (`flow_nodes`). `over_box` runs the box as drawn, then
+  widens the band by `step` of its width about its centre up to `max`. It stops at the first run whose `named` entry
+  is non-empty, at a truthy `refused`, or at an answer that is no map; with nothing named the answer is the as-drawn
+  run's. `Pane(graph, settings)` is the same rule for a program that holds no app. An annotation app passes its own
+  runner. No op attribute name is a rule here: a y pair no node takes is refused, and a graph stating no `app: box`
+  is refused where it is opened.
 - **A graph's model and its edits (`flow/document.py`, `tests/test_flow_graph.py`, `tests/test_flow_document_*.py`,
   [`docs/document.md`](docs/document.md)):** `Graph` holds the texts of a graph's files and the model derived from
   them. Every edit goes through `_commit`: derive the candidate, check it, refuse it unchanged when it gains a

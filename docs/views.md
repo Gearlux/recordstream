@@ -166,7 +166,7 @@ heat.rgb("magma")                             # (48, 64, 3) uint8, coloured over
 | `data` | `(H, W, 3)` uint8 for a picture in colour; `(H, W)` uint8 for a picture of one plane; `(H, W)` float32 for values. Row 0 is the top row. |
 | `kind` | `picture`, or `values`: one plane of numbers that are neither `uint8` nor yes/no |
 | `x`, `y` | an `Axis` each: `label`, `unit`, `start`, `step` — in the stored picture's pixels |
-| `low`, `high` | the lowest and highest finite value of the whole plane; `None` for a picture in colour |
+| `low`, `high` | the range the values are read over: the `Image`'s stated `low` / `high`, else the lowest and highest finite value of the whole plane; `None` for a picture in colour |
 | `overlays` | what lies on the picture: sets of boxes and masks, in the record's order |
 
 `ImageView` has two settings:
@@ -244,6 +244,11 @@ tile.y                     # Axis(label='y', unit='px', start=12.0, step=0.125)
 - The part is the WHOLE picture resampled over it, so the cells at its edge read the pixels beyond it and two
   neighbouring parts meet without a seam.
 - A part of values keeps the whole picture's `low` and `high`: every part of one picture is on one colour scale.
+- A picture may state the range its values are meant to be read over — a measured noise floor as `low`, say:
+  `Image(plane, low=-70.0)`. A stated end is the raster's `low` / `high` for the whole picture, every part and every
+  smaller copy; an end left unset is the plane's own lowest or highest finite value.
+  In a graph, the op `SetRange` states it, each end a number or a record entry an earlier op wrote:
+  `!class:recordstream.ops.structure.SetRange {field: image, low: picture_floor}`.
 - The axes say which part the cells cover, so `x.cell()` and `y.cell()` find a box in it as on any smaller raster.
 
 An extent with no area, or reaching outside the picture, is refused; the picture's size is the `raster` of its
@@ -388,6 +393,37 @@ of boxes, which is drawn ON a picture — is left out. `ImageView` draws every e
 
 The views are the classes registered under the discovery category `view`, so a discovery service lists them as it
 lists sources and ops, and reads a view's settings off its constructor.
+
+### The views of an entry with their settings (`describe_views`)
+
+What a program offers a person — each entry's views, each with its settings — in one plain-JSON answer:
+
+```python
+from recordstream.views import describe_views
+
+describe_views(describe_record(record))
+# {'image': [{'name': 'ImageView', 'class_path': 'recordstream.views.ImageView', 'doc': '…',
+#             'settings': {'picture': {…}, 'colormap': {'default': 'viridis', 'enum': [...], 'type': 'string', …}}}]}
+```
+
+`settings` are the JSON-schema properties of the view's constructor (confluid's schema of the class), `entry` left
+out: the answer is keyed by it. How a program lays them out — a popup's list, a form — is its own.
+
+### Which plot graphs draw an entry (`plots_for`)
+
+A PLOT GRAPH is a graph that reads one entry and delivers one plot (a `Series`, `Scatter` or `Table`); its
+`GraphContract` says which: `inputs: {input: Signal}`, `records: {psd: '*'}`. Which graphs a program offers is its own
+(a workspace type's files, an editor's plugins); `plots_for` answers which of them draw which entry, off each
+contract as written — nothing is built:
+
+```python
+from recordstream.views import plots_for
+
+plots_for(describe_record(record), {"psd": "signal/psd.yaml", "time": "signal/time.yaml"})
+# {'iq': ['psd', 'time']}        an entry whose type is the contract's input type, or a subclass of it
+```
+
+A graph that reads more than one entry, holds no contract or cannot be read draws none (the log says why).
 
 ### A view of your own
 

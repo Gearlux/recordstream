@@ -750,7 +750,7 @@ loader = DataLoader(cast(Any, stream), batch_size=32, shuffle=True, collate_fn=c
 **Context.** A single `sources.py` held unrelated `@configurable` classes: a loader that reaches the network
 (`HuggingFaceSource`) and pure view sources that only do index arithmetic (`DatasetSplit`, `RangeSource`,
 `ConcatSource`). Nothing tied them together but the word "source". Splitting the file is not free, because a class's
-**module path is a published contract**: `confluid.pydantic_export._qualname` builds
+**module path is a published contract**: `confluid.qualname` builds
 `f"{cls.__module__}.{cls.__qualname__}"`, and that string is the `!class:` tag a generated config writes and what a
 form spec or a tool schema reports. Moving a class to a submodule changes the tag every generator writes.
 
@@ -1417,12 +1417,14 @@ breakpoint is an exception the probe raises after recording the node's input; `s
   raised on its lineage, and a fork's sibling branch, whose entries and flags never arrive, does not count. A
   `bind:` reference is not lineage: it hands one value to a parameter, not a record. A refusal is raised before
   any node runs, located as `where:node: <message>`.
-- **An entry that is a raster has a picture.** A summary marks an image, a mask or a 2-D array of numbers with
+- **An entry that is a raster has a picture.** A summary marks a value that has a raster by the one rule
+  (`describe.raster_of`: an image, a mask, an array of numbers with two dimensions or three holding its planes) with
   `picture: true`, and `Tracer.picture(node, entry, side="output", width=None)` answers PNG bytes: an image as it
   is, a mask black and white, numbers grey from their lowest to their highest finite value, scaled down to `width`
-  (never up), every `Boxes` of the same snapshot outlined when its `canvas` is the raster's frame. The pixels are
-  `ops.image.value_to_image`'s (`recordstream.flow.picture` adds the width, the boxes and the PNG), so a picture
-  and every other preview agree. A summary alone says that a node ran, not what it made: a spectrogram pipeline's
+  (never up), every `Boxes` of the same snapshot outlined when its `canvas` is the raster's frame. The drawing is
+  `ImageView`'s in grey and the outlines are `Raster.outlined`'s (`recordstream.flow.picture` adds the width and
+  draws a grey or white type in its set's colour, which a grey picture never hides), so a picture and every view
+  agree. A summary alone says that a node ran, not what it made: a spectrogram pipeline's
   rows all read `float32, 819 x 15624`. Rejected: a renderer in the front end (it would import numpy and Pillow
   and restate the quantizer); a picture inside `to_dict()` (megabytes in every answer). A tensor and a signal have
   no picture.
@@ -1455,7 +1457,7 @@ tracer.run(seed, until="gated").statuses
 breakpoint may sit, which values have a picture. What must hold: the run stays the kernel's run (no second
 executor); a probe stays transparent to everything the kernel does to an op; snapshots stay references unless
 asked; a rerun rebuilds through the constructor from the live values; a refused value or a refused check leaves
-the trace as it was; a picture's pixels are `value_to_image`'s. Pins: `tests/test_trace.py`,
+the trace as it was; a picture is drawn by `ImageView` and `Raster.outlined`. Pins: `tests/test_trace.py`,
 `tests/test_trace_picture.py`. Usage: [trace.md](trace.md).
 
 ## 23. A subgraph is an op
@@ -2424,8 +2426,8 @@ same questions. Measured with the same records through all three:
   branch cannot answer for a shape alone, and describing must read no pixel.
 - A view is found by its discovery category, and a dataset is described by `describe` (§42). What is no picture has
   payloads of its own (§46).
-- The tracer's picture (`flow/picture.py`) is left as it is: its question is stricter — may a debugger show this
-  value without guessing — and it draws through `value_to_image` already.
+- The tracer's picture (`flow/picture.py`) asks `raster_of` too and draws through `ImageView` and
+  `Raster.outlined`: a second rule of what is a raster made a value a view draws have no picture in the debugger.
 
 **Example.** Usage: [`views.md`](views.md).
 
@@ -2986,8 +2988,9 @@ shared by every program, keyed by the ids recordstream already gives — never a
 - **A record named by its place cannot be tagged.** `TaggedSource` refuses a source whose ids are places
   (`has_record_keys` false): a tag kept for `#17` would be another record's once the records or their order change. A
   Hub dataset pinned to a commit answers `record_ids_are_keys`: those places cannot change.
-- **One shared folder** (user approval). Programs that share tags name `SHARED_FOLDER` (`$DATA_ROOT/tags`), never a
-  copy of the text; there is no default folder. A folder naming an unset variable is refused, as it would otherwise
+- **One shared folder** (user approval). Programs that share tags take `shared_store(by)`, the store of
+  `SHARED_FOLDER` (`$DATA_ROOT/tags`) kept per folder and writer, never a store or a copy of the text of their own;
+  there is no default folder. A folder naming an unset variable is refused, as it would otherwise
   be made under its literal name where the program runs.
 - **A dataset is named on every machine by `dataset_id`** (user approval): the `dataset_uri`, else the folder named
   by its root (`$DATA_ROOT#captures`), else its place. A folder of files has no `dataset_uri`, and its `file://`
@@ -3305,7 +3308,7 @@ chose the registry: one registry and one way to build on both sides, since a gra
 - `fill(values)` hands the values to every op declaring all their names (the window to each op with `start_s` and
   `stop_s`), through confluid's slots, and says how many took them — what a Python host does by setting attributes.
 - A document holding one `Stream` — the whole document, or the object under one of its keys — is read as Python's
-  `_runs_through` reads it. Every object at its top is built by confluid (a contract apart), so `source: !ref:<key>`
+  `runs_through` reads it. Every object at its top is built by confluid (a contract apart), so `source: !ref:<key>`
   is the object under that key, and the stream's ops are the steps, `ops[0]`, `ops[1]` …, which the graph calls
   `<key>.ops[i]` (`<stem>.ops[i]` when the document is the stream). `Stream` and the trait `Source` are this crate's
   (`stream.rs`): a stream runs its source's records through its ops on the same kernel, `Flow::linear`, where an
@@ -3811,7 +3814,7 @@ though a graph could always name them: the albumentations family runs them as th
 **What you may change.** The list. Not: a wrapper class around a library transform, a pixel-moving transform in the
 list. Pins: `tests/test_picture_augmentations.py`. Usage: [augmentation.md](augmentation.md).
 
-## 67. A flow document on disk is used as one op, its settings read only by `!ref:` (`PipelineFile`)
+## 67. A flow document on disk is used as one op, meaning what it means alone (`PipelineFile`)
 
 **Context.** A subgraph (§23) is written inside the graph that uses it; reusing one meant copying the block or
 including its steps. A training dashboard saves a person's steps as a file and offers that file as one step, and a
@@ -3822,25 +3825,26 @@ config wants the same steps at its own values — one file, used in several plac
 - **`flow.pipeline.PipelineFile(file, settings)` is a `Subgraph` whose steps are a file's `flow:`.** The file's
   plain top-level values are its settings; a use states the ones it adjusts as plain values, so a host that writes
   a step as a class and its values writes a pipeline the same way. The file is read on first use.
-- **A setting reaches a step only where the step reads it by `!ref:`.** An ordinary document hands a top-level
-  value to every object below with a parameter of that name. `PipelineFile` reads the file as a document, puts
-  each setting's value where a `!ref:` names it, and builds the `flow:` ALONE, so no top-level value is left to be
-  handed down.
+- **The file means as a step what it means alone.** `PipelineFile` reads the file as a document, replaces the
+  top-level values the use adjusts, and hands the whole document to confluid, which resolves every `!ref:` and
+  hands each top-level value to every object below with a parameter of that name — as `recordstream run` and
+  `load_graph` do with the same file. `PipelineFile` resolves nothing itself.
 - **A pipeline file named inside another by a relative path is the one beside it.** The path is resolved against
   the holder's folder before the steps are built; an absolute path and a `pkg://` reference are left as written.
 - **The first line names it:** `# pipeline: <title> — <description>`, read by `pipeline_said` without building.
 
 **Consequences.**
-- Two steps with a parameter of one name need no prefixed settings: `threshold_db` adjusts the step that reads it
-  and no other.
-- A setting no step reads does nothing, without a word.
-- A `!ref:` to something that is not a setting is left as written and answered when the `flow:` is built: it can
-  name a step of the flow, never a top-level object of the file, which is not built.
+- A setting reaches every step with a parameter of its name, whether the step reads it by `!ref:` or not: a
+  setting is named for what it is (`threshold_db`), and a step that must keep its own value states it.
+- Rejected: putting the settings where a `!ref:` names them and building the `flow:` alone. The same file then
+  meant one thing as a step and another under `recordstream run`, and a second resolver of `!ref:` lived beside
+  confluid's (the design review's finding).
 - A folder of pipeline files that name each other by file name can be moved or shipped as one.
 - The Rust crate has no `PipelineFile`: it is no kernel grammar (docs/rust.md lists it).
 
 **Example.** A file with `amount: 5`, a step `first` reading `amount: !ref:amount` and a step `second` of the same
-class stating nothing: `first` adds 5, `second` its own default 1. As an ordinary document both would add 5.
+class stating nothing: both add 5, as a step and as the file run alone. Pin:
+`tests/test_pipeline_file.py::test_the_file_means_the_same_as_a_step_and_as_a_document_of_its_own`.
 
 **What you may change.** Further top-level keys beside `flow:` and `outputs:`, the first line's spelling. Not: a
 setting handed to a step that does not read it, a relative inner path read from the run's folder, building at
@@ -3990,3 +3994,71 @@ folder, and only a program that knew the rule could run it. The owner ruled it a
 line that is not last, a second way of joining a graph and its settings. Pins: `tests/test_flow_settings.py::
 TestAGraphNamesItsSettingsFile`, `tests/test_cli_settings.py`, `tests/test_flow_graph.py`, `tests/test_flow_session.py`.
 Usage: [settings.md](settings.md).
+
+## 72. A pane graph states where the box goes and how it grows (`flow.box`: `app: box`, `app: grow`)
+
+**Context.** An annotation app filled a pane's window "by shape": every op holding `start_s`/`stop_s` got the span, every op
+holding `f0_hz`/`f1_hz` the band. It also grew an identifying pane's box in steps until the pane named something. Two
+other programs needed the same rule and each copied or borrowed it: a scanning tool filled by the same attribute names
+in its own loop, and a signal package opened a whole annotation workspace to ask a pane, so it imported the
+annotation app.
+
+**Decision.** The graph states the rule and recordstream runs it.
+- `app: box` names the parameters that take the box's span (`y`) and band (`x`). `box_fill` reads it and refuses a
+  missing or malformed block, naming the file. `fill` writes each pair into every node holding both names
+  (`flow_nodes` walks `Subgraph` steps in place). It skips an axis the box lacks and refuses a `y` pair no node takes.
+- `app: grow: {step, max, named, refused}`: `over_box(run, nodes, record, box, declared, grow=)` runs the box as
+  drawn, then grows the band by `step` of its width about its centre, up to `max`.
+  - It stops at the first run where the dotted path `named` is non-empty, or where `refused` is truthy, or where the
+    answer is not a map.
+  - With nothing named, the answer is the as-drawn run's. A box with no band, or `grow=False`, runs once.
+  - The answer is a `BoxAnswer(record, tried, named_at, band)`.
+- `Pane(graph, settings=None)` opens a graph by path or `pkg://`, with `load_graph` and `runs_through`. It runs steps
+  with `run_steps`, and `Pane.optional` is the contract's `optional:` slots (what a pane may deliver beside its
+  answer).
+- The record handed in is never changed.
+
+**Consequences.**
+- An annotation app runs every window graph through `over_box` with its own runner, under its own lock, cancel and
+  request knobs. A program that holds no app uses `Pane`; one with its own built ops calls `over_box` with
+  `grow=False`.
+- The shipped signal panes, the exports (by `include:`), the selection graph and the tool graphs state `app: box`.
+  The identifying panes state `grow: {step: 0.05, max: 0.25, ...}`.
+- A graph run over a window without `app: box` is refused; it is never guessed.
+
+**Example.**
+```yaml
+app:
+  box: {y: [start_s, stop_s], x: [f0_hz, f1_hz]}
+  grow: {step: 0.05, max: 0.25, named: cell.annotation.label, refused: cell.refused}
+```
+```python
+answer = Pane("cell_view.yaml").over(record, {"y0": 0.0, "y1": 0.02, "x0": 1930e6, "x1": 1940e6})
+answer.tried, answer.named_at   # [0, 5, 10], 10
+```
+
+**What you may change.** How a growth step is spaced. What must hold:
+- the box as drawn is tried first;
+- a naming run ends the search;
+- a refusal is never grown;
+- naming is read off the path the graph names, never off a domain word.
+
+Pins: `tests/test_flow_box.py`.
+
+## 73. Every edit of a graph document is `Graph`'s, the editor's text edits included (`flow/document.py`)
+
+**Context.** A design review asked whether the edits only the graph editor calls — copy, paste, templates, cutting
+steps into a subgraph or a file and back — belong in the editor's package, the document here keeping only the model
+and the edits the session, the MCP server and the Rust crate follow.
+
+**Decision.** `Graph` holds every edit. What a document is and how its nodes, wires, lists, maps, parameters and text
+change is recordstream's; the editor owns the page and when it calls them.
+
+**Consequences.** Measured over `Graph`: the 8 editor-only methods (`copy_text`, `paste_text`, `template_text`,
+`replace_text`, `convert_to_subgraph`, `extract_steps`, `include_steps`, `insert_steps`) are 670 lines and reach 21
+private members of the document's derivation — where a step lives, its level, its list, the commit — 5 to 8 each.
+Moved, the editor would import those private names across two published packages; made public, `Graph` would grow by
+21 names to lose 670 lines.
+
+**What you may change.** Where inside recordstream an edit is written, along a real seam (the model versus the edits).
+Not: an edit of a document held outside recordstream.

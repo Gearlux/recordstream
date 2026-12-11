@@ -108,7 +108,8 @@ from confluid.scopes import discover_boolean_scopes
 from recordstream.algorithm import algorithm_spec
 from recordstream.flow.classes import resolve_target as _resolve
 from recordstream.flow.graph import FlowGraph
-from recordstream.flow.settings import (
+from recordstream.flow.settings import (  # the node walk's rules, one copy
+    _TOP_LEVEL_NOT_NODES,
     GATE_PARAM,
     INCLUDE_KEY,
     LOCKED,
@@ -117,6 +118,11 @@ from recordstream.flow.settings import (
     GraphMode,
     SettingNode,
     SettingsError,
+    _declared_sockets,
+    _holds_fluid,
+    _signature,
+    _unwrap,
+    _wired_by_annotation,
     composed,
     declared_settings,
     graph_mode,
@@ -291,8 +297,6 @@ _PRIMARY_OUTPUT: Dict[str, str] = {
     "value": "object",
     "runnable": "runnable",
 }
-#: Top-level keys that are not nodes: the flow grammar, the loader's directives, a settings form.
-_TOP_LEVEL_NOT_NODES = frozenset({"flow", "outputs", "app", "include", "import", "default_scopes", "scope_aliases"})
 
 
 # ================================================================================================
@@ -572,30 +576,12 @@ class Model:
 # ================================================================================================
 
 
-def _unwrap(annotation: Any) -> Any:  # any annotation form
-    """``Annotated[X, …]`` → ``X``; ``Optional[X]`` → ``X``; anything else unchanged."""
-    while hasattr(annotation, "__metadata__"):
-        annotation = annotation.__origin__
-    if get_origin(annotation) is Union:
-        members = [member for member in get_args(annotation) if member is not type(None)]
-        if len(members) == 1:
-            return _unwrap(members[0])
-    return annotation
-
-
 def _item_name(cls: type) -> Optional[str]:
     """The registered item name of a class — its own, or the nearest registered base."""
     registered = item_types()
     if not (isinstance(cls, type) and issubclass(cls, registered)):
         return None
     return next(klass.__name__ for klass in cls.__mro__ if klass in registered)
-
-
-def _is_configurable(cls: Any) -> bool:  # any annotation leaf: a class, or something that is not one
-    try:
-        return bool(marks(cls).configurable) or marks(cls).category is not None
-    except Exception:
-        return False
 
 
 def class_kind(cls: type) -> NodeKind:
@@ -692,12 +678,6 @@ def _socket_of_annotation(annotation: Any) -> SocketType:  # any annotation form
     if get_origin(plain) in (list, List) and get_args(plain) == (str,):
         return LIST_STR
     return OBJECT
-
-
-def _is_socket_annotation(annotation: Any) -> bool:  # any annotation form
-    """Does the annotation alone make a constructor parameter a WIRED slot — an item or a configurable class?"""
-    plain = _unwrap(annotation)
-    return isinstance(plain, type) and (_item_name(plain) is not None or _is_configurable(plain))
 
 
 def _entry_type(declared: str) -> SocketType:
@@ -801,16 +781,6 @@ _NO_DECLARATION = _Declaration({}, {}, "", (), "", "")
 
 def _dotted(cls: type) -> str:
     return f"{cls.__module__}.{cls.__qualname__}"
-
-
-def _holds_fluid(value: Any) -> bool:  # any document value
-    if isinstance(value, Fluid):
-        return True
-    if isinstance(value, (list, tuple)):
-        return any(_holds_fluid(item) for item in value)
-    if isinstance(value, dict):
-        return any(_holds_fluid(item) for item in value.values())
-    return False
 
 
 def _build(marker: Target, kwargs: Dict[str, Any]) -> Tuple[Any, Optional[str]]:
@@ -958,7 +928,7 @@ def guesses(cls: type) -> List[str]:
         hints = _hints(cls)
         for parameter in _signature(cls):
             annotation = hints.get(parameter.name, parameter.annotation)
-            if parameter.name not in _NAMED_SLOTS and _is_socket_annotation(annotation):
+            if parameter.name not in _NAMED_SLOTS and _wired_by_annotation(annotation):
                 found.append(f"the slot {parameter.name}, {_socket_of_annotation(annotation)}, by its annotation")
     if kind not in ("contract", "algorithm"):
         try:
@@ -1103,26 +1073,11 @@ def _slot_kind(kind: Any) -> SocketType:  # a declared kind: a string in the doc
     return _SLOT_KINDS.get(str(kind), str(kind))
 
 
-def _signature(cls: type) -> List[inspect.Parameter]:
-    try:
-        parameters = list(inspect.signature(cls).parameters.values())
-    except (TypeError, ValueError):
-        return []
-    return [p for p in parameters if p.name not in ("self", "cls") and p.kind not in (p.VAR_KEYWORD, p.VAR_POSITIONAL)]
-
-
 def _hints(cls: type) -> Dict[str, Any]:
     try:
         return get_type_hints(getattr(cls, "__init__"), include_extras=True)
     except Exception:
         return {}
-
-
-def _declared_sockets(cls: type) -> Optional[Dict[str, SocketType]]:
-    """The socket types a class DECLARES (``sockets = {"picture": "Image", "level": "number"}``): a wired slot and an
-    ``@output`` by name, beside the engine grammar's slots; ``None`` when it declares none."""
-    declared = getattr(cls, "sockets", None)
-    return {str(name): str(kind) for name, kind in declared.items()} if isinstance(declared, dict) else None
 
 
 def _slot_sockets(cls: type, kwargs: Dict[str, Any]) -> Tuple[List[Socket], Set[str]]:
@@ -1147,7 +1102,7 @@ def _slot_sockets(cls: type, kwargs: Dict[str, Any]) -> Tuple[List[Socket], Set[
             socket_type, many = _NAMED_SLOTS[name]
         elif declared is not None and name in declared:
             socket_type = declared[name]
-        elif declared is None and _is_socket_annotation(annotation):
+        elif declared is None and _wired_by_annotation(annotation):
             socket_type = _socket_of_annotation(annotation)
         elif isinstance(value, Fluid):
             socket_type = ANY

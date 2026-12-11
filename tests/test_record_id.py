@@ -12,6 +12,7 @@ from recordstream import (
     RECORD_ID,
     ConcatSource,
     DatasetSplit,
+    ExpandTransform,
     IdentifiedSource,
     MadeFrom,
     RangeSource,
@@ -358,3 +359,36 @@ class TestADatasetsId:
 
         with pytest.raises(TypeError, match="names no dataset"):
             dataset_id(ConcatSource(sources=[FilesSource(files=["a.txt"]), FilesSource(files=["b.txt"])]))
+
+
+class TestWhatNamesAStreamsRecords:
+    """``named_by``: a stream's records are named by the source under its ops — record ``i`` is made from record
+    ``i`` of the source — unless an op makes several records of one."""
+
+    class _Twice(ExpandTransform):
+        def expand(self, record: Any) -> List[Any]:
+            return [dict(record), dict(record)]
+
+    def test_a_stream_whose_ops_keep_one_record_each_is_named_by_its_source(self) -> None:
+        from recordstream.record_id import named_by
+
+        source = _Places(3)
+        assert named_by(Stream(source=source, ops=[lambda record: record])) is source
+
+    def test_a_stream_with_an_op_that_makes_several_is_named_by_itself(self) -> None:
+        from recordstream.record_id import named_by
+
+        stream = Stream(source=_Places(3), ops=[self._Twice()])
+        assert named_by(stream) is stream
+
+    def test_asked_not_to_go_through_the_ops_the_records_name_themselves(self) -> None:
+        from recordstream.record_id import named_by
+
+        stream = Stream(source=_Places(3), ops=[lambda record: record])
+        assert named_by(stream, through_ops=False) is stream
+
+    def test_a_source_is_named_by_itself(self) -> None:
+        from recordstream.record_id import named_by
+
+        source = _Places(3)
+        assert named_by(source) is source

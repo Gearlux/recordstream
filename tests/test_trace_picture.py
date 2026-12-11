@@ -40,6 +40,8 @@ class TestWhatHasAPicture:
             Mask(np.zeros((4, 6), dtype=bool)),
             np.zeros((4, 6), dtype=np.float64),
             np.zeros((4, 6, 1), dtype=np.uint8),
+            np.zeros((3, 4, 6), dtype=np.uint8),  # planes first, read by the shape as every drawing reads it
+            np.zeros((4, 6, 7), dtype=np.float32),  # seven planes: the first three, as every drawing draws it
         ],
     )
     def test_a_raster_has_one(self, value: Any) -> None:
@@ -53,7 +55,6 @@ class TestWhatHasAPicture:
             3.5,
             np.zeros(16, dtype=np.float32),  # one row of numbers is a signal, not a raster
             np.zeros((4, 6), dtype=np.complex64),
-            np.zeros((4, 6, 7), dtype=np.float32),  # seven planes are no picture
             np.zeros((0, 6), dtype=np.float32),
             Boxes(boxes=[[0, 0, 1, 1]]),
         ],

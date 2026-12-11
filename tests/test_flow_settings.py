@@ -23,7 +23,7 @@ Every test runs in-process over temporary folders.
 
 import sys
 from pathlib import Path
-from typing import Dict, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 import confluid
 import pytest
@@ -37,6 +37,7 @@ from recordstream.flow.settings import (
     SettingField,
     SettingNode,
     SettingsError,
+    declared,
     declared_settings,
     graph_name,
     include_settings,
@@ -322,6 +323,90 @@ class TestTheNodesOfAGraph:
 
 
 # ================================================================================================
+# the drawn model's nodes are the nodes the settings are read by
+# ================================================================================================
+
+
+@configurable(category="op", group="settings-test")
+class SetWithSockets:
+    """A class that DECLARES its sockets: a parameter typed as a configurable class but not among them is a value.
+
+    Args:
+        picture: A wired slot, by its declaration.
+        helper: Typed as a configurable class, not declared a socket — a setting.
+        level: A threshold — a setting.
+    """
+
+    sockets = {"picture": "Image"}
+
+    def __init__(self, picture: Any = None, helper: Optional[SetFloor] = None, level: float = 0.5) -> None:
+        self.picture = picture
+        self.helper = helper
+        self.level = float(level)
+
+    def __call__(self, record: Record) -> Record:
+        return record
+
+
+#: A graph with a subgraph, a card the flow's step is wired from, and one object under two names.
+NESTED_TEXT = f"""\
+limit: 3
+knobs: !class:{MOD}.SetKnobs {{other: !ref:limit }}
+stream: !class:recordstream.core.stream.Stream
+  source: !class:recordstream.sources.range.RangeSource {{stop: !ref:limit }}
+  ops:
+    - !class:{MOD}.SetFloor {{}}
+    - !ref:knobs
+flow:
+  prep: !class:recordstream.flow.subgraph.Subgraph
+    steps:
+      knobs: !class:{MOD}.SetKnobs {{}}
+      floor: !class:{MOD}.SetFloor {{}}
+    result: floor
+  gain: !class:{MOD}.SetGain {{}}
+  joined: {{from: gain, merge_from: [prep]}}
+outputs: joined
+"""
+
+#: A step whose class declares its sockets.
+SOCKETS_TEXT = f"""\
+flow:
+  first:
+    op: !class:{MOD}.SetWithSockets {{}}
+outputs: first
+"""
+
+
+@pytest.mark.parametrize(
+    "text", ["PANE_TEXT", "CHAIN_TEXT", "TOP_TEXT", "SUBGRAPH_TEXT", "NESTED_TEXT", "SOCKETS_TEXT"]
+)
+def test_the_drawn_models_nodes_are_the_nodes_the_settings_are_read_by(text: str, tmp_path: Path) -> None:
+    """``setting_nodes`` walks the document without building it, where ``Graph`` reads the same nodes off the model it
+    derives: the same names, classes and parameters, in the same order — or a setting an editor writes would be one
+    a run refuses."""
+    from recordstream.flow.document import _setting_nodes, derive
+
+    graph = _write(tmp_path, "graph.yaml", globals()[text])
+    drawn = _setting_nodes(derive(graph, {}).model)
+    assert drawn, "the graph has nodes"
+    assert setting_nodes(graph) == drawn
+
+
+def test_a_parameter_typed_as_a_class_is_a_setting_of_a_class_that_declares_its_sockets(tmp_path: Path) -> None:
+    """A class's ``sockets`` say which parameters are wired; its annotations are then not read for it."""
+    (node,) = setting_nodes(_write(tmp_path, "graph.yaml", SOCKETS_TEXT))
+    assert node.params == ("helper", "level")
+
+
+def test_the_named_slots_of_the_drawing_are_the_wired_slots_of_the_settings() -> None:
+    """The engine grammar's slots, by name, are one list: the drawing's socket table holds exactly them."""
+    from recordstream.flow.document import _NAMED_SLOTS
+    from recordstream.flow.settings import WIRED_SLOTS
+
+    assert set(_NAMED_SLOTS) == WIRED_SLOTS
+
+
+# ================================================================================================
 # one setting written into a settings text
 # ================================================================================================
 
@@ -567,7 +652,7 @@ NAMED_TEXT = PANE_TEXT.replace(
 
 
 def _declared(path: Path) -> Declared:
-    return declared_settings(path.read_text(), path, setting_nodes(path), gate=GATE_PARAM)
+    return declared(path)
 
 
 class TestAnInputNamesANodeOrAClass:
@@ -685,3 +770,9 @@ def test_a_graph_loads_with_its_settings_where_no_editor_is_installed(
     settings = _write(tmp_path, "pane.settings.yaml", "flow.third.op.level: 0.9\n")
     assert load_graph(graph, settings)["flow"]["third"]["op"].level == 0.9
     assert [node.name for node in setting_nodes(graph)] == ["first", "second", "third"]
+
+
+def test_what_a_graph_declares_is_its_app_block_over_its_own_nodes(tmp_path: Path) -> None:
+    """``declared(graph)``: the settings the graph's ``app:`` block names, resolved against its nodes."""
+    graph = _write(tmp_path, "pane.yaml", PANE_TEXT)
+    assert declared(graph) == declared_settings(graph.read_text(), graph, setting_nodes(graph), gate=GATE_PARAM)

@@ -26,7 +26,7 @@ Describing reads no pixel: every answer comes from a shape, a type or an attribu
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -393,6 +393,36 @@ def describe(source: Any, *, picture: str = DEFAULT_PICTURE) -> DatasetSpec:  # 
     )
 
 
+def offered(
+    category: str, asked: str, fields: Mapping[str, Field], refused: Callable[[str], Exception]
+) -> Dict[str, List[type]]:
+    """The classes each entry allows, of those registered under ``category`` so far: ``{entry: [class, …]}``, each
+    class asked its classmethod ``asked`` (``draws``, ``reads``) of the entry's field, in the order of the classes'
+    names; entries no class allows are left out.
+
+    Args:
+        category: The confluid category the classes are registered under (``view``, ``summary``).
+        asked: The classmethod each class answers of a :class:`Field`.
+        fields: A record's or a dataset's fields.
+        refused: The error for a class registered under ``category`` that has no ``asked``, given its name.
+    """
+    from confluid.registry import get_registry
+
+    registry = get_registry()
+    classes: List[type] = []
+    for name in sorted(registry.list_classes(category=category)):
+        found = registry.get_class(name)
+        if not isinstance(found, type) or not callable(getattr(found, asked, None)):
+            raise refused(getattr(found, "__name__", name))
+        classes.append(found)
+    allowed: Dict[str, List[type]] = {}
+    for entry, field in fields.items():
+        allowing = [one for one in classes if getattr(one, asked)(field)]
+        if allowing:
+            allowed[entry] = allowing
+    return allowed
+
+
 __all__ = [
     "DEFAULT_PICTURE",
     "DatasetSpec",
@@ -401,6 +431,7 @@ __all__ = [
     "default_picture",
     "describe",
     "describe_record",
+    "offered",
     "raster_of",
     "raster_size",
 ]

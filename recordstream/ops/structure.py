@@ -10,11 +10,11 @@ All ops are lazy / zero-arg constructible (config validated in ``__call__``) and
 
 import random
 from dataclasses import dataclass, replace
-from typing import Any, ClassVar, Dict, List, Optional, Tuple
+from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
 
 from confluid import configurable, output
 
-from recordstream.items import Boxes, Label, Record
+from recordstream.items import Boxes, Label, Record, item_value
 from recordstream.record_id import box_region, derive
 from recordstream.transform import ExpandTransform
 
@@ -29,6 +29,7 @@ __all__ = [
     "BoxesToRecords",
     "as_read_changes",
     "box_rows",
+    "SetRange",
 ]
 
 #: The entry :class:`KeepAsRead` keeps the record as read under, unless told another.
@@ -225,6 +226,58 @@ class PutField:
             raise ValueError("PutField: 'value' is required — wire a producer or set a number")
         drawn = self.value() if callable(self.value) else self.value
         return {**record, self.key: Label(drawn)}
+
+
+@configurable(category="op", group="structure")
+class SetRange:
+    """State the range an item's values are meant to be read over: its ``low`` and ``high``.
+
+    Each end is a number, or the NAME of a record entry holding one (a measured noise floor an earlier op wrote);
+    an end left out stays as the item has it. The item keeps its data (shared, not copied) and its other attributes.
+    For any item declaring ``low`` / ``high`` (``Image``); another is refused by name.
+
+    YAML — a picture read from its own measured floor up:
+
+    .. code-block:: yaml
+
+        - !class:recordstream.ops.structure.SetRange {field: image, low: picture_floor}
+
+    Args:
+        field: The record entry whose item states the range.
+        low: The low end: a number, or the record entry holding it. ``None`` leaves it.
+        high: The high end, as ``low``.
+    """
+
+    def __init__(
+        self, field: str = "", low: Optional[Union[float, str]] = None, high: Optional[Union[float, str]] = None
+    ) -> None:
+        self.field = field
+        self.low = low
+        self.high = high
+
+    def _end(self, record: Record, end: Union[float, str]) -> float:
+        if not isinstance(end, str):
+            return float(end)
+        if end not in record:
+            raise ValueError(
+                f"SetRange: the record has no entry {end!r} to read an end from — it has: {', '.join(record)}"
+            )
+        return float(item_value(record[end]))
+
+    def __call__(self, record: Record) -> Record:
+        if not self.field:
+            raise ValueError("SetRange: 'field' (the record entry whose item states the range) is required")
+        item = record[self.field]
+        if not {"low", "high"} <= set(getattr(type(item), "_item_attrs", ())):
+            raise ValueError(
+                f"SetRange: {self.field!r} is a {type(item).__name__}, which states no low / high — an Image does"
+            )
+        stated = item.view(type(item))  # the same data; the attributes copied by the view
+        if self.low is not None:
+            stated.low = self._end(record, self.low)
+        if self.high is not None:
+            stated.high = self._end(record, self.high)
+        return {**record, self.field: stated}
 
 
 @configurable(category="op", group="structure")

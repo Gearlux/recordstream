@@ -7,6 +7,15 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- **A pipeline file means as a step what it means alone.** `PipelineFile` hands the whole file, with the use's
+  settings in place of its values, to confluid: a setting now reaches every step with a parameter of its name, as
+  under `recordstream run`, not only the steps that read it by `!ref:` ([docs/graph.md](docs/graph.md)).
+- **The trace picture follows the one raster rule.** `flow.picture` asks `describe.raster_of` what has a picture
+  (an array with its planes first, or seven planes, now has one, as every view draws it) and draws through
+  `ImageView` and `Raster.outlined`.
+- **One rule for which parameters are a graph's settings.** `flow.settings` reads a class that declares its
+  `sockets` as the graph document does: a parameter typed as a configurable class is a setting of it unless it is a
+  socket. The document's node list is pinned equal to the settings' (`tests/test_flow_settings.py`).
 - **A graph names its settings file in its own last line: `include: <graph>.settings.yaml`.** The graph file alone
   is the whole document — plain confluid reads it with its settings. `write_settings`, `include_settings` and
   `included_settings` (`flow.settings`) write and read the line; `load_graph(graph)` follows it; the graph editor
@@ -18,16 +27,37 @@ All notable changes to this project are documented here. The format follows
 - **`ClassCounts(first=True)` names each class's first record.** A `first` column, the place of the first record
   holding each class (`None` for a class no record holds), found in the walk that counts them; the table is
   unchanged without it ([docs/views.md](docs/views.md)).
+- **An app asks a graph what its metrics come to and which read the truth where it is kept: `recordstream.folds`**
+  (`Folds`, `folded(ops, records)`, `kept_readers(ops)`).
+- **Shared names the apps used to spell for themselves.** `record_id.named_by(records)` (what names a stream's
+  records), `views.default_view(record)` and `views.layer_shown(overlay, switched)`, `flow.settings.declared(graph)`
+  (a graph's app block over its own nodes), `flow.session.runs_through(built, graph)` and
+  `flow.session.plot_of(contract, record, label)` (the one plot a plot graph's contract names, as JSON);
+  `describe.offered(category, asked, fields, refused)` lists the registered views and summaries of each entry.
+- **`sources.base.KeptSource` and `entry_values`.** `FilterSource` and `WhereSource` share one indexable "kept
+  records" source and one reading of an entry's values (a set of boxes gives its classes).
+- **`GraphRun(where=...)`** names the run's place in its refusals.
+- **A picture cut or mirrored with its boxes and mask outlines: `ops.crop.RandomCropDetection`,
+  `ops.flip.FlipDetection`, `sources.piece.PieceSource`**, and `items.POLYGONS`, the `Boxes.extras` key of each box's
+  outlines. A piece of one size (random, the middle, or the one keeping the most boxes), every piece side by side, a
+  flip: the boxes move with the pixels, a box the cut leaves too small is dropped.
+- **`ops.structure.SetRange(field, low, high)`**: states an item's range in a graph, each end a number or a record
+  entry's value (a measured floor).
+- **`Image.low` / `Image.high`**: the range a picture's values are meant to be read over; `ImageView` carries a
+  stated end into `Raster.low` / `Raster.high`, an unset one stays the plane's own ([docs/views.md](docs/views.md)).
+- **`views.describe_views(fields)`**: each entry's views with their settings as JSON-schema properties, one answer
+  for every program that offers views ([docs/views.md](docs/views.md)).
+- **`views.plots_for(fields, graphs)`**: which plot graphs draw which entry, off each graph's contract input type,
+  nothing built ([docs/views.md](docs/views.md)).
+- **`workflow.RunState`**: the type of a status a run's file says, its five words.
+- **`storage.tags.shared_store(by)`**: the one shared tag store, kept per `DATA_ROOT` and writer for the process.
+- **`payloads.as_json(value)` and `uri.target_class(marker)`**: a value as JSON holds it, and the class a marker
+  builds, resolved without building.
 - **Scarce groups are shared between `val` and `test`.** A balanced or grouped `DatasetSplit` serves first the
   part furthest behind its share; `val` no longer takes every unit that can be held out and leaves `test` none.
 - **A grouped split.** `DatasetSplit(group="provenance.pack_id")` keeps the records of one group — an entry, or a
   field of one — in ONE part: the windows of one recording never land in train and val both. Shares are counted
   in records; with `balance` every class is shared out in whole groups (`docs/sources.md`).
-- **Generators: `GeneratorSource` and the `recordstream.generators` entry point.** A source that MAKES its records
-  subclasses `GeneratorSource` (`count` records, record `i` made from `seed` and `i`); a package declares a module
-  under `recordstream.generators` whose folder holds its GENERATOR GRAPHS — complete graphs, first line
-  `# generator graph: <title> — <description>` — and whose import imports its generator sources.
-  `generator_graphs()` and `generator_sources()` list them for any app (`recordstream/generators.py`).
 - **A sink may write only what changed: `KeepAsRead` and `DatasetStorage.as_read`.** `KeepAsRead(entry="as_read")`
   keeps the record as read, a shallow copy, under its entry; `as_read_changes(record, entry)` answers the entries
   made or replaced since (another object) and those taken away. A sink that writes only what changed names the entry

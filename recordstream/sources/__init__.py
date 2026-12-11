@@ -26,6 +26,7 @@ Submodules:
     - recordstream.sources.filter: FilterSource (the records whose entry holds some values, or that carry the entry)
     - recordstream.sources.where: WhereSource (the records that meet conditions on their entries: all, any, not)
     - recordstream.sources.draw: DrawSource (a generator's settings drawn anew per record)
+    - recordstream.sources.piece: PieceSource (every piece of every picture of a source, side by side, with its boxes)
     - recordstream.sources.selection: FileSelection (the files of several folders, limited the same way everywhere)
 
 ``__all__`` below is load-bearing, not decoration: a visual editor's node bridge scans this
@@ -44,6 +45,7 @@ from recordstream.sources.grouped import GroupedFilesSource, GroupedSource
 from recordstream.sources.huggingface import METADATA_ALL_FEATURES, HuggingFaceSource
 from recordstream.sources.identified import IdentifiedSource
 from recordstream.sources.picked import PickedSource
+from recordstream.sources.piece import PieceSource
 from recordstream.sources.range import RangeSource
 from recordstream.sources.repeat import RepeatSource
 from recordstream.sources.selected import SelectedRecordsSource
@@ -68,6 +70,7 @@ __all__ = [
     "FilesSource",
     "METADATA_ALL_FEATURES",
     "PickedSource",
+    "PieceSource",
     "RangeSource",
     "RepeatSource",
     "SelectedRecordsSource",

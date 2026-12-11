@@ -53,8 +53,9 @@ store.remove("$DATA_ROOT#captures/a/2.png", "suspect")
   refused. A folder that does not exist holds no tags; the first change makes it.
 - A folder naming a variable that is not set is refused, naming the variable — never a folder called `$DATA_ROOT`
   made where the program happens to run.
-- Programs that share their tags keep them in ONE folder, `SHARED_FOLDER` (`$DATA_ROOT/tags`): each names the
-  constant, never a copy of the text, so they cannot drift apart.
+- Programs that share their tags keep them in ONE folder, `SHARED_FOLDER` (`$DATA_ROOT/tags`), through
+  `shared_store(by)`: one store per `DATA_ROOT` and writer, kept for the process — never a copy of the text or a
+  store of their own.
 - A store sees what another wrote: every read compares the files' sizes and times with the ones it read last.
 
 ### On disk
