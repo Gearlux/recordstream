@@ -91,6 +91,24 @@ class TestClassCounts:
         with pytest.raises(SummaryError, match=r"the boxes of record 0 under 'boxes' carry no labels"):
             ClassCounts(entry="boxes").summarize(_Source([{"boxes": Boxes(boxes=[[0, 0, 1, 1]])}]))
 
+    def test_first_names_the_place_of_the_first_record_holding_each_class(self) -> None:
+        boxes = ClassCounts(entry="boxes", first=True).summarize(_Source(_records()))
+        assert boxes.columns["class"] == ["cat", "dog", "bird"] and boxes.columns["first"] == [0, 0, None]
+        label = ClassCounts(entry="label", first=True).summarize(_Source(_records()))
+        assert label.columns["first"] == [0, 1, None]
+
+    def test_first_counts_the_places_of_records_without_the_entry(self) -> None:
+        records: List[Dict[str, Any]] = [{}, {"label": Label(3)}, {"label": Label(1)}]
+        assert ClassCounts(entry="label", first=True).summarize(_Source(records)).columns == {
+            "class": [1, 3],
+            "records": [1, 1],
+            "first": [2, 1],
+        }
+
+    def test_first_is_written_as_json_with_none_for_a_class_no_record_holds(self) -> None:
+        written = payload_json(ClassCounts(entry="boxes", first=True).summarize(_Source(_records())))
+        assert written["columns"][-1] == {"name": "first", "values": [0, 0, None]}
+
 
 class TestHistogram:
     def test_the_records_falling_into_each_bin_of_a_number(self) -> None:

@@ -15,6 +15,9 @@ All notable changes to this project are documented here. The format follows
   run` no longer lays `<graph>.settings.yaml` over the graph by its name ([docs/settings.md](docs/settings.md)).
 
 ### Added
+- **`ClassCounts(first=True)` names each class's first record.** A `first` column, the place of the first record
+  holding each class (`None` for a class no record holds), found in the walk that counts them; the table is
+  unchanged without it ([docs/views.md](docs/views.md)).
 - **Scarce groups are shared between `val` and `test`.** A balanced or grouped `DatasetSplit` serves first the
   part furthest behind its share; `val` no longer takes every unit that can be held out and leaves `test` none.
 - **A grouped split.** `DatasetSplit(group="provenance.pack_id")` keeps the records of one group — an entry, or a

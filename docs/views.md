@@ -519,7 +519,7 @@ sizes.ids[:2], sizes.x.tolist()[:2], sizes.y.tolist()[:2], sizes.value[:2]
 
 | summary | reads | answers |
 | --- | --- | --- |
-| `ClassCounts` | a set of boxes, or a label | a `Table`: per class its boxes and the records holding one — of a label, the records of that class. A class the entry names and nothing is counted for has a row of zeros. |
+| `ClassCounts` | a set of boxes, or a label | a `Table`: per class its boxes and the records holding one — of a label, the records of that class. A class the entry names and nothing is counted for has a row of zeros. With `first=True`, a `first` column too: the place of the first record holding the class, `None` where none does — an example of each class, found in the same walk. |
 | `Histogram` | one number a record: the entry itself, or what a `Label` naming no classes holds | a `Series`: the records falling into each of `bins` equal bins; `x` is each bin's leading edge, `step` its width. A number that is not finite is left out. |
 | `BoxSizes` | a set of boxes | a `Scatter`: a point per box at its width and height, its value the box's class. A point's id is the box's own — `<record id>@<entry>.<place>`, what a [record made of that box](sources.md#a-record-per-box-boxestorecords) carries. |
 

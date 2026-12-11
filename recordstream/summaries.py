@@ -137,10 +137,12 @@ class ClassCounts(Summary):
 
     Args:
         entry: The record entry to count: a set of boxes, or a label.
+        first: Also name, per class, the place of the first record holding it (``first``; ``None`` for none).
     """
 
-    def __init__(self, entry: str = "") -> None:
+    def __init__(self, entry: str = "", first: bool = False) -> None:
         super().__init__(entry=entry)
+        self.first = first
 
     @classmethod
     def reads(cls, field: Field) -> bool:
@@ -149,6 +151,7 @@ class ClassCounts(Summary):
     def summarize(self, source: Any) -> Table:  # any source, view, stream or list of records
         counted: Dict[Any, int] = {}
         holding: Dict[Any, int] = {}
+        firsts: Dict[Any, int] = {}
         classes: Optional[List[Any]] = None
         declared = _contract_entries(source).get(self.entry)  # what the graph says of an entry no record holds yet
         boxed = declared is not None and declared.type == "Boxes"
@@ -165,15 +168,17 @@ class ClassCounts(Summary):
                 counted[label] = counted.get(label, 0) + 1
             for label in dict.fromkeys(labels):
                 holding[label] = holding.get(label, 0) + 1
+                firsts.setdefault(label, place)
         if not counted and classes is None:  # nothing counted: the classes are the dataset's own, where it names them
             classes = class_names(*_chain(source))
         names = _in_order(counted, classes)
-        records = [holding.get(name, 0) for name in names]
+        columns: Dict[str, List[Any]] = {"class": names}
         if boxed:
-            return Table(
-                columns={"class": names, "boxes": [counted.get(name, 0) for name in names], "records": records}
-            )
-        return Table(columns={"class": names, "records": records})
+            columns["boxes"] = [counted.get(name, 0) for name in names]
+        columns["records"] = [holding.get(name, 0) for name in names]
+        if self.first:
+            columns["first"] = [firsts.get(name) for name in names]
+        return Table(columns=columns)
 
 
 def _is_place(label: Any, classes: List[Any]) -> bool:  # a class id, a class name, or whatever a label holds
