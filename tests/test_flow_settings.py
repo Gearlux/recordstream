@@ -25,6 +25,7 @@ import sys
 from pathlib import Path
 from typing import Dict, Tuple
 
+import confluid
 import pytest
 from confluid import configurable
 
@@ -38,11 +39,14 @@ from recordstream.flow.settings import (
     SettingsError,
     declared_settings,
     graph_name,
+    include_settings,
+    included_settings,
     is_settings_file,
     load_graph,
     set_setting,
     setting_nodes,
     settings_path,
+    write_settings,
 )
 
 MOD = __name__
@@ -333,6 +337,62 @@ def test_a_setting_is_set_in_place_and_every_other_line_stays() -> None:
 # ================================================================================================
 # loading a graph with its settings — what a host, a command line and a tool run
 # ================================================================================================
+
+
+class TestAGraphNamesItsSettingsFile:
+    """The graph names its settings file in its own last line (``include:``): plain confluid then reads the file alone
+    with its settings, and nothing is found by a naming rule."""
+
+    def test_the_line_is_appended_once_and_read_back(self, tmp_path: Path) -> None:
+        graph = tmp_path / "top.yaml"
+        including = include_settings(TOP_TEXT, graph, tmp_path / "top.settings.yaml")
+        assert including == TOP_TEXT + "include: top.settings.yaml\n"
+        assert include_settings(including, graph, tmp_path / "top.settings.yaml") == including
+        assert included_settings(graph, including) == (tmp_path / "top.settings.yaml").resolve()
+        assert included_settings(graph, TOP_TEXT) is None
+
+    def test_a_text_plain_yaml_does_not_read_names_no_settings_file(self, tmp_path: Path) -> None:
+        assert included_settings(tmp_path / "top.yaml", "sources: [!ref:own]\n") is None
+
+    def test_a_graph_that_includes_other_files_lists_the_settings_after_them(self, tmp_path: Path) -> None:
+        graph = tmp_path / "top.yaml"
+        text = TOP_TEXT + "include: common.yaml\n"
+        assert include_settings(text, graph, tmp_path / "top.settings.yaml").endswith(
+            "include: [common.yaml, top.settings.yaml]\n"
+        )
+
+    def test_a_graph_that_includes_a_base_first_names_its_settings_in_a_last_line_of_its_own(self, tmp_path: Path) -> None:
+        """PRO: the base stays first, overridden by the graph's own lines; the settings come last and win over both.
+        CON: the base's include is not touched."""
+        text = "include: common.yaml\n" + TOP_TEXT
+        named = include_settings(text, tmp_path / "top.yaml", tmp_path / "top.settings.yaml")
+        assert named == text + "include: top.settings.yaml\n"
+        assert included_settings(tmp_path / "top.yaml", named) == (tmp_path / "top.settings.yaml").resolve()
+        assert include_settings(named, tmp_path / "top.yaml", tmp_path / "top.settings.yaml") == named
+
+    def test_the_base_the_graph_and_its_settings_each_win_where_they_stand(self, tmp_path: Path) -> None:
+        _write(tmp_path, "common.yaml", "knobs.level: 0.1\n")
+        graph = _write(tmp_path, "top.yaml", "include: common.yaml\n" + TOP_TEXT)
+        assert confluid.load(graph)["knobs"].level != 0.1, "the graph's own line overrides the base"
+        write_settings(graph, "knobs.level: 0.9\n")
+        assert confluid.load(graph)["knobs"].level == 0.9, "the settings, included last, override both"
+
+    def test_the_graph_file_alone_loads_with_its_settings(self, tmp_path: Path) -> None:
+        graph = _write(tmp_path, "top.yaml", TOP_TEXT)
+        assert write_settings(graph, "knobs.level: 0.9\n") == [tmp_path / "top.settings.yaml", graph]
+        assert confluid.load(graph)["knobs"].level == 0.9, "plain confluid, no host"
+        assert load_graph(graph)["knobs"].level == 0.9, "the settings file the graph names"
+
+    def test_a_settings_file_the_graph_does_not_name_is_not_read(self, tmp_path: Path) -> None:
+        graph = _write(tmp_path, "top.yaml", TOP_TEXT)
+        _write(tmp_path, "top.settings.yaml", "knobs.level: 0.9\n")
+        assert load_graph(graph)["knobs"].level != 0.9
+
+    def test_a_line_the_graph_does_not_declare_is_refused_in_the_file_it_names(self, tmp_path: Path) -> None:
+        graph = _write(tmp_path, "top.yaml", TOP_TEXT)
+        write_settings(graph, "knobs.levle: 0.9\n")
+        with pytest.raises(SettingsError, match="top.settings.yaml:1:1"):
+            load_graph(graph)
 
 
 class TestLoadingAGraphWithItsSettings:

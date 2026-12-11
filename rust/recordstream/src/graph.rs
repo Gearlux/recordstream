@@ -15,8 +15,8 @@ use confluid::{
 use crate::error::{repr, Error};
 use crate::flow::{Flow, FlowStep, Op};
 use crate::settings::{
-    composed, declared_settings, field_of, graph_name, read_settings, set_line, settings_path,
-    spell, SettingNode, GATE_PARAM, WIRED_SLOTS,
+    composed, declared_settings, field_of, graph_name, included_settings, read_settings, set_line,
+    settings_path, spell, SettingNode, GATE_PARAM, WIRED_SLOTS,
 };
 use crate::stream::Stream;
 use crate::value::{Record, Value};
@@ -141,45 +141,52 @@ impl std::fmt::Debug for Graph {
 }
 
 impl Graph {
-    /// The graph at `graph`, with its settings file `<graph>.settings.yaml` over it when there.
+    /// The graph at `graph`, with the settings file it names in its own `include:` line.
     pub fn load(graph: &Path) -> Result<Self, Error> {
         Self::load_with(graph, None, &[])
     }
 
-    /// The graph at `graph` with the settings file `settings` over it (`None`: the one beside
-    /// the graph), and `params` over both: values for this load alone, each named as a line of
-    /// the settings file is (`flow.<step>.op.<param>`, a bare `<param>` one node alone has). They
-    /// win over the settings file and are never written.
+    /// The graph at `graph` with the settings file `settings` over it (`None`: the one the graph
+    /// names in its own `include:` line — a settings file it does not name is no part of it),
+    /// and `params` over both: values for this load alone, each named as a line of the settings
+    /// file is (`flow.<step>.op.<param>`, a bare `<param>` one node alone has). They win over the
+    /// settings file and are never written.
     pub fn load_with(
         graph: &Path,
         settings: Option<&Path>,
         params: &[(&str, Value)],
     ) -> Result<Self, Error> {
-        let file = settings.map_or_else(|| settings_path(graph), Path::to_path_buf);
-        let held = if params.is_empty() {
-            None
-        } else {
-            let mut text = if file.is_file() {
-                read(&file)?
-            } else {
-                String::new()
-            };
-            let declared = declared_settings(
-                &read(graph)?,
-                &graph.to_string_lossy(),
-                &setting_nodes(graph)?,
-            );
-            let name = graph
-                .file_stem()
-                .map(|stem| stem.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            for (key, value) in params {
-                let field = field_of(&declared, key, &file.to_string_lossy(), &name)?;
-                text = set_line(&text, &field, &spell(value)?);
-            }
-            Some(text)
+        let included = match settings {
+            Some(_) => None,
+            None => included_settings(graph, None)?,
         };
-        Self::load_held(graph, &file, held)
+        let named = settings.map(Path::to_path_buf).or(included);
+        if params.is_empty() {
+            return Self::load_texts(graph, None, named.as_deref(), None);
+        }
+        // values for this run alone are a held text over the file named, else over nothing, as
+        // a settings file beside the graph
+        let named_is_file = named.as_deref().is_some_and(Path::is_file);
+        let file = named.unwrap_or_else(|| settings_path(graph));
+        let mut text = if named_is_file {
+            read(&file)?
+        } else {
+            String::new()
+        };
+        let declared = declared_settings(
+            &read(graph)?,
+            &graph.to_string_lossy(),
+            &setting_nodes(graph)?,
+        );
+        let name = graph
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        for (key, value) in params {
+            let field = field_of(&declared, key, &file.to_string_lossy(), &name)?;
+            text = set_line(&text, &field, &spell(value)?);
+        }
+        Self::load_held(graph, &file, Some(text))
     }
 
     /// The graph at `graph` with the settings file `file` over it, its text `held` read in place
@@ -189,38 +196,44 @@ impl Graph {
         file: &Path,
         held: Option<String>,
     ) -> Result<Self, Error> {
-        Self::load_texts(graph, None, file, held)
+        Self::load_texts(graph, None, Some(file), held)
     }
 
     /// [`Graph::load_held`] with the graph's own text `text` read in place of its file when
-    /// given: an edit's candidate, loaded before it is written.
+    /// given: an edit's candidate, loaded before it is written. `file` is the settings file
+    /// (`None`: the one the graph's text names in its `include:` line, else none). The graph
+    /// that includes its settings file is loaded as it is — the file alone is the whole
+    /// document, as plain confluid reads it; a settings file kept elsewhere, which the graph
+    /// does not name, is laid over it held (`load_graph`).
     pub(crate) fn load_texts(
         graph: &Path,
         text: Option<&str>,
-        file: &Path,
+        file: Option<&Path>,
         held: Option<String>,
     ) -> Result<Self, Error> {
-        let held = match held {
-            Some(text) => Some(text),
-            None => file.is_file().then(|| read(file)).transpose()?,
+        let graph_text = match text {
+            Some(text) => text.to_owned(),
+            None => read(graph)?,
+        };
+        let included = included_settings(graph, Some(&graph_text))?;
+        let file = file.map(Path::to_path_buf).or_else(|| included.clone());
+        let held = match (held, &file) {
+            (Some(text), _) => Some(text),
+            (None, Some(file)) if file.is_file() => Some(read(file)?),
+            (None, _) => None,
         };
         let whole = absolute(graph)?;
         let mut texts = HashMap::new();
         if let Some(text) = text {
             texts.insert(whole.clone(), text.to_owned());
         }
-        let document = match held {
-            None => load(LoadInput::Path(whole), Some(texts))?,
-            Some(held) => {
-                let file = absolute(file)?;
-                let graph_text = match text {
-                    Some(text) => text.to_owned(),
-                    None => read(graph)?,
-                };
+        let document = match (held, file) {
+            (Some(held), Some(file)) => {
+                let file = absolute(&file)?;
                 let declared = declared_settings(
                     &graph_text,
                     &graph.to_string_lossy(),
-                    &setting_nodes_in(graph, text)?,
+                    &setting_nodes_in(graph, text, Some((file.clone(), held.clone())))?,
                 );
                 let (_, refused) = read_settings(
                     &held,
@@ -231,11 +244,19 @@ impl Graph {
                 if !refused.is_empty() {
                     return Err(Error::Value(refused.join("\n")));
                 }
-                let (wrapper, wrapper_text) = composed(&whole, &file);
-                texts.insert(wrapper.clone(), wrapper_text);
-                texts.insert(file, held);
-                load(LoadInput::Path(wrapper), Some(texts))?
+                if included.as_deref() == Some(file.as_path()) {
+                    // the graph names it: the graph file is the whole document
+                    texts.insert(file, held);
+                    load(LoadInput::Path(whole), Some(texts))?
+                } else {
+                    let (wrapper, wrapper_text) = composed(&whole, &file);
+                    texts.insert(wrapper.clone(), wrapper_text);
+                    texts.insert(file, held);
+                    load(LoadInput::Path(wrapper), Some(texts))?
+                }
             }
+            // the graph alone — one that includes a file not there is refused in confluid's words
+            _ => load(LoadInput::Path(whole), Some(texts))?,
         };
         Self::build(&document, graph)
     }
@@ -862,17 +883,23 @@ fn build_op(marker: TargetMarker) -> Result<(SharedOp, SharedObject), Error> {
 /// The flow steps of the graph at `graph`, each with its class and the parameters a value is
 /// typed into (`setting_nodes`, for a flow's steps). Nothing is built.
 pub(crate) fn setting_nodes(graph: &Path) -> Result<Vec<SettingNode>, Error> {
-    setting_nodes_in(graph, None)
+    setting_nodes_in(graph, None, None)
 }
 
 /// [`setting_nodes`] of the graph's text `text`, read in place of its file when given.
 pub(crate) fn setting_nodes_in(
     graph: &Path,
     text: Option<&str>,
+    settings: Option<(PathBuf, String)>,
 ) -> Result<Vec<SettingNode>, Error> {
     let mut options = LoadOptions::default().until(Stage::Document);
+    let mut texts = HashMap::new();
     if let Some(text) = text {
-        options.texts = Some(HashMap::from([(absolute(graph)?, text.to_owned())]));
+        texts.insert(absolute(graph)?, text.to_owned());
+    }
+    texts.extend(settings);
+    if !texts.is_empty() {
+        options.texts = Some(texts);
     }
     let document =
         load_with(LoadInput::Path(absolute(graph)?), &options).map_err(confluid_error)?;

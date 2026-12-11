@@ -110,15 +110,19 @@ from recordstream.flow.classes import resolve_target as _resolve
 from recordstream.flow.graph import FlowGraph
 from recordstream.flow.settings import (
     GATE_PARAM,
+    INCLUDE_KEY,
     LOCKED,
     SETTINGS_ONLY,
     Declared,
     GraphMode,
     SettingNode,
+    SettingsError,
     composed,
     declared_settings,
     graph_mode,
     graph_name,
+    include_settings,
+    included_settings,
     is_settings_file,
     read_settings,
     set_setting,
@@ -2439,6 +2443,9 @@ def _entry(path: Path, texts: Mapping[Path, str], settings: Optional[Path]) -> T
     added to the texts. Nothing is written either way."""
     if settings is None:
         return path, texts
+    held = texts.get(Path(path).resolve())
+    if held is not None and included_settings(path, held) == Path(settings).resolve():
+        return path, texts  # the graph names its settings file in its own include: line — it is the whole document
     wrapper, text = composed(path, settings)
     return wrapper, {**texts, wrapper: text}
 
@@ -2486,9 +2493,11 @@ def config_parameter(class_path: str) -> str:
 
 
 def settings_texts(graph: Path) -> Dict[Path, str]:
-    """The settings file beside ``graph`` as a held text — ``{}`` when there is none (under :data:`DISK_LOCK`)."""
-    beside = settings_path_of(graph)
-    return {beside.resolve(): beside.read_text()} if beside.is_file() else {}
+    """The settings file ``graph`` names in its own ``include:`` line as a held text — ``{}`` when it names none or
+    the file is not there (under :data:`DISK_LOCK`). A file beside the graph that it does not include is no part of
+    it."""
+    named = included_settings(graph)
+    return {named: named.read_text()} if named is not None and named.is_file() else {}
 
 
 def _setting_nodes(model: Model) -> List[SettingNode]:
@@ -3461,13 +3470,20 @@ class Graph:
         with DISK_LOCK:
             for key, text in sorted(self._texts.items()):
                 on_disk = key.read_text() if key.is_file() else None
-                if on_disk == text or (on_disk is None and not text.strip() and is_settings_file(key)):
+                if on_disk == text or (
+                    on_disk is None and not text.strip() and is_settings_file(key) and not self._named(key)
+                ):
                     continue
                 changed.append(key)
             self._refuse_unwritable(changed)
             for key in changed:
-                self._write(key, self._texts[key])
+                self._write(key, self._texts[key], self._named(key))
         return [self._given(key) for key in changed]
+
+    def _named(self, key: Path) -> bool:
+        """Whether the graph's held text names the file ``key`` in its ``include:`` line (it must then be there)."""
+        held = self._texts.get(self.path.resolve())
+        return held is not None and included_settings(self.path, held) == key
 
     def _given(self, key: Path) -> Path:
         """``key`` (a resolved path) as the caller named the graph's folder."""
@@ -3603,8 +3619,21 @@ class Graph:
 
     @property
     def settings_path(self) -> Path:
-        """The graph's settings file — beside :attr:`path`, ``<graph>.settings.yaml`` (``flow.settings``)."""
-        return settings_path_of(self.path)
+        """The graph's settings file: the one its own ``include:`` line names, else ``<graph>.settings.yaml`` beside
+        :attr:`path` — where the first setting changed puts one, and the line naming it (``flow.settings``)."""
+        held = self._texts.get(self.path.resolve())
+        return included_settings(self.path, held) or settings_path_of(self.path)
+
+    def _including(self, settings: Path) -> Dict[Path, str]:
+        """The graph's text naming ``settings`` in its ``include:`` line, by its key — ``{}`` when it does already: the
+        change a settings edit carries, so the graph file alone stays the whole document."""
+        key = self.path.resolve()
+        text = self._text_of(key)
+        try:
+            including = include_settings(text, self.path, settings)
+        except SettingsError as refused:
+            raise ValueError(str(refused)) from None
+        return {} if including == text else {key: including}
 
     @property
     def mode(self) -> GraphMode:
@@ -3671,7 +3700,8 @@ class Graph:
             self._fresh_settings()  # a change starts from what the file holds, unless an unsaved one is held
             key = self.settings_path.resolve()
             current = self._text_of(key) if key in self._texts or key.is_file() else ""
-            self._commit({key: set_setting(current, setting, value)}, f"{node}.{param} = {value!r}", found.loc)
+            changes = {key: set_setting(current, setting, value), **self._including(key)}
+            self._commit(changes, f"{node}.{param} = {value!r}", found.loc)
             return
         unreachable = settings.unaddressable.get((node, param))
         if unreachable is not None:
@@ -3756,8 +3786,8 @@ class Graph:
 
     def reset_settings(self) -> bool:
         """Every setting back to the value the graph itself gives its node: the settings file emptied as ONE edit,
-        held until Save — which then REMOVES the file (a settings file holding nothing is no file, :meth:`_write`) —
-        and undone like any other edit. Answers whether the settings held anything to reset (``False`` changes
+        held until Save — which then writes it empty while the graph's ``include:`` line names it, else removes it
+        (:meth:`_write`) — and undone like any other edit. Answers whether the settings held anything to reset (``False`` changes
         nothing). Refused, changing nothing, when the graph without its settings gains a problem (the edit's own
         check)."""
         self._fresh_settings()
@@ -4281,6 +4311,9 @@ class Graph:
         head = _head(derivation.contract) if derivation.contract is not None else None
         if root is not None and head is not None and head in YamlText.keys(root):
             edit = text.insert_lines_edit(text.top_key_line(head), [line])
+        elif root is not None and YamlText.keys(root)[-1:] == [INCLUDE_KEY]:
+            # above the line naming the settings file, which stays last so each setting wins (flow.settings)
+            edit = text.insert_lines_edit(text.top_key_line(INCLUDE_KEY, last=True), [line])
         else:
             end = len(text.text)
             edit = (end, end, ("\n" if text.text and not text.text.endswith("\n") else "") + line + "\n")
@@ -4891,7 +4924,7 @@ class Graph:
                 raise ValueError(f"{key} cannot be written: {os.strerror(reason)}")
 
     @staticmethod
-    def _write(key: Path, text: str) -> None:
+    def _write(key: Path, text: str, named: bool = False) -> None:
         """Write one file, refused in words naming it when the disk says no (``<path> cannot be written: No such file
         or directory``) — never a bare ``OSError`` (measured before: a Save into a folder moved away was an HTML 500).
 
@@ -4900,7 +4933,7 @@ class Graph:
         folder alike.
         """
         try:
-            if not text.strip() and is_settings_file(key):
+            if not text.strip() and is_settings_file(key) and not named:
                 key.unlink(missing_ok=True)
                 return
             key.write_text(text)
@@ -5942,7 +5975,14 @@ class Graph:
         if self.mode != SETTINGS_ONLY:
             return
         settings = self.settings_path.resolve()
-        if any(key != settings and text != self._texts.get(key) for key, text in changes.items()):
+        try:  # the line naming the settings file is the settings' own, never an edit of the graph
+            naming = self._including(settings)
+        except ValueError:
+            naming = {}
+        if any(
+            key != settings and text != self._texts.get(key) and text != naming.get(key)
+            for key, text in changes.items()
+        ):
             raise ValueError(LOCKED.format(name=self.path.stem))
 
 

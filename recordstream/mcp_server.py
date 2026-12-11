@@ -141,8 +141,8 @@ def set_setting(
     key: Annotated[str, Field(description="The setting, by its key (see describe_graph's `settings`).")],
     value: Annotated[Any, Field(description="Its value: a number, a text, a list or a mapping.")],
 ) -> Dict[str, Any]:
-    """Set one setting of a graph in its settings file (<graph>.settings.yaml); the graph's own file is not written.
-    Answers the file written."""
+    """Set one setting of a graph in its settings file (<graph>.settings.yaml); the graph's own file gains only the
+    line naming that file (include:, its last line). Answers the settings file."""
     return {"file": str(session.set_setting(graph, key, value))}
 
 

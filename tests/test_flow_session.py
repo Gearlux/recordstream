@@ -176,6 +176,8 @@ class TestDescribingAGraph:
         graph = _write(tmp_path, "sum.yaml", FLOW_TEXT)
         assert describe_graph(graph)["set"] == {}
         _write(tmp_path, "sum.settings.yaml", "flow.first.op.factor: 3.0\namount: 5.0\n")
+        assert describe_graph(graph)["set"] == {}, "a file the graph does not name is not read"
+        _write(tmp_path, "sum.yaml", FLOW_TEXT + "include: sum.settings.yaml\n")
         assert describe_graph(graph)["set"] == {"flow.first.op.factor": 3.0, "flow.then.op.amount": 5.0}
 
     def test_the_answer_is_plain_json(self, tmp_path: Path) -> None:
@@ -184,7 +186,7 @@ class TestDescribingAGraph:
         assert json.loads(json.dumps(described)) == described
 
     def test_a_settings_file_that_cannot_be_applied_is_refused_at_its_line(self, tmp_path: Path) -> None:
-        graph = _write(tmp_path, "sum.yaml", FLOW_TEXT)
+        graph = _write(tmp_path, "sum.yaml", FLOW_TEXT + "include: sum.settings.yaml\n")
         settings = _write(tmp_path, "sum.settings.yaml", "flow.first.op.factr: 3.0\n")
         with pytest.raises(SettingsError) as refused:
             describe_graph(graph)
@@ -214,10 +216,15 @@ class TestRunningAGraphOnARecord:
         with pytest.raises(ValueError, match="no file format matches 'three.txt'.*number"):
             run_graph(graph, _write(tmp_path, "three.txt", "3.0"))
 
-    def test_the_settings_file_beside_the_graph_applies(self, tmp_path: Path) -> None:
-        graph = _write(tmp_path, "sum.yaml", FLOW_TEXT)
+    def test_the_settings_file_the_graph_names_applies(self, tmp_path: Path) -> None:
+        graph = _write(tmp_path, "sum.yaml", FLOW_TEXT + "include: sum.settings.yaml\n")
         _write(tmp_path, "sum.settings.yaml", "flow.then.op.amount: 10.0\n")
         assert _value(run_graph(graph, {"value": 3.0})) == (3.0 * 2 + 10) * 2
+
+    def test_a_settings_file_beside_the_graph_that_it_does_not_name_is_not_read(self, tmp_path: Path) -> None:
+        graph = _write(tmp_path, "sum.yaml", FLOW_TEXT)
+        _write(tmp_path, "sum.settings.yaml", "flow.then.op.amount: 10.0\n")
+        assert _value(run_graph(graph, {"value": 3.0})) != (3.0 * 2 + 10) * 2
 
     def test_a_settings_file_elsewhere_is_named(self, tmp_path: Path) -> None:
         """PRO: the named file applies. CON: the file beside the graph then does not."""
@@ -343,9 +350,16 @@ class TestSettingASetting:
         assert written.read_text() == "flow.then.op.amount: 10.0\n"
         assert _value(run_graph(graph, {"value": 3.0})) == (3.0 * 2 + 10) * 2
 
-    def test_the_graph_itself_is_never_written(self, tmp_path: Path) -> None:
+    def test_the_graph_gains_only_the_line_naming_its_settings_file(self, tmp_path: Path) -> None:
         graph = _write(tmp_path, "sum.yaml", FLOW_TEXT)
         set_setting(graph, "flow.then.op.amount", 10.0)
+        set_setting(graph, "flow.then.op.amount", 11.0)
+        assert graph.read_text() == FLOW_TEXT + "include: sum.settings.yaml\n"
+
+    def test_a_settings_file_kept_elsewhere_leaves_the_graph_alone(self, tmp_path: Path) -> None:
+        graph = _write(tmp_path, "sum.yaml", FLOW_TEXT)
+        (tmp_path / "host").mkdir()
+        set_setting(graph, "flow.then.op.amount", 10.0, settings=tmp_path / "host" / "sum.settings.yaml")
         assert graph.read_text() == FLOW_TEXT
 
     def test_a_line_already_there_is_replaced_and_every_other_line_stays(self, tmp_path: Path) -> None:

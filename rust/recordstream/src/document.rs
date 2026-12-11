@@ -18,11 +18,11 @@ use indexmap::IndexMap;
 use crate::contract::GraphContract;
 use crate::error::{repr, repr_list, value_repr, Error};
 use crate::graph::{absolute, setting_nodes, Graph, RESERVED_STEP_KEYS};
-use crate::model::derive;
+use crate::model::{derive, derive_held};
 use crate::session::read_text;
 use crate::settings::{
-    declared_settings, set_line, settings_path, spell, SettingNode, GATE_PARAM, LOCKED,
-    SETTINGS_ONLY, WIRED_SLOTS,
+    declared_settings, include_settings, included_settings, set_line, settings_path, spell,
+    SettingNode, GATE_PARAM, LOCKED, SETTINGS_ONLY, WIRED_SLOTS,
 };
 use crate::trace::check_rows;
 use crate::value::Value;
@@ -139,7 +139,7 @@ pub(crate) fn is_contract(value: &Node) -> bool {
 /// contract's inputs provided. A graph without a contract has its host provide whatever a step reads, so its
 /// chain is never refused for an entry (`_Builder.provided`).
 fn problems(graph: &Path, text: Option<&str>, held: Option<String>) -> Result<Vec<String>, Error> {
-    let loaded = match Graph::load_texts(graph, text, &settings_path(graph), held) {
+    let loaded = match Graph::load_texts(graph, text, None, held.clone()) {
         Ok(loaded) => loaded,
         Err(refused) => return Ok(vec![refused.to_string()]),
     };
@@ -147,7 +147,12 @@ fn problems(graph: &Path, text: Option<&str>, held: Option<String>) -> Result<Ve
         Some(text) => text.to_owned(),
         None => read_text(graph)?,
     };
-    let mut found = match derive(graph, Some(&text)) {
+    // the settings the candidate's include: line names, held when they are not written yet
+    let settings = match (included_settings(graph, Some(&text))?, held) {
+        (Some(file), Some(held)) => Some((file, held)),
+        _ => None,
+    };
+    let mut found = match derive_held(graph, Some(&text), settings) {
         Ok(model) => model.check(),
         Err(refused) => vec![refused.to_string()],
     };
@@ -288,15 +293,35 @@ pub(crate) fn set_param(
         .iter()
         .find(|field| field.node == node && field.param == param)
     {
-        let settings = settings_path(graph);
+        // the file the graph names in its include: line, else the one beside it — named by the
+        // same edit, so the graph file alone stays the whole document (`_including`)
+        let settings = match included_settings(graph, Some(&text))? {
+            Some(named) => given(graph, &named)?,
+            None => settings_path(graph),
+        };
         let current = if settings.is_file() {
             read_text(&settings)?
         } else {
             String::new()
         };
         let changed = set_line(&current, field, &spell(value)?);
-        check(graph, None, Some(changed.clone()), &what, &loc, &[])?;
-        return Ok(written(&settings, &changed)?.into_iter().collect());
+        let including = include_settings(&text, graph, &settings)?;
+        let naming = (including != text).then_some(including.as_str());
+        check(graph, naming, Some(changed.clone()), &what, &loc, &[])?;
+        // written in the order of their paths, as `Graph.write` writes its texts
+        let mut files = vec![(settings, changed)];
+        if let Some(including) = naming {
+            files.push((graph.to_path_buf(), including.to_owned()));
+        }
+        files.sort_by(|a, b| {
+            let key = |path: &Path| absolute(path).unwrap_or_else(|_| path.to_path_buf());
+            key(&a.0).cmp(&key(&b.0))
+        });
+        let mut wrote = Vec::new();
+        for (file, text) in files {
+            wrote.extend(written(&file, &text)?);
+        }
+        return Ok(wrote);
     }
     if let Some(why) = declared
         .unaddressable
@@ -310,6 +335,16 @@ pub(crate) fn set_param(
     let patched = set_kwarg(&text, op_key, op, param, &spell(value)?).map_err(Error::Value)?;
     check(graph, Some(&patched), None, &what, &loc, &[])?;
     Ok(written(graph, &patched)?.into_iter().collect())
+}
+
+/// `file` (a resolved path) as the caller named the graph's folder (`_given`).
+fn given(graph: &Path, file: &Path) -> Result<PathBuf, Error> {
+    let folder = absolute(graph)?;
+    let folder = folder.parent().unwrap_or(Path::new("/"));
+    Ok(match (file.strip_prefix(folder), graph.parent()) {
+        (Ok(relative), Some(parent)) => parent.join(relative),
+        _ => file.to_path_buf(),
+    })
 }
 
 /// The text's tree, refused at the file when it does not parse.

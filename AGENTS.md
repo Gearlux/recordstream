@@ -47,7 +47,7 @@ Each is a record of `docs/architecture.md`, by number.
   · §21 `Algorithm` · §20 `ToTensor` converts only · §6 every knob is a declared parameter.
 - Engine: §3 the graph is the execution model · §5 callable wrappers live in `core` · §12 `core` and `flow` are
   layered · §23 subgraphs · §22 `Tracer` · §15 `RecordContract` · §16 `check_chain` · §50 compute backends · §52 a graph's
-  settings file.
+  settings file · §71 the graph names it.
 - Discovery: §4 callable ↔ string, passive introspection · §11 the module path is the contract · §25 categories.
 - Batching and models: §2 the collate registry · §10 `recordstream.keras` · §9 torch is an extra · §8b the model
   boundary · §30 a missing device falls back · §39 the score cut is its own step · §51 raw output, taps, `forward`.
@@ -208,9 +208,10 @@ Each is a record of `docs/architecture.md`, by number.
   `measured` reads only the table `recordstream compute calibrate` wrote. A framework is imported inside an
   implementation or a probe; a package's kernels come by the entry-point group `recordstream.kernels`.
 - **A graph's settings file (§52, `flow/settings.py`, `tests/test_flow_settings.py`, [`docs/settings.md`](docs/settings.md)):**
-  the values a person changed live in `<graph>.settings.yaml`, never in the graph; the two are loaded as ONE
-  document by confluid's `include:` rule (`composed`, held, never written) — no second precedence rule, no new
-  spelling. A line that names none of the graph's settings is refused at its `file:line:col` (`read_settings`),
+  the values a person changed live in `<graph>.settings.yaml`, and the graph NAMES that file in its own last line,
+  `include: <graph>.settings.yaml` (§71: `include_settings`, `included_settings`, `write_settings`) — nothing finds a
+  settings file by its name; a file kept elsewhere is named to `load_graph(graph, settings)` and laid over held
+  (`composed`) — no second precedence rule, no new spelling. A line that names none of the graph's settings is refused at its `file:line:col` (`read_settings`),
   never left to confluid's warn-and-ignore. `setting_nodes` names a graph's nodes as `Tracer` does and builds
   nothing; a visual editor's own node list must equal it, so a change to the naming, to `WIRED_SLOTS` or to which
   parameters are typed changes both. `requires` (`GATE_PARAM`) is never a setting. The YAML text is patched in
@@ -419,9 +420,8 @@ Each is a record of `docs/architecture.md`, by number.
   `interrupted`; a reader never checks a process itself. A step that waits for the machine is `paused` in the
   file — what the step told its listener, as told — only while it waits. Steps are counted apart through `Sequence`'s step listener,
   never through the progress callback (`tests/test_workflow.py` pins what that forwards).
-- **`recordstream run` runs a graph with its settings file (§64, `tests/test_cli_settings.py`):** the lines of
-  `<graph>.settings.yaml` are the run command's `config_keys`, checked by `read_settings` — never a second loader,
-  and never a line taken that `load_graph` would refuse.
+- **`recordstream run` runs a graph as confluid reads the file (§71, `tests/test_cli_settings.py`):** its settings
+  come by the graph's own `include:` line; the command lays nothing over it by a file's name.
 
 ### Storage and derived values
 

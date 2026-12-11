@@ -119,13 +119,13 @@ class TestSettingAParameter:
         assert "# a comment every edit keeps" in graph.read_text()
         assert _number(graph, 1.0) == 7.0  # 1 × 2 + 5
 
-    def test_a_setting_is_written_to_the_settings_file_and_the_graph_stays(self, tmp_path: Path) -> None:
+    def test_a_setting_is_written_to_the_settings_file_the_graph_names(self, tmp_path: Path) -> None:
         graph = _write(tmp_path, FLOW_TEXT)
         answer = set_param(graph, "first", "factor", 10.0)
         settings = tmp_path / "numbers.settings.yaml"
-        assert answer == {"node": "first", "files": [str(settings)]}
+        assert answer == {"node": "first", "files": [str(settings), str(graph)]}
         assert settings.read_text() == "flow.first.op.factor: 10.0\n"
-        assert graph.read_text() == FLOW_TEXT
+        assert graph.read_text() == FLOW_TEXT + "include: numbers.settings.yaml\n"
         assert _number(graph, 1.0) == 11.0
 
     def test_a_parameter_the_node_does_not_have_is_refused_naming_its_parameters(self, tmp_path: Path) -> None:
@@ -258,7 +258,7 @@ class TestRenamingANode:
         settings = tmp_path / "numbers.settings.yaml"
         with pytest.raises(ValueError, match="flow.first.op.factor is not a setting of numbers"):
             rename_node(graph, "first", "double")  # the line would name nothing: the rename does not rewrite it
-        assert graph.read_text() == FLOW_TEXT
+        assert graph.read_text() == FLOW_TEXT + "include: numbers.settings.yaml\n"
         assert settings.read_text() == "flow.first.op.factor: 10.0\n"
 
     def test_a_name_that_is_taken_is_refused_and_nothing_is_written(self, tmp_path: Path) -> None:
@@ -335,5 +335,6 @@ def test_an_edit_of_a_graph_that_offers_its_settings_only_is_refused(tmp_path: P
     graph = _write(tmp_path, locked)
     with pytest.raises(ValueError, match="numbers offers its settings only"):
         add_step(graph, "again", "first", f"{MOD}.Plus")
-    assert set_param(graph, "first", "factor", 3.0)["files"] == [str(tmp_path / "numbers.settings.yaml")]
-    assert graph.read_text() == locked
+    written = set_param(graph, "first", "factor", 3.0)["files"]
+    assert written == [str(tmp_path / "numbers.settings.yaml"), str(graph)]  # the settings, and the line naming them
+    assert graph.read_text() == locked + "include: numbers.settings.yaml\n"

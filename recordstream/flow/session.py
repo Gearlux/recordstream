@@ -44,7 +44,7 @@ from recordstream.flow.settings import (
     read_settings,
 )
 from recordstream.flow.settings import set_setting as _set_line
-from recordstream.flow.settings import setting_nodes, settings_path
+from recordstream.flow.settings import included_settings, setting_nodes, settings_path, write_settings
 from recordstream.flow.trace import Tracer
 from recordstream.items import Record
 
@@ -97,9 +97,19 @@ class GraphRun:
 
 
 def _files(graph: Union[str, Path], settings: Optional[Union[str, Path]]) -> Tuple[Path, Path]:
-    """The graph's file and its settings file — the one named, else the one beside the graph."""
+    """The graph's file and its settings file — the one named, else the one the graph's ``include:`` line names, else
+    ``<graph>.settings.yaml`` beside it (where a first setting puts one, and the line naming it)."""
     graph = Path(graph)
-    return graph, Path(settings) if settings is not None else settings_path(graph)
+    if settings is not None:
+        return graph, Path(settings)
+    return graph, included_settings(graph) or settings_path(graph)
+
+
+def _applied(graph: Path, settings: Optional[Union[str, Path]]) -> bool:
+    """Whether the graph's settings file is READ: one named here, or the one the graph's ``include:`` line names —
+    never a file beside the graph that it does not name (:func:`_files` answers that path only as where a first
+    setting goes)."""
+    return settings is not None or included_settings(graph) is not None
 
 
 def _declared(graph: Path) -> Declared:
@@ -131,11 +141,13 @@ def describe_graph(graph: Union[str, Path], settings: Optional[Union[str, Path]]
 
     Args:
         graph: The graph's file.
-        settings: Its settings file; ``None`` is ``<graph>.settings.yaml`` beside it.
+        settings: Its settings file kept elsewhere; ``None`` is the one the graph's ``include:`` line names (none:
+            no setting is read, and ``settings_file`` is where a first one goes).
     """
     graph, file = _files(graph, settings)
     declared = _declared(graph)
-    entries, refused = read_settings(file.read_text(), file, declared, graph.stem) if file.is_file() else ([], [])
+    read = _applied(graph, settings) and file.is_file()
+    entries, refused = read_settings(file.read_text(), file, declared, graph.stem) if read else ([], [])
     if refused:
         raise SettingsError("\n".join(message for message, _loc in refused))
     return {
@@ -205,15 +217,17 @@ def run_graph(
         params: Values for this run alone, each named as a line of the settings file is (``flow.<step>.op.<param>``,
             ``<key>.<param>``, ``<Class>.<param>``, a bare ``<param>`` one node alone has). They win over the
             settings file and are never written. A name that is none of the graph's settings is a ``SettingsError``.
-        settings: The settings file; ``None`` is ``<graph>.settings.yaml`` beside the graph, applied when it is there.
+        settings: The settings file kept elsewhere; ``None`` is the one the graph's ``include:`` line names.
         until: A node to pause BEFORE, named as the graph names it.
     """
     graph, file = _files(graph, settings)
+    applied = _applied(graph, settings)
     if params:
-        text = _with(file.read_text() if file.is_file() else "", _declared(graph), params, graph, file)
+        held = file.read_text() if applied and file.is_file() else ""
+        text = _with(held, _declared(graph), params, graph, file)
         built = load_graph(graph, file, text=text)
     else:
-        built = load_graph(graph, file)
+        built = load_graph(graph, file if applied else None)
     through, prefix = _runs_through(built, graph)
     run = GraphRun(graph, Tracer(through, where=str(graph) if not prefix else f"{graph}:{prefix[:-1]}"), prefix)
     run.tracer.run(_record(record, graph), until=None if until is None else run.engine_name(until))
@@ -238,7 +252,9 @@ def set_setting(
     graph: Union[str, Path], key: str, value: Any, *, settings: Optional[Union[str, Path]] = None
 ) -> Path:  # value: any YAML value
     """Set one setting of the graph in its settings file — its line replaced where it is, else appended — and answer
-    the file. The graph itself is never written.
+    the file. The graph's own file is written only to name its settings file in its last line (``include:``,
+    ``flow.settings.write_settings``), and only for the file it keeps beside it: a settings file named here, kept
+    elsewhere, is written alone.
 
     The graph is loaded with the new line before the file is written: a name that is none of the graph's settings
     (``SettingsError``) and a value the node's class refuses (confluid's own error) change nothing.
@@ -247,12 +263,16 @@ def set_setting(
         graph: The graph's file.
         key: The setting, named as a line of the settings file is.
         value: Its value.
-        settings: The settings file; ``None`` is ``<graph>.settings.yaml`` beside the graph.
+        settings: The settings file kept elsewhere; ``None`` is the one the graph includes, else
+            ``<graph>.settings.yaml`` beside it.
     """
     graph, file = _files(graph, settings)
     text = _with(file.read_text() if file.is_file() else "", _declared(graph), {key: value}, graph, file)
     load_graph(graph, file, text=text, solidify=False)
-    file.write_text(text)
+    if settings is None:
+        write_settings(graph, text, file)
+    else:
+        file.write_text(text)
     return file
 
 

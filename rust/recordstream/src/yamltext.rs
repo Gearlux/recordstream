@@ -749,12 +749,20 @@ pub(crate) fn cut_entry_edit(
 
 /// The 0-based line a new top-level key goes on to stand directly ABOVE the top-level key `key`
 /// (`top_key_line`): above the comment lines at the left edge directly over it, unless it is the
-/// first key.
-pub(crate) fn top_key_line(text: &str, root: &Node, key: &str) -> Option<usize> {
+/// first key. `last`: above the LAST of several `key` (`include:` may be written more than
+/// once, each pasted where it stands).
+pub(crate) fn top_key_line(text: &str, root: &Node, key: &str, last: bool) -> Option<usize> {
     let pairs = root.pairs()?;
-    let found = pairs
+    let mut places = pairs
         .iter()
-        .position(|(name, _)| name.scalar() == Some(key))?;
+        .enumerate()
+        .filter(|(_, (name, _))| name.scalar() == Some(key))
+        .map(|(at, _)| at);
+    let found = if last {
+        places.next_back()?
+    } else {
+        places.next()?
+    };
     let mut line = first_line(text, &pairs[found].0);
     if found == 0 {
         return Some(line);

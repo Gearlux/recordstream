@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use confluid::configurable;
-use recordstream::{Error, Graph, Op, Record, Source, Stream, Value};
+use recordstream::{session, Error, Graph, Op, Record, Source, Stream, Value};
 
 /// Multiply the record's `value`.
 #[configurable(name = "tests.Times", implements(recordstream::Op))]
@@ -167,16 +167,116 @@ fn the_steps_are_named_as_the_file_names_them_with_their_classes() {
     assert_eq!(graph.class_of("nowhere"), None);
 }
 
-/// `TestRunningAGraphOnARecord.test_the_settings_file_beside_the_graph_applies`
+/// `test_flow_settings.py::TestAGraphNamesItsSettingsFile.test_the_graph_file_alone_loads_with_its_settings`
 #[test]
-fn the_settings_file_beside_the_graph_applies() {
+fn the_settings_file_the_graph_includes_applies() {
     let dir = folder();
-    let graph = write(&dir, "sum.yaml", FLOW_TEXT);
+    let graph = write(
+        &dir,
+        "sum.yaml",
+        &format!("{FLOW_TEXT}include: sum.settings.yaml\n"),
+    );
     write(&dir, "sum.settings.yaml", "flow.then.op.amount: 10.0\n");
     assert_eq!(
         value(&mut Graph::load(&graph).unwrap(), 3.0),
         (3.0 * 2.0 + 10.0) * 2.0
     );
+}
+
+/// `test_flow_settings.py::TestAGraphNamesItsSettingsFile.test_a_settings_file_the_graph_does_not_name_is_not_read`
+#[test]
+fn a_settings_file_the_graph_does_not_name_is_not_read() {
+    let dir = folder();
+    let graph = write(&dir, "sum.yaml", FLOW_TEXT);
+    write(&dir, "sum.settings.yaml", "flow.then.op.amount: 10.0\n");
+    assert_eq!(
+        value(&mut Graph::load(&graph).unwrap(), 3.0),
+        (3.0 * 2.0 + 1.0) * 2.0
+    );
+}
+
+/// `TestRunningAGraphOnARecord.test_the_settings_file_the_graph_names_applies`
+#[test]
+fn the_settings_file_the_graph_names_applies_to_a_run() {
+    let dir = folder();
+    let graph = write(
+        &dir,
+        "sum.yaml",
+        &format!("{FLOW_TEXT}include: sum.settings.yaml\n"),
+    );
+    write(&dir, "sum.settings.yaml", "flow.then.op.amount: 10.0\n");
+    assert_eq!(run_value(&graph, &[]), (3.0 * 2.0 + 10.0) * 2.0);
+}
+
+/// `TestRunningAGraphOnARecord.test_a_settings_file_beside_the_graph_that_it_does_not_name_is_not_read`
+#[test]
+fn a_settings_file_beside_the_graph_that_it_does_not_name_is_not_read_by_a_run() {
+    let dir = folder();
+    let graph = write(&dir, "sum.yaml", FLOW_TEXT);
+    write(&dir, "sum.settings.yaml", "flow.then.op.amount: 10.0\n");
+    assert_eq!(run_value(&graph, &[]), (3.0 * 2.0 + 1.0) * 2.0);
+    // a run's own values are laid over nothing, never over the file the graph does not name
+    let params = [("flow.last.op.factor", Value::from(3.0))];
+    assert_eq!(run_value(&graph, &params), (3.0 * 2.0 + 1.0) * 3.0);
+}
+
+/// `TestDescribingAGraph.test_it_says_what_the_settings_file_sets`
+#[test]
+fn describe_says_what_the_settings_file_the_graph_names_sets() {
+    let dir = folder();
+    let graph = write(&dir, "sum.yaml", FLOW_TEXT);
+    assert_eq!(
+        session::describe_graph(&graph, None).unwrap()["set"],
+        serde_json::json!({})
+    );
+    write(
+        &dir,
+        "sum.settings.yaml",
+        "flow.first.op.factor: 3.0\namount: 5.0\n",
+    );
+    // a file the graph does not name is not read
+    assert_eq!(
+        session::describe_graph(&graph, None).unwrap()["set"],
+        serde_json::json!({})
+    );
+    write(
+        &dir,
+        "sum.yaml",
+        &format!("{FLOW_TEXT}include: sum.settings.yaml\n"),
+    );
+    assert_eq!(
+        session::describe_graph(&graph, None).unwrap()["set"],
+        serde_json::json!({"flow.first.op.factor": 3.0, "flow.then.op.amount": 5.0})
+    );
+}
+
+/// `TestDescribingAGraph.test_a_settings_file_that_cannot_be_applied_is_refused_at_its_line`
+#[test]
+fn describe_refuses_a_settings_file_that_cannot_be_applied_at_its_line() {
+    let dir = folder();
+    let graph = write(
+        &dir,
+        "sum.yaml",
+        &format!("{FLOW_TEXT}include: sum.settings.yaml\n"),
+    );
+    let settings = write(&dir, "sum.settings.yaml", "flow.first.op.factr: 3.0\n");
+    let error = session::describe_graph(&graph, None)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.starts_with(&format!("{}:1:1: ", settings.display())),
+        "{error}"
+    );
+}
+
+/// The number `session::run_graph` leaves in the record of `{value: 3.0}`.
+fn run_value(graph: &Path, params: &[(&str, Value)]) -> f64 {
+    let mut record = Record::new();
+    record.insert("value".into(), Value::from(3.0));
+    let run = session::run_graph(graph, record, params, None, None).unwrap();
+    run.to_json()["result"][0]["value"]["value"]
+        .as_f64()
+        .unwrap()
 }
 
 /// `TestRunningAGraphOnARecord.test_a_settings_file_elsewhere_is_named`
@@ -249,11 +349,15 @@ fn a_value_that_names_no_setting_is_refused_naming_the_settings() {
     assert!(error.contains("flow.first.op.factor"), "{error}");
 }
 
-/// `TestDescribingAGraph.test_a_settings_file_that_cannot_be_applied_is_refused_at_its_line`
+/// `test_flow_settings.py::TestAGraphNamesItsSettingsFile.test_a_line_the_graph_does_not_declare_is_refused_in_the_file_it_names`
 #[test]
 fn a_settings_file_that_cannot_be_applied_is_refused_at_its_line() {
     let dir = folder();
-    let graph = write(&dir, "sum.yaml", FLOW_TEXT);
+    let graph = write(
+        &dir,
+        "sum.yaml",
+        &format!("{FLOW_TEXT}include: sum.settings.yaml\n"),
+    );
     let settings = write(&dir, "sum.settings.yaml", "flow.first.op.factr: 3.0\n");
     let error = refusal(Graph::load(&graph));
     assert!(
@@ -408,4 +512,145 @@ fn a_streams_ops_are_the_steps_named_by_their_place() {
     assert_eq!(loaded.step_names(), vec!["ops[0]", "ops[1]"]);
     assert_eq!(loaded.class_of("ops[1]"), Some("tests.Plus"));
     assert_eq!(value(&mut loaded, 1.5), 4.0);
+}
+
+// ------------------------------------------------------------------------------------------------
+// a graph names its settings file in its own last line
+// ------------------------------------------------------------------------------------------------
+
+/// `test_flow_session.py::TestSettingASetting.test_the_graph_gains_only_the_line_naming_its_settings_file`
+#[test]
+fn the_graph_gains_only_the_line_naming_its_settings_file() {
+    let dir = folder();
+    let graph = write(&dir, "sum.yaml", FLOW_TEXT);
+    session::set_setting(&graph, "flow.then.op.amount", &Value::from(10.0), None).unwrap();
+    session::set_setting(&graph, "flow.then.op.amount", &Value::from(11.0), None).unwrap();
+    assert_eq!(
+        fs::read_to_string(&graph).unwrap(),
+        format!("{FLOW_TEXT}include: sum.settings.yaml\n")
+    );
+    assert_eq!(
+        value(&mut Graph::load(&graph).unwrap(), 3.0),
+        (3.0 * 2.0 + 11.0) * 2.0
+    );
+}
+
+/// `test_flow_session.py::TestSettingASetting.test_a_settings_file_kept_elsewhere_leaves_the_graph_alone`
+#[test]
+fn a_settings_file_kept_elsewhere_leaves_the_graph_alone() {
+    let dir = folder();
+    let graph = write(&dir, "sum.yaml", FLOW_TEXT);
+    let host = dir.join("host");
+    fs::create_dir_all(&host).unwrap();
+    let elsewhere = host.join("sum.settings.yaml");
+    session::set_setting(
+        &graph,
+        "flow.then.op.amount",
+        &Value::from(10.0),
+        Some(&elsewhere),
+    )
+    .unwrap();
+    assert_eq!(fs::read_to_string(&graph).unwrap(), FLOW_TEXT);
+    assert_eq!(
+        fs::read_to_string(&elsewhere).unwrap(),
+        "flow.then.op.amount: 10.0\n"
+    );
+}
+
+/// `test_flow_graph.py::TestAnEdit.test_a_setting_is_written_to_the_settings_file_the_graph_names_in_its_last_line`
+#[test]
+fn a_setting_is_written_to_the_settings_file_the_graph_names_in_its_last_line() {
+    let dir = folder();
+    let graph = write(&dir, "sum.yaml", FLOW_TEXT);
+    let settings = dir.join("sum.settings.yaml");
+    let answer = session::set_param(&graph, "then", "amount", &Value::from(7.0)).unwrap();
+    assert_eq!(
+        answer["files"],
+        serde_json::json!([settings.to_string_lossy(), graph.to_string_lossy()])
+    );
+    assert_eq!(
+        fs::read_to_string(&settings).unwrap(),
+        "flow.then.op.amount: 7.0\n"
+    );
+    assert_eq!(
+        fs::read_to_string(&graph).unwrap(),
+        format!("{FLOW_TEXT}include: sum.settings.yaml\n")
+    );
+    // named once: a second setting changes the settings file alone
+    let answer = session::set_param(&graph, "then", "amount", &Value::from(8.0)).unwrap();
+    assert_eq!(
+        answer["files"],
+        serde_json::json!([settings.to_string_lossy()])
+    );
+}
+
+/// `test_flow_graph.py::TestAnEdit.test_a_node_added_goes_above_the_line_naming_the_settings_file`
+/// (the line written here: the crate's settings of a document without a flow are its steps')
+#[test]
+fn a_node_added_goes_above_the_line_naming_the_settings_file() {
+    let dir = folder();
+    write(&dir, "numbers.settings.yaml", "");
+    let graph = write(
+        &dir,
+        "numbers.yaml",
+        "numbers: !class:tests.Count {stop: 3}\n\
+         stream: !class:recordstream.core.stream.Stream\n  source: !ref:numbers\n\
+         include: numbers.settings.yaml\n",
+    );
+    session::add_node(&graph, "tests.Count", &[]).unwrap();
+    let text = fs::read_to_string(&graph).unwrap();
+    assert!(
+        text.ends_with("count: !class:tests.Count {}\ninclude: numbers.settings.yaml\n"),
+        "{text}"
+    );
+}
+
+/// `test_flow_settings.py::TestAGraphNamesItsSettingsFile.test_the_base_the_graph_and_its_settings_each_win_where_they_stand`
+#[test]
+fn the_base_the_graph_and_its_settings_each_win_where_they_stand() {
+    let dir = folder();
+    write(&dir, "common.yaml", "flow.then.op.amount: 100.0\n");
+    let own = FLOW_TEXT.replace(
+        "op: !class:tests.Plus {}",
+        "op: !class:tests.Plus {amount: 1.0}",
+    );
+    let graph = write(&dir, "sum.yaml", &format!("include: common.yaml\n{own}"));
+    // the graph's own line overrides the base
+    assert_eq!(
+        value(&mut Graph::load(&graph).unwrap(), 3.0),
+        (3.0 * 2.0 + 1.0) * 2.0
+    );
+    session::set_setting(&graph, "flow.then.op.amount", &Value::from(10.0), None).unwrap();
+    assert_eq!(
+        fs::read_to_string(&graph).unwrap(),
+        format!("include: common.yaml\n{own}include: sum.settings.yaml\n")
+    );
+    // the settings, included last, override both
+    assert_eq!(
+        value(&mut Graph::load(&graph).unwrap(), 3.0),
+        (3.0 * 2.0 + 10.0) * 2.0
+    );
+}
+
+/// `test_flow_graph.py::TestAnEdit.test_a_node_added_to_a_graph_including_a_base_first_goes_above_its_last_include`
+#[test]
+fn a_node_added_to_a_graph_including_a_base_first_goes_above_its_last_include() {
+    let dir = folder();
+    write(&dir, "base.yaml", "numbers.stop: 2\n");
+    write(&dir, "numbers.settings.yaml", "");
+    let graph = write(
+        &dir,
+        "numbers.yaml",
+        "include: base.yaml\n\
+         numbers: !class:tests.Count {stop: 3}\n\
+         stream: !class:recordstream.core.stream.Stream\n  source: !ref:numbers\n\
+         include: numbers.settings.yaml\n",
+    );
+    session::add_node(&graph, "tests.Count", &[]).unwrap();
+    let text = fs::read_to_string(&graph).unwrap();
+    assert!(text.starts_with("include: base.yaml\n"), "{text}");
+    assert!(
+        text.ends_with("count: !class:tests.Count {}\ninclude: numbers.settings.yaml\n"),
+        "{text}"
+    );
 }

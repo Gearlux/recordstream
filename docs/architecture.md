@@ -3942,3 +3942,51 @@ order are built again.
 **What you may change.** The fallbacks, the marker's further keys. Not: a folder deleted that this step did not make,
 a linked file written into, a done check of the processor's own, a done check tied to a sink. Pins: `tests/test_in_place_runs.py`. Usage:
 [workflow.md](workflow.md#a-run-that-writes-a-dataset-in-place-clonefolder-skipdone).
+
+## 71. A graph names its settings file in its own last line (`include:`; `flow.settings.write_settings`)
+
+**Context.** §52 kept a person's values in `<graph>.settings.yaml` beside the graph and NEVER in it; every host then
+joined the two by the naming rule (`composed`, held), and §64 taught `recordstream run` the same rule. The graph file
+alone was therefore not the document a host ran: plain confluid read `root: ""` where the dataset's page read a
+folder, and only a program that knew the rule could run it. The owner ruled it application logic to know, and asked
+(2026-12-10) for the graph to say it with an include statement.
+
+**Decision.**
+
+- **The graph names its settings file**, in its own LAST top-level line: confluid's `include: <graph>.settings.yaml`,
+  relative to the graph's folder. Last, because confluid pastes an include where it stands: each setting wins over
+  what the graph spells, with no rule of ours. `include_settings` adds it (after the files an `include:` written last
+  names; after a graph that includes a base FIRST, as an `include:` line of its own — confluid reads a mapping's
+  `include:` more than once, each where it stands, confluid's record 45 — never by moving the base's line, which
+  would change what wins);
+  `included_settings` reads it; `write_settings` writes the settings file and the line together.
+- **Nothing finds a settings file by its name any more.** `load_graph(graph)` follows the line (checking each line of
+  that file first, §52) and then loads the graph file alone; `settings_texts`, `Graph.settings_path` and
+  `session._files` read what the graph names; `recordstream run` lays nothing over the graph (`_settings_beside`
+  removed). A file beside a graph that does not name it is no part of it.
+- **A settings file kept elsewhere stays explicit.** A host that keeps the person's settings of a graph it must not
+  change (a shipped one) names that file to `load_graph(graph, settings)`, which lays it over the graph held
+  (`composed`) — the caller names it, so it is no rule to know.
+- **Writers keep the file and the line together.** The editor's setting edit carries the graph's line as part of the
+  same edit (a settings-only graph accepts it: it is the settings' own); a reset writes the file empty while the
+  graph names it (an included file that is not there is confluid's error, after a search of `~/.config`); a node the
+  editor adds goes above the line.
+
+**Rejected.**
+
+- The include FIRST in the graph: a setting would lose to every node after it.
+- Moving an `include:` that is not last to the end: it would change what wins in a graph that includes a base first
+  and overrides it after (the review's model graphs).
+- A check of the settings lines in `recordstream run`: it is the rule again under another name; a host that wants the
+  check calls `load_graph`.
+
+**Consequences.**
+
+- Every graph with a settings file was given the line (2026-12-10, in the workspaces and the repositories); three
+  generated review copies whose base `include:` comes first were given it once confluid read a second `include:`.
+- `recordstream run` on a graph whose settings file it does not name runs the graph as written.
+
+**What you may change.** The spelling of the name (relative to the graph). Not: a settings file found by its name, a
+line that is not last, a second way of joining a graph and its settings. Pins: `tests/test_flow_settings.py::
+TestAGraphNamesItsSettingsFile`, `tests/test_cli_settings.py`, `tests/test_flow_graph.py`, `tests/test_flow_session.py`.
+Usage: [settings.md](settings.md).
