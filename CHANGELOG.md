@@ -24,6 +24,8 @@ All notable changes to this project are documented here. The format follows
   run` no longer lays `<graph>.settings.yaml` over the graph by its name ([docs/settings.md](docs/settings.md)).
 
 ### Added
+- **An app asks a graph what its metrics come to and which read the truth where it is kept: `recordstream.folds`**
+  (`Folds`, `folded(ops, records)`, `kept_readers(ops)`).
 - **Shared names the apps used to spell for themselves.** `record_id.named_by(records)` (what names a stream's
   records), `views.default_view(record)` and `views.layer_shown(overlay, switched)`, `flow.settings.declared(graph)`
   (a graph's app block over its own nodes), `flow.session.runs_through(built, graph)` and

@@ -224,6 +224,9 @@ Each is a record of `docs/architecture.md`, by number.
   `remove_step`, `add_node`, `add_wire`, `remove_wire`, `move_member`, `rename_node`;
   `tests/test_flow_session_edits.py`) each open a `Graph`, make ONE of its edits, `write()` and answer
   `{node, files}` as plain JSON — no rule of their own, `Graph`'s errors unchanged.
+- **What an app asks of the ops it ran (`folds.py`, `tests/test_folds.py`):** `folded(ops, records)` folds the
+  numbers of every op that `Folds` (`produces` + `fold(rows)`) over the records the app keeps, running nothing;
+  `kept_readers(ops)` names the ops reading their `truth` entry inside a `Derive`, which a truth edit does not rerun.
 - **A pane over one box (§72, `flow/box.py`, `tests/test_flow_box.py`):** the graph states where the box goes,
   `app: box: {y: [low, high], x: [low, high]}`, and how far an identifying pane grows it,
   `app: grow: {step, max, named, refused}`. `box_fill` reads the block and `fill` writes the pairs into every node
