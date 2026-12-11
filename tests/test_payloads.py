@@ -20,8 +20,8 @@ from recordstream.payloads import (
     Scatter,
     Series,
     Table,
-    payload_from_json,
     label_key,
+    payload_from_json,
     payload_json,
 )
 

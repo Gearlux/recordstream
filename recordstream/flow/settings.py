@@ -506,11 +506,7 @@ def _include_pairs(text: str) -> Tuple[YamlText, Optional[yaml.MappingNode], Lis
     root = parsed.root if text.strip() else None
     if not isinstance(root, yaml.MappingNode):
         return parsed, None, []
-    pairs = [
-        (key, value)
-        for key, value in root.value
-        if isinstance(key, yaml.ScalarNode) and key.value == INCLUDE_KEY
-    ]
+    pairs = [(key, value) for key, value in root.value if isinstance(key, yaml.ScalarNode) and key.value == INCLUDE_KEY]
     return parsed, root, pairs
 
 

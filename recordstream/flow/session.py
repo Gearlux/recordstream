@@ -40,11 +40,12 @@ from recordstream.flow.settings import (
     SettingField,
     SettingsError,
     declared_settings,
+    included_settings,
     load_graph,
     read_settings,
 )
 from recordstream.flow.settings import set_setting as _set_line
-from recordstream.flow.settings import included_settings, setting_nodes, settings_path, write_settings
+from recordstream.flow.settings import setting_nodes, settings_path, write_settings
 from recordstream.flow.trace import Tracer
 from recordstream.items import Record
 

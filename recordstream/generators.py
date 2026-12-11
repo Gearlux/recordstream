@@ -144,9 +144,7 @@ def generator_sources() -> List[Tuple[str, type]]:
 
     def owner(cls: type) -> str:
         parts = cls.__module__.split(".")
-        shared = [
-            (sum(1 for _ in _common(parts, name.split("."))), package) for package, name in modules if name
-        ]
+        shared = [(sum(1 for _ in _common(parts, name.split("."))), package) for package, name in modules if name]
         best = max(shared, default=(0, ""))
         return best[1] if best[0] else ""
 

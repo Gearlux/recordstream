@@ -562,6 +562,7 @@ class TestTheMemoryGuard:
     def test_a_reserve_asked_higher_than_the_machines_own_changes_nothing(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        monkeypatch.setattr(processing, "measure", _costs())  # this process's own peak would be read as a record's
         monkeypatch.setattr(processing, "read_memory", _machine(3))
         with _logged("WARNING") as seen:
             sink = _run(2, source=IndexedRecords(count=4), reserve_request=lambda: 8 * GB)

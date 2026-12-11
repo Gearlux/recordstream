@@ -1,7 +1,7 @@
 """Dataset summaries — a fold over a dataset's records that answers a payload (``recordstream.summaries``)."""
 
 import json
-from typing import Any, Collection, Dict, Iterator, List
+from typing import Any, Collection, Dict, Iterator, List, cast
 
 import numpy as np
 import pytest
@@ -236,9 +236,9 @@ class TestAnEntryTheGraphsContractDeclares:
             name="pictures",
             outputs={"stream": "Stream"},
             optional_records={"boxes": "Boxes", "label": "Label"},
-            delivered={"stream": Stream(source=_Source([{}, {}, {}]), class_names=class_names)},
+            delivered={"stream": Stream(source=cast(Any, _Source([{}, {}, {}])), class_names=class_names)},
         )
-        return root.stream()
+        return cast(Stream, root.stream())
 
     def test_its_classes_are_counted_as_none(self) -> None:
         stream = self._nothing_labelled(CLASSES)

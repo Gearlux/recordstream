@@ -22,7 +22,7 @@ Example::
 import inspect
 import json
 import sys
-from typing import Any, Dict
+from typing import Any
 
 from confluid import collect_report
 from confluid.report import ConfigurationReport

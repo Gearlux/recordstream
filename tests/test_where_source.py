@@ -119,7 +119,8 @@ class TestCombined:
         assert kept(archive, where) == ["BTE/BTE/Case0.scp", "LTE/LTE_Long/Case1.scp"]
 
     def test_no_condition_keeps_every_record_and_reads_none(self, archive: _Archive) -> None:
-        for where in (None, {}):
+        empty: Dict[str, Any] = {}
+        for where in (None, empty):
             source = WhereSource(source=archive, where=where)
             assert len(source) == 6
         assert archive.reads == []

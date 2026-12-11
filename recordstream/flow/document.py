@@ -3788,9 +3788,9 @@ class Graph:
     def reset_settings(self) -> bool:
         """Every setting back to the value the graph itself gives its node: the settings file emptied as ONE edit,
         held until Save — which then writes it empty while the graph's ``include:`` line names it, else removes it
-        (:meth:`_write`) — and undone like any other edit. Answers whether the settings held anything to reset (``False`` changes
-        nothing). Refused, changing nothing, when the graph without its settings gains a problem (the edit's own
-        check)."""
+        (:meth:`_write`) — and undone like any other edit. Answers whether the settings held anything to reset
+        (``False`` changes nothing). Refused, changing nothing, when the graph without its settings gains a problem (the
+        edit's own check)."""
         self._fresh_settings()
         key = self.settings_path.resolve()
         current = self._text_of(key) if key in self._texts or key.is_file() else ""

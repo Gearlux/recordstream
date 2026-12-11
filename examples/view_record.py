@@ -14,7 +14,7 @@ Shows what a viewer asks of a dataset and of one of its records:
 Runs end-to-end with no external data.
 """
 
-from typing import Optional
+from typing import Optional, Tuple, Union
 
 import numpy as np
 from confluid import configurable
@@ -53,7 +53,7 @@ class StripView(View):
     def draws(cls, field: Field) -> bool:
         return field.shape is not None and len(field.shape) == 1
 
-    def render(self, record: Record, *, size: Optional[int] = None) -> Raster:
+    def render(self, record: Record, *, size: Optional[Union[int, Tuple[int, int]]] = None) -> Raster:
         strip = np.asarray(record[self.entry], dtype=np.float32).reshape(1, -1)
         return Raster(data=strip, kind="values", low=float(strip.min()), high=float(strip.max()))
 

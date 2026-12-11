@@ -7,7 +7,7 @@ over it.
 """
 
 import io
-from typing import Any, Tuple
+from typing import Any, Tuple, cast
 
 import numpy as np
 import pytest
@@ -137,7 +137,9 @@ class TestEachBoxIsItsTypesColour:
     PIXELS = np.zeros((40, 80, 3), dtype=np.uint8)
 
     def _at(self, *boxes: Boxes, x: int = 0, y: int = 0) -> Tuple[int, int, int]:
-        return _read(picture(Image(self.PIXELS), boxes=list(boxes))).convert("RGB").getpixel((x, y))
+        return cast(
+            Tuple[int, int, int], _read(picture(Image(self.PIXELS), boxes=list(boxes))).convert("RGB").getpixel((x, y))
+        )
 
     def test_two_types_in_one_set_are_two_colours_and_a_type_two_sets_hold_is_one(self) -> None:
         from recordstream.payloads import Overlay, Raster

@@ -361,7 +361,9 @@ class TestAGraphNamesItsSettingsFile:
             "include: [common.yaml, top.settings.yaml]\n"
         )
 
-    def test_a_graph_that_includes_a_base_first_names_its_settings_in_a_last_line_of_its_own(self, tmp_path: Path) -> None:
+    def test_a_graph_that_includes_a_base_first_names_its_settings_in_a_last_line_of_its_own(
+        self, tmp_path: Path
+    ) -> None:
         """PRO: the base stays first, overridden by the graph's own lines; the settings come last and win over both.
         CON: the base's include is not touched."""
         text = "include: common.yaml\n" + TOP_TEXT
