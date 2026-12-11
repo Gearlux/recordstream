@@ -166,7 +166,7 @@ heat.rgb("magma")                             # (48, 64, 3) uint8, coloured over
 | `data` | `(H, W, 3)` uint8 for a picture in colour; `(H, W)` uint8 for a picture of one plane; `(H, W)` float32 for values. Row 0 is the top row. |
 | `kind` | `picture`, or `values`: one plane of numbers that are neither `uint8` nor yes/no |
 | `x`, `y` | an `Axis` each: `label`, `unit`, `start`, `step` — in the stored picture's pixels |
-| `low`, `high` | the lowest and highest finite value of the whole plane; `None` for a picture in colour |
+| `low`, `high` | the range the values are read over: the `Image`'s stated `low` / `high`, else the lowest and highest finite value of the whole plane; `None` for a picture in colour |
 | `overlays` | what lies on the picture: sets of boxes and masks, in the record's order |
 
 `ImageView` has two settings:
@@ -244,6 +244,9 @@ tile.y                     # Axis(label='y', unit='px', start=12.0, step=0.125)
 - The part is the WHOLE picture resampled over it, so the cells at its edge read the pixels beyond it and two
   neighbouring parts meet without a seam.
 - A part of values keeps the whole picture's `low` and `high`: every part of one picture is on one colour scale.
+- A picture may state the range its values are meant to be read over — a measured noise floor as `low`, say:
+  `Image(plane, low=-70.0)`. A stated end is the raster's `low` / `high` for the whole picture, every part and every
+  smaller copy; an end left unset is the plane's own lowest or highest finite value.
 - The axes say which part the cells cover, so `x.cell()` and `y.cell()` find a box in it as on any smaller raster.
 
 An extent with no area, or reaching outside the picture, is refused; the picture's size is the `raster` of its

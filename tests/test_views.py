@@ -868,3 +868,56 @@ class TestTheViewsOfAnEntryWithTheirSettings:
         from recordstream.views import describe_views
 
         json.dumps(describe_views({"image": Field(type="Image", raster=(4, 4))}))
+
+
+class TestAPictureStatesTheRangeItIsReadOver:
+    """``Image(low=, high=)``: the range a plane's values are meant to be read over. A stated end is the raster's
+    ``low`` / ``high`` for the whole picture, a part and a smaller copy alike; an unset end is the plane's own."""
+
+    @staticmethod
+    def _plane() -> Any:
+        plane = np.linspace(-90.0, -10.0, 40 * 60, dtype=np.float32).reshape(40, 60)
+        plane[0, 0] = np.nan
+        return plane
+
+    def test_stated_ends_are_carried_through_every_render(self) -> None:
+        from recordstream.items import Image
+        from recordstream.views import ImageView
+
+        record = {"image": Image(self._plane(), low=-70.0, high=-20.0)}
+        view = ImageView(entry="image")
+        for raster in (
+            view.render(record),
+            view.render(record, size=16),
+            view.render(record, extent=(10.0, 5.0, 30.0, 25.0)),
+            view.render(record, size=(8, 8)),
+            view.held(record).render(extent=(0.0, 0.0, 20.0, 20.0)),
+        ):
+            assert (raster.low, raster.high) == (-70.0, -20.0)
+
+    def test_one_stated_end_keeps_the_planes_own_other_end(self) -> None:
+        from recordstream.items import Image
+        from recordstream.views import ImageView
+
+        raster = ImageView(entry="image").render({"image": Image(self._plane(), low=-70.0)})
+        assert raster.low == -70.0
+        assert raster.high == pytest.approx(-10.0)
+
+    def test_unset_ends_are_the_planes_lowest_and_highest_finite_value(self) -> None:
+        from recordstream.items import Image
+        from recordstream.views import ImageView
+
+        plane = self._plane()
+        for raster in (
+            ImageView(entry="image").render({"image": Image(plane)}),
+            ImageView(entry="image").render({"image": Image(plane)}, extent=(10.0, 5.0, 30.0, 25.0)),
+        ):
+            assert raster.low == pytest.approx(float(np.nanmin(plane)))
+            assert raster.high == pytest.approx(-10.0)
+
+    def test_the_ends_survive_numpy_operations(self) -> None:
+        from recordstream.items import Image
+
+        image = Image(self._plane(), low=-70.0, high=-20.0)
+        cut = image[2:10]
+        assert (cut.low, cut.high) == (-70.0, -20.0)

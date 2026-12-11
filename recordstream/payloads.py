@@ -181,9 +181,10 @@ class Raster:
         kind: ``picture`` or ``values`` (:data:`RasterKind`).
         x: The axis along the columns.
         y: The axis along the rows, growing downward.
-        low: The lowest finite value of the WHOLE plane the raster was drawn from — also when ``data`` is a
-            smaller copy of it. ``None`` for a picture in colour.
-        high: The highest finite value, as ``low``.
+        low: The low end of the range the values are read over: the item's stated one (``Image.low``), else the lowest
+            finite value of the WHOLE plane the raster was drawn from — also when ``data`` is a smaller copy of it.
+            ``None`` for a picture in colour.
+        high: The high end, as ``low`` (``Image.high``, else the highest finite value).
         overlays: What lies on the raster: sets of boxes and masks, in the record's order.
     """
 

@@ -180,10 +180,19 @@ class NDArrayItem(np.ndarray):
 
 @register_item
 class Image(NDArrayItem):
-    """An image array. ``layout`` is ``"HWC"`` (numpy convention, default) or ``"CHW"``."""
+    """An image array.
 
-    _item_attrs = ("layout",)
+    Attributes:
+        layout: ``"HWC"`` (numpy convention, default) or ``"CHW"``.
+        low: The low end of the range the values are meant to be read over — e.g. a measured noise floor; unset, the
+            plane's own lowest finite value.
+        high: The high end, as ``low``; unset, the plane's own highest finite value.
+    """
+
+    _item_attrs = ("layout", "low", "high")
     layout: str = "HWC"
+    low: Optional[float] = None
+    high: Optional[float] = None
 
 
 @register_item

@@ -34,10 +34,19 @@ class TestDefaultCodec:
     def test_array_item_round_trip(self) -> None:
         img = Image(np.arange(12, dtype=np.float32).reshape(2, 2, 3), layout="CHW")
         enc = encode_item(img)
-        assert enc.type_name == "Image" and enc.attrs == {"layout": "CHW"}
+        assert enc.type_name == "Image" and enc.attrs == {"layout": "CHW", "low": None, "high": None}
         back = decode_item(enc)
         assert isinstance(back, Image) and back.layout == "CHW"
         assert np.array_equal(np.asarray(back), np.asarray(img))
+
+    def test_an_image_stored_before_it_could_state_its_range_reads_with_none(self) -> None:
+        """An Image written when ``layout`` was its only attribute reads back, its ``low`` / ``high`` unset."""
+        img = Image(np.zeros((2, 2), dtype=np.float32), low=-70.0)
+        enc = encode_item(img)
+        assert enc.attrs["low"] == -70.0 and decode_item(enc).low == -70.0
+        old = type(enc)(type_name="Image", payload=enc.payload, attrs={"layout": "HWC"})
+        back = decode_item(old)
+        assert (back.low, back.high) == (None, None)
 
     def test_wrapper_item_round_trip(self) -> None:
         blob = _IoBlob(np.ones(4), rate=48000.0)

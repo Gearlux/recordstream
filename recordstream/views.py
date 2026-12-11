@@ -406,7 +406,12 @@ class ImageView(View):
         if array.ndim == 2:
             if array.dtype != np.uint8:  # measured numbers: kept as numbers
                 kind, data = "values", array.astype(np.float32, copy=False)
-            ends = _extremes(data)
+            own = _extremes(data)
+            stated = (getattr(record[name], "low", None), getattr(record[name], "high", None))
+            ends = (
+                own[0] if stated[0] is None else float(stated[0]),
+                own[1] if stated[1] is None else float(stated[1]),
+            )
         fields = describe_record(record, picture=self.picture)
         return HeldPicture(record=record, name=name, data=data, kind=kind, ends=ends, fields=fields)
 
