@@ -36,11 +36,6 @@ All notable changes to this project are documented here. The format follows
 - **A grouped split.** `DatasetSplit(group="provenance.pack_id")` keeps the records of one group — an entry, or a
   field of one — in ONE part: the windows of one recording never land in train and val both. Shares are counted
   in records; with `balance` every class is shared out in whole groups (`docs/sources.md`).
-- **Generators: `GeneratorSource` and the `recordstream.generators` entry point.** A source that MAKES its records
-  subclasses `GeneratorSource` (`count` records, record `i` made from `seed` and `i`); a package declares a module
-  under `recordstream.generators` whose folder holds its GENERATOR GRAPHS — complete graphs, first line
-  `# generator graph: <title> — <description>` — and whose import imports its generator sources.
-  `generator_graphs()` and `generator_sources()` list them for any app (`recordstream/generators.py`).
 - **A sink may write only what changed: `KeepAsRead` and `DatasetStorage.as_read`.** `KeepAsRead(entry="as_read")`
   keeps the record as read, a shallow copy, under its entry; `as_read_changes(record, entry)` answers the entries
   made or replaced since (another object) and those taken away. A sink that writes only what changed names the entry
