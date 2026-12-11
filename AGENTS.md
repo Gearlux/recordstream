@@ -22,8 +22,8 @@ A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record m
 | data model | `items.py`, `io.py` (the codec), `dispatch.py`, `transform.py` (`Transform`, `Pipeline`), `algorithm.py`, `frames.py`, `quantity.py`, `exceptions.py`, `_compat.py` |
 | engine | `core/` (`families` → `mapstyle` → `wrappers` → `stream`), `flow/` (`steps` → `parse` → `execute` → `graph`; `subgraph`, `trace`, `picture`; a graph's settings file: `settings`, `yamltext`, `classes`; its model and edits: `document`; a graph on one record: `session`), `compute.py` (kernels, backends, tracks) |
 | ops | `ops/`: `numpy`, `image`, `torch`, `target`, `structure`, `formula`, `formats` (`ReadFile`), `contract`, `predict`, `sink`, `debug`, `augmentations` (the albumentations transforms registered as augmentation steps); composing: `configure`, `enable`, `random_apply`, `parallel`, `derive` |
-| sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `repeat`, `identified`, `picked`, `tagged`; `draws.py`; `formats.py` (the file-format registry) |
-| storage | `storage/`: `base`, `hdf5`, `zarr`, `directory`, `grouped_files`, `query`, `cache`, `derived`, `tags` |
+| sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `where`, `repeat`, `identified`, `picked`, `selected`, `tagged`; `draws.py`; `formats.py` (the file-format registry); `generators.py` (`GeneratorSource`, the generator graphs and sources packages ship, `recordstream.generators`) |
+| storage | `storage/`: `base`, `hdf5`, `zarr`, `directory`, `selected`, `grouped_files`, `query`, `cache`, `derived`, `tags` |
 | batching | `collate.py`, `batch.py` (read-back), `keras.py`, `loaders.py` |
 | boundaries | `projection.py`, `uri.py`, `record_id.py`, `parts.py` (+ `graphs/box.yaml`), `labels.py`, `outputs.py`, `predictions.py` |
 | drawing | `describe.py`, `payloads.py` (`Raster`, `Overlay`, `Series`, `Scatter`, `Table`), `views.py` (`ImageView`), `summaries.py` |
@@ -47,19 +47,22 @@ Each is a record of `docs/architecture.md`, by number.
   · §21 `Algorithm` · §20 `ToTensor` converts only · §6 every knob is a declared parameter.
 - Engine: §3 the graph is the execution model · §5 callable wrappers live in `core` · §12 `core` and `flow` are
   layered · §23 subgraphs · §22 `Tracer` · §15 `RecordContract` · §16 `check_chain` · §50 compute backends · §52 a graph's
-  settings file.
+  settings file · §71 the graph names it.
 - Discovery: §4 callable ↔ string, passive introspection · §11 the module path is the contract · §25 categories.
 - Batching and models: §2 the collate registry · §10 `recordstream.keras` · §9 torch is an extra · §8b the model
   boundary · §30 a missing device falls back · §39 the score cut is its own step · §51 raw output, taps, `forward`.
 - Sources: §13 dataset identity · §17 a format answers from metadata · §18 view sources forward a key-restricted
-  walk · §19 cheap chains and twins · §61 `FilterSource`, a walk over a twin · §24 draws · §29 `Quantity` · §31
+  walk · §19 cheap chains and twins · §61 `FilterSource`, a walk over a twin · §68 `WhereSource`, conditions combined · §24 draws · §29 `Quantity` · §31
   `DifferenceSource` · §33 `FileSelection` · §34 grouped files · §26, §27, §63 a graph root's record entries, optional
   slots and view.
 - Ids, parts, stores: §35 record ids · §41 a file under a named root · §40 a box's id · §47 `box_of` · §48 parts
-  · §36 `DerivedStore` · §43 a kept value is on disk when put · §45 `MadeFrom` · §49 tags.
+  · §36 `DerivedStore` · §69 `SelectedRecordsSink`, a run that keeps records writes their ids · §43 a kept value is on disk when put · §45 `MadeFrom` · §49 tags.
 - Runnables: §7 `@entrypoint` is the dispatch table · §8a the autograd flag · §28 a dataset run on workers · §32
-  a workflow is planned before it runs · §64 a run keeps its own status, a graph runs with its settings · §65 `RepeatSource`,
-  an op's `role` · §66 library transforms registered as steps.
+  a workflow is planned before it runs · §70 a run writes a dataset in place · §64 a run keeps its own status, a graph runs with its settings · §65 `RepeatSource`,
+  an op's `role` · §66 library transforms registered as steps · §67 `PipelineFile`: a flow document on disk as one
+  op, a setting read only by `!ref:`; a graph DRAWS its file's steps inside the step with the use's settings
+  (`Model.read_only`: that file) and refuses every edit there — the pipeline is changed where it is kept
+  (`tests/test_pipeline_file.py::TestItsInsideInAGraph`).
 - Rust: §54 the crate follows the Python kernel, name by name and word by word · §55 a graph file, its ops built by
   confluid's registry · §56 the graph tools serve from Rust, the program a domain crate's · §57 a node is drawn
   from what its class declares · §58 a graph's model in Rust, kinds from categories and sockets from Rust types ·
@@ -167,8 +170,15 @@ Each is a record of `docs/architecture.md`, by number.
   positional steps. Fan-out, fan-in and cross-step values are step grammar (`from:` / `merge_from:` / `bind:`),
   never ops; `from:` names an earlier step. The linear fast path must match the general path. A branchy graph has
   no flat spelling (`to_stream()` raises). Never reintroduce a lowering pass or a context/cell plane.
-- An `EXPANDS = True` op forks the remaining steps per child, depth-first; the pipeline is then iterable-only and
-  `run_steps` raises rather than drop siblings (`tests/test_typed_flow.py::TestExpandingSteps`).
+- **What kind of op it is, is its base class, never a class attribute the engine or a host looks for**
+  (`tests/test_filter_expand_transforms.py`). An op that makes several records of one is an `ExpandTransform`: its
+  `expand(record)` answers them, its `expands` whether it does — per instance where its settings decide (`Subgraph`,
+  a model stage read `per` sample) — and a stand-in for an op (the tracer's probe) is asked as the op it names as
+  `__wrapped__`. It forks the remaining steps per child, depth-first; the pipeline is then iterable-only and
+  `run_steps` raises rather than drop siblings (`tests/test_typed_flow.py::TestExpandingSteps`). An op that keeps
+  or drops a record and changes none is a `FilterTransform` (its `keep(record)`; `FilterOp` is one), which a host
+  shows as filtering. The engine drops a `None` whatever op answers it
+  (`tests/test_op_families.py::TestFilterDropRoutes`).
 - **Layering (§12, `tests/test_module_layout.py`):** imports run one way inside `core/` and `flow/`; `flow.execute`
   imports `core.families` at module level, `core.stream` imports `flow` only inside function bodies. Private names
   re-exported by `core/__init__.py` stay out of `__all__`. Monkeypatch the module that USES a symbol.
@@ -183,8 +193,10 @@ Each is a record of `docs/architecture.md`, by number.
   before any node runs. Its picture (`flow/picture.py`, `tests/test_trace_picture.py`) asks a stricter question of
   its own and draws through `ops.image.value_to_image` — never a second renderer, and not through `ImageView`.
 - **`Subgraph` (§23, `tests/test_subgraph.py`, `tests/test_trace_subgraph.py`):** the inside runs on the same
-  kernel, never flattened, never on its own executor. The parameter is `result`, never `outputs` (confluid
-  broadcasts a document's `outputs:`); `consumes` / `produces` / `flags` are derived on the lineage of `result`.
+  kernel, never flattened, never on its own executor. An expanding inner op makes it expand (it is an
+  `ExpandTransform`, its `expands` read off the inner ops); a subclass needing one record back says `ONE_RECORD`,
+  calls `run_one` and refuses one. The parameter is `result`, never `outputs` (confluid broadcasts a document's `outputs:`); `consumes` / `produces` /
+  `flags` are derived on the lineage of `result`.
   Every structural mistake the record lists is refused before the first record, naming the outer step and
   `file:line:col`. Inner nodes are `<step>/<inner>`, so a step name holds no `/`. Reuse is by copy, never YAML
   anchors or `!ref:`. Never import `subgraph.py` from `parse.py` or `core`; duck-type on `FLOW_SUBGRAPH`.
@@ -196,9 +208,10 @@ Each is a record of `docs/architecture.md`, by number.
   `measured` reads only the table `recordstream compute calibrate` wrote. A framework is imported inside an
   implementation or a probe; a package's kernels come by the entry-point group `recordstream.kernels`.
 - **A graph's settings file (§52, `flow/settings.py`, `tests/test_flow_settings.py`, [`docs/settings.md`](docs/settings.md)):**
-  the values a person changed live in `<graph>.settings.yaml`, never in the graph; the two are loaded as ONE
-  document by confluid's `include:` rule (`composed`, held, never written) — no second precedence rule, no new
-  spelling. A line that names none of the graph's settings is refused at its `file:line:col` (`read_settings`),
+  the values a person changed live in `<graph>.settings.yaml`, and the graph NAMES that file in its own last line,
+  `include: <graph>.settings.yaml` (§71: `include_settings`, `included_settings`, `write_settings`) — nothing finds a
+  settings file by its name; a file kept elsewhere is named to `load_graph(graph, settings)` and laid over held
+  (`composed`) — no second precedence rule, no new spelling. A line that names none of the graph's settings is refused at its `file:line:col` (`read_settings`),
   never left to confluid's warn-and-ignore. `setting_nodes` names a graph's nodes as `Tracer` does and builds
   nothing; a visual editor's own node list must equal it, so a change to the naming, to `WIRED_SLOTS` or to which
   parameters are typed changes both. `requires` (`GATE_PARAM`) is never a setting. The YAML text is patched in
@@ -274,6 +287,9 @@ Each is a record of `docs/architecture.md`, by number.
   no `<group>_filter` knob. Directories and dotfiles are never listed; an empty match raises; listing is lazy.
   `source[i]` re-lists a `root` folder per access and `paths()` is the one-listing answer — never cache the folder
   listing to make the index fast (`tests/test_files_source_root.py`, `tests/test_files_source_formats.py`).
+- **Every source that lists a folder, here or in a domain package, lists through `sources.files.glob_files`**
+  (`**/<glob>` when it walks the folders below): never a hidden name at any depth, never into a linked folder; never
+  an `os.walk` or `rglob` of its own (`tests/test_files_source_root.py`).
 - **`FileSelection` is the way a run limits a dataset's files (§33, `tests/test_file_selection.py`):** a domain
   runnable takes the selection (or its `select(sets)` pairs), never a limit knob of its own.
 - **Grouped files (§34, `tests/test_grouped_files.py`):** the count behind `pick: next` is a `spawn`-context
@@ -291,6 +307,11 @@ Each is a record of `docs/architecture.md`, by number.
   (a class, "annotated only") is this source over it, never a knob of the domain source. The records WITHOUT an
   entry are the whole less the ones `drop_missing` keeps (`DifferenceSource` by record id), never a setting of
   their own (`::TestTheRecordsWithoutTheEntry`).
+- **`WhereSource` (§68, `tests/test_where_source.py`)** keeps records by conditions on several entries — `{entry,
+  is|matches}` combined by `all`, `any`, `not` — decided once from the projection of the entries named, refused as
+  `FilterSource` refuses (a value no record holds, a pattern none matches, conditions keeping none) and where a
+  condition is written wrong (`where.all[1]: …`; `check()` with no record read). A selection of several entries is
+  this tree, never filters stacked; `FilterSource` stays the one-entry case.
 - **`DifferenceSource` (§31, `tests/test_difference_source.py`)** compares ONE entry by a closed `compare`; a
   domain's notion of "the same record" is an entry a domain source writes, never a new `compare` spelling.
 - **Draws (§24, `tests/test_draws.py`, `tests/test_draw_source.py`, `tests/test_remembered.py`):** the generator is
@@ -378,19 +399,29 @@ Each is a record of `docs/architecture.md`, by number.
 - **A run is stopped by a question, never by an error:** `ProgressReporting.set_stop_request`, asked after each
   record. Never stop a run through the progress callback — `_report_progress` swallows what it raises, on purpose.
   `stop=` (an index) is another thing (`tests/test_stop_request.py`).
+- **Low memory pauses a run on workers, never stops it (§28):** the run tells its caller
+  (`ProgressReporting.set_pause_listener`) and asks it which reserve to keep (`set_reserve_request`), and an
+  answer only lowers the machine's own. How far a caller lowers it is the caller's rule: no factor or floor of
+  it here. A paused run still asks the stop question (`tests/test_processing_workers.py::TestTheMemoryGuard`).
+  `recordstream run` in a terminal is one such caller (`recordstream/terminal.py`: Enter halves the reserve of a
+  paused run; only a terminal's input is read; the pause carries `resume`, the `how` of `set_reserve_request` —
+  `tests/test_terminal_resume.py`).
 - **A workflow is planned before it runs (§32, `tests/test_workflow_steps.py`, `tests/test_cli_dry_run.py`):**
   `plan() -> Plan` is JSON-safe; every step's checks are made before the first step runs (except
   `checked_first: false`); a dry run changes nothing and exits 1 exactly when a real run would stop. `RunConfig`
   runs and plans `config` in its own process, never in-process, and never replaces a variable the machine sets.
   Never add a loop or template step. `ReplaceFolder` keeps the refusals §32 lists.
+- **A run writes a dataset in place (§70, `tests/test_in_place_runs.py`):** `CloneFolder` clones before the run and
+  refuses — never deletes — a folder it did not make; a sink in a clone replaces a file (`storage.base.replaced`),
+  never writes into one; whether a record is done is its own check's to say (`DoneCheck`), independent of the sink, asked by the `SkipDone` node.
 - **A run's status is the run's own file (§64, `tests/test_run_status.py`):** `RunStatus` writes it — `running`,
   then `success`, `failed` or `stopped` — and re-raises what its step raises; it never judges a run by what the
   sink's folder holds. A reader asks `run_status`, the one place a `running` whose process is gone becomes
-  `interrupted`; a reader never checks a process itself. Steps are counted apart through `Sequence`'s step listener,
+  `interrupted`; a reader never checks a process itself. A step that waits for the machine is `paused` in the
+  file — what the step told its listener, as told — only while it waits. Steps are counted apart through `Sequence`'s step listener,
   never through the progress callback (`tests/test_workflow.py` pins what that forwards).
-- **`recordstream run` runs a graph with its settings file (§64, `tests/test_cli_settings.py`):** the lines of
-  `<graph>.settings.yaml` are the run command's `config_keys`, checked by `read_settings` — never a second loader,
-  and never a line taken that `load_graph` would refuse.
+- **`recordstream run` runs a graph as confluid reads the file (§71, `tests/test_cli_settings.py`):** its settings
+  come by the graph's own `include:` line; the command lays nothing over it by a file's name.
 
 ### Storage and derived values
 
@@ -401,6 +432,13 @@ Each is a record of `docs/architecture.md`, by number.
   `AnnotationStorage`, `ReportStorage`, `FileStorage`, `ToolOutputStorage` (`storage/base.py`); a host asks
   `issubclass(sink, DatasetStorage)`, never a sink's settings. A new sink picks its type in the same change; sources
   stay a plain `Storage` (`tests/test_sink_kinds.py`, [`docs/storage.md`](docs/storage.md)).
+- **A sink that reads some entries only says so: `DatasetStorage.reads`** — and `DatasetProcessor` hands it the
+  records walked for them, in the running process, never built in full or on workers. `SelectedRecordsSink` (§69,
+  `tests/test_selected_records.py`) reads `record_id` and writes the kept ids and the source they name, never a record;
+  `SelectedRecordsSource` reads it back through `PickedSource`, a split's parts as a folder each.
+- **A sink that writes only what changed says so: `DatasetStorage.as_read`,** the entry `KeepAsRead` keeps the
+  record as read under; what changed is `as_read_changes` alone — an entry that is another object, or gone — never a
+  comparison of values or a rule of the sink's own (`tests/test_structure_ops.py::TestKeepAsRead`).
 - **A dataset sink says what reads its folder back:** `DatasetStorage.read_by`, the dotted name of the class a graph
   builds to read it — a source, or the format a file source reads it through. A host handed a folder a sink wrote
   asks the sink's class, never a person and never a table of its own. A new `DatasetStorage` sink names its reader

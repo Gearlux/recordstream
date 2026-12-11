@@ -105,9 +105,14 @@ fn main() -> Result<(), Error> {
 }
 ```
 
-- `Graph::load(graph)` applies `<graph>.settings.yaml` when it is beside the graph.
-  `Graph::load_with(graph, settings, params)` names another settings file, and values for this
-  load alone. A value is named as a line of the settings file is (`flow.<step>.op.<param>`, or a
+- A graph names its settings file in its own last line, confluid's `include:
+  <graph>.settings.yaml`, so the graph file alone is the whole document. `Graph::load(graph)`
+  applies the settings file the graph includes; a settings file beside a graph that does not
+  include it is not read. `Graph::load_with(graph, settings, params)` names a settings file kept
+  elsewhere, laid over the graph, and values for this load alone. The session's functions, given
+  no settings file, read only the one the graph includes; `<graph>.settings.yaml` beside it is
+  where a first setting goes, never read while the graph does not name it. A setting written beside the graph (`set_setting`, `set_param`) adds the
+  `include:` line when the graph has none; a node added goes above it. A value is named as a line of the settings file is (`flow.<step>.op.<param>`, or a
   bare `<param>` one node alone has), wins over the file, and is never written.
 - A settings line that names none of the graph's settings is refused at its `file:line:col`, in
   Python's words.
@@ -157,7 +162,7 @@ A client starts that program as it starts `recordstream-mcp`:
 - `rerun_node` builds the node's op again through confluid, its current values with the new ones
   over them, and runs it and every node after it. The nodes before it do not run again.
 - `set_param` sets one parameter of one node. A setting the graph's `app:` block declares goes to
-  the settings file; any other parameter is patched in the graph's own file, on the node's line, or
+  the settings file the graph names (a first one with the line naming it); any other parameter is patched in the graph's own file, on the node's line, or
   inserted under the node when the file left it at its default. Every other byte of the file
   stays. The edited graph is loaded before anything is written: a value the class refuses writes
   nothing.
@@ -247,6 +252,7 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | a `bind` to an entry the step's record lacks | a bare `KeyError` | refused, naming the step and the record's keys |
 | a branch reading a step a second time | a deep copy of the record | a copy that shares the arrays and the items |
 | a graph file | a `flow:` document, a `Stream`, subgraphs, `compute:` tracks | a `flow:` document or a `Stream`, subgraphs in either; a `compute:` key is refused |
+| a pipeline file used as one op (`PipelineFile`) | read on first use, its settings put where a `!ref:` names them | none: the crate registers no `PipelineFile` |
 | a subgraph's `consumes` / `produces` | names, or types when an inner op declares types; `flags` the inner flags on the result's lineage | names: an op declares names, and the kernel has no flags |
 | a subgraph in a trace | a child tracer per subgraph node | one tracer: a subgraph node keeps its inner nodes' visits, run by the same kernel; there is no `step` or `resume` to go on from a pause |
 | a graph's nodes (`describe_graph`, the edits) | every `!class:` marker, nested ones and the included files' too | every `!class:` marker of the file, nested ones too, but a flow step is one node, its op's markers none |

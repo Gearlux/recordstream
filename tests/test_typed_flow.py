@@ -6,7 +6,7 @@ from typing import Any, Optional
 import numpy as np
 import pytest
 
-from recordstream import FlowGraph, Image, Label, Mask, Pipeline, Record, Stream, Transform
+from recordstream import ExpandTransform, FlowGraph, Image, Label, Mask, Pipeline, Record, Stream, Transform
 from recordstream.flow import parse_flow
 from recordstream.ops.structure import RenameField, SelectFields
 
@@ -286,12 +286,10 @@ class TestNativeExecution:
         assert [float(np.asarray(r["image"]).flat[0]) for r in out] == [float(i) + 1.0 for i in range(8)]
 
 
-class _SplitChannels(Transform):
+class _SplitChannels(ExpandTransform):
     """A 1→N EXPANDING step: one record per channel of the image."""
 
-    EXPANDS = True
-
-    def __call__(self, record: Record) -> Any:  # type: ignore[override]
+    def expand(self, record: Record) -> Any:
         image = record["image"]
         return [{**record, "image": Image(np.asarray(image)[..., c : c + 1]), "channel": c} for c in range(3)]
 
@@ -349,10 +347,8 @@ class TestExpandingSteps:
             graph[0]
 
     def test_empty_expansion_drops_the_branch(self) -> None:
-        class _Drop(Transform):
-            EXPANDS = True
-
-            def __call__(self, record: Record) -> Any:  # type: ignore[override]
+        class _Drop(ExpandTransform):
+            def expand(self, record: Record) -> Any:
                 return []
 
         assert list(FlowGraph(source=[_seed(1.0)], flow={"gone": _Drop()})) == []

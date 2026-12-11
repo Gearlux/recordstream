@@ -9,15 +9,30 @@ All ops are lazy / zero-arg constructible (config validated in ``__call__``) and
 """
 
 import random
-from dataclasses import replace
-from typing import Any, ClassVar, Dict, List, Optional
+from dataclasses import dataclass, replace
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
 from confluid import configurable, output
 
 from recordstream.items import Boxes, Label, Record
 from recordstream.record_id import box_region, derive
+from recordstream.transform import ExpandTransform
 
-__all__ = ["RenameField", "DropField", "CopyField", "SelectFields", "BoxesToRecords", "box_rows"]
+__all__ = [
+    "AS_READ",
+    "AsReadChanges",
+    "RenameField",
+    "DropField",
+    "CopyField",
+    "KeepAsRead",
+    "SelectFields",
+    "BoxesToRecords",
+    "as_read_changes",
+    "box_rows",
+]
+
+#: The entry :class:`KeepAsRead` keeps the record as read under, unless told another.
+AS_READ = "as_read"
 
 
 @configurable(category="op", group="structure")
@@ -87,6 +102,57 @@ class CopyField:
         if self.src not in record:
             raise KeyError(f"CopyField: unknown key {self.src!r} (keys: {list(record)})")
         return {**record, self.dst: record[self.src]}
+
+
+@configurable(category="op", group="structure")
+class KeepAsRead:
+    """Keep the record as it was read, under ``entry``: what a sink compares the record it is handed with, to write
+    only what the steps after this one changed.
+
+    The copy is shallow: each value kept is the value read, never a copy of its data, so keeping costs nothing. An
+    op never changes a value in place — it answers a new one — so an entry the steps changed is no longer the object
+    kept (:func:`as_read_changes`). A record pickled whole (to a worker and back) keeps that: one object it holds
+    twice is one object again.
+
+    Args:
+        entry: The entry the record as read is kept under; an entry of that name read is not kept in it.
+    """
+
+    def __init__(self, entry: str = AS_READ) -> None:
+        self.entry = entry
+
+    def __call__(self, record: Record) -> Record:
+        if not self.entry:
+            raise ValueError("KeepAsRead: 'entry' (where the record as read is kept) is required")
+        read = {key: value for key, value in record.items() if key != self.entry}
+        return {**read, self.entry: read}
+
+
+@dataclass(frozen=True)
+class AsReadChanges:
+    """What the steps after :class:`KeepAsRead` changed of a record: ``changed`` the entries made or replaced since,
+    ``gone`` those taken away, in the record's order and the kept one's; ``record`` the record without the copy.
+    """
+
+    record: Record
+    changed: Tuple[str, ...]
+    gone: Tuple[str, ...]
+
+
+def as_read_changes(record: Record, entry: str = AS_READ) -> AsReadChanges:
+    """What changed of ``record`` since :class:`KeepAsRead` kept it under ``entry``: an entry is CHANGED when it is
+    no longer the object kept — made since, or replaced — and GONE when only the copy holds it. Refused for a record
+    that holds no copy there, naming the step that keeps one."""
+    read = record.get(entry)
+    if not isinstance(read, dict):
+        raise ValueError(
+            f"the record holds no copy of itself as read under {entry!r} — KeepAsRead(entry={entry!r}) keeps one, as "
+            f"the first step after the record is read (keys: {list(record)})"
+        )
+    now = {key: value for key, value in record.items() if key != entry}
+    changed = tuple(key for key, value in now.items() if key not in read or read[key] is not value)
+    gone = tuple(key for key in read if key not in now)
+    return AsReadChanges(record=now, changed=changed, gone=gone)
 
 
 @configurable(category="value", group="structure", random=True)
@@ -225,7 +291,7 @@ def box_rows(found: Boxes) -> List[Boxes]:
 
 
 @configurable(category="op", group="structure")
-class BoxesToRecords:
+class BoxesToRecords(ExpandTransform):
     """One record per box: a record holding N boxes becomes N records, each a box and what belongs to it.
 
     A record that carries a set of boxes — a picture's labelled objects, a detector's answer — is one record per
@@ -255,8 +321,6 @@ class BoxesToRecords:
         - !class:recordstream.ops.structure.BoxesToRecords {boxes: target, rows: {box_latent: latent}}
     """
 
-    EXPANDS = True
-
     def __init__(
         self,
         boxes: str = "target",
@@ -269,7 +333,7 @@ class BoxesToRecords:
         self.keep: List[str] = list(keep) if keep else []
         self.output = output
 
-    def __call__(self, record: Record) -> List[Record]:
+    def expand(self, record: Record) -> List[Record]:
         for entry in (self.boxes, *self.rows, *self.keep):
             if entry not in record:
                 raise ValueError(f"BoxesToRecords: record has no field {entry!r} (fields: {sorted(record)})")

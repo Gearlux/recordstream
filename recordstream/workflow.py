@@ -14,6 +14,7 @@ The steps a shell script makes around its runs are runnables too:
 
 * :class:`Require` — refuse before anything runs, unless a condition holds.
 * :class:`ReplaceFolder` — empty a folder once; a marker in it makes a re-run resume.
+* :class:`CloneFolder` — clone a folder once, before a run reads and writes the clone in place.
 * :class:`RunConfig` — run one config in its own process (``recordstream run <config> --scope s key=value``).
 
 Every step can say what it would do without doing it — its ``plan()``, a :class:`Plan` —
@@ -77,7 +78,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, ClassVar, Dict, Iterator, List, Literal, Optional, Tuple
+from typing import Any, Callable, ClassVar, Dict, Iterator, List, Literal, Mapping, Optional, Tuple
 
 import psutil
 from annotated_types import Interval
@@ -338,7 +339,14 @@ def _forward(step: Any, flags: Dict[str, Any]) -> Any:
     return step
 
 
-def _run(runnable: Any, progress_callback: Any = None, stop_request: Any = None) -> None:
+def _run(
+    runnable: Any,
+    progress_callback: Any = None,
+    stop_request: Any = None,
+    host: Any = None,
+    pause_listener: Any = None,
+    workers_listener: Any = None,
+) -> None:
     """Flow ``runnable`` (if deferred) and call its ``run()``; ``None`` is a no-op.
 
     When ``progress_callback`` is supplied (the combinator's OWN callback, injected by a GUI
@@ -346,7 +354,10 @@ def _run(runnable: Any, progress_callback: Any = None, stop_request: Any = None)
     first, so a canvas progress bar tracks whichever runnable is executing inside the workflow
     (the combinator itself has no loop to report from). ``stop_request`` — the question the combinator was handed
     (:meth:`ProgressReporting.set_stop_request`) — is forwarded the same way, so the step that is running is the one
-    asked to stop.
+    asked to stop. ``host`` is the combinator itself: who it tells of a pause, the reserve it is asked and who it
+    tells of its workers (:meth:`ProgressReporting.set_pause_listener`, :meth:`ProgressReporting.set_reserve_request`,
+    :meth:`ProgressReporting.set_workers_listener`) are forwarded too; ``pause_listener`` and ``workers_listener`` are
+    told in place of the host's (a combinator that listens itself, then tells its own).
     """
     runnable = _resolve(runnable)
     if runnable is None:
@@ -362,6 +373,19 @@ def _run(runnable: Any, progress_callback: Any = None, stop_request: Any = None)
         asker = getattr(runnable, "set_stop_request", None)
         if callable(asker):
             asker(stop_request)
+    own = {"set_pause_listener": pause_listener, "set_workers_listener": workers_listener}
+    for hook, held in (
+        ("set_pause_listener", "_pause_listener"),
+        ("set_reserve_request", "_reserve_request"),
+        ("set_workers_listener", "_workers_listener"),
+    ):
+        value = getattr(host, held, None)
+        if own.get(hook) is not None:
+            value = own[hook]
+        setter = getattr(runnable, hook, None)
+        if value is not None and callable(setter):
+            how = getattr(host, "_reserve_how", None) if hook == "set_reserve_request" else None
+            setter(value, how) if how else setter(value)
     run()
 
 
@@ -409,7 +433,7 @@ class Sequence(TorchRunner, ProgressReporting):
             logger.info(f"Sequence step {index}/{total}: {plans[index - 1].title}")
             if self._step_listener is not None:
                 self._step_listener(index, total, plans[index - 1].title)
-            _run(step, self._progress_callback, self._stop_request)
+            _run(step, self._progress_callback, self._stop_request, self)
             if self._stop_requested():
                 logger.info(f"Sequence stopped as asked after step {index}/{total}.")
                 break
@@ -485,7 +509,7 @@ class Conditional(TorchRunner, ProgressReporting):
             logger.debug("Conditional: selected branch is None — nothing to run.")
             return
         logger.info(f"Conditional -> {type(branch).__name__}")
-        _run(branch, self._progress_callback, self._stop_request)
+        _run(branch, self._progress_callback, self._stop_request, self)
 
 
 @configurable
@@ -527,7 +551,7 @@ class Switch(TorchRunner, ProgressReporting):
             logger.debug(f"Switch: no branch for key {key!r} and no default — nothing to run.")
             return
         logger.info(f"Switch[{key!r}] -> {type(branch).__name__}")
-        _run(branch, self._progress_callback, self._stop_request)
+        _run(branch, self._progress_callback, self._stop_request, self)
 
     def _select(self) -> Optional[str]:
         selector = _resolve(self.select)
@@ -825,6 +849,160 @@ class ReplaceFolder:
         return None
 
 
+#: How :class:`CloneFolder` copies a folder where the file system clones no file: links to the source's files,
+#: whole copies, or not at all (the step fails).
+CloneFallback = Literal["symlink", "copy", "none"]
+
+#: ``cp``'s flag that clones instead of copying: APFS's clonefile on macOS, a reflink elsewhere.
+_CLONE_FLAG = "-c" if sys.platform == "darwin" else "--reflink=always"
+
+
+def clone_tree(source: Path, target: Path, fallback: CloneFallback = "symlink") -> str:
+    """``source``, a folder, copied to ``target``, which must not be there — CLONED where the file system can (``cp
+    -c``, APFS's clonefile, on macOS; ``cp --reflink=always`` elsewhere: no space taken until one side changes), else
+    as ``fallback`` says: ``symlink`` makes the folders and links each file to the source's, ``copy`` copies it whole.
+    Answers how — ``clone``, ``symlink`` or ``copy``. A copy that fails leaves no ``target``.
+
+    A file of a clone is the clone's own; a linked file is the SOURCE's, so whoever writes into one writes the source:
+    a sink writing into a cloned folder replaces a file (:func:`recordstream.storage.base.replaced`), never opens
+    one to change it."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if shutil.which("cp") is not None:
+        done = subprocess.run(["cp", "-R", _CLONE_FLAG, str(source), str(target)], capture_output=True, text=True)
+        if done.returncode == 0:
+            return "clone"
+        shutil.rmtree(target, ignore_errors=True)
+        logger.info(f"{source} cannot be cloned to {target} ({done.stderr.strip()}): the fallback is {fallback}.")
+    if fallback == "none":
+        raise WorkflowError(f"{source} cannot be cloned to {target}, and the fallback is none")
+    try:
+        if fallback == "copy":
+            shutil.copytree(source, target, symlinks=True)
+        else:
+            _link_tree(source.absolute(), target)
+    except OSError as exc:
+        shutil.rmtree(target, ignore_errors=True)
+        raise WorkflowError(f"{source} could not be copied to {target} ({fallback}): {exc}") from exc
+    return fallback
+
+
+def _link_tree(source: Path, target: Path) -> None:
+    """``target`` made a folder of folders like ``source``'s, each file — and each link — in it a link to the
+    source's: a sink replaces a file in its own folder, never the source's folder."""
+    for folder, folders, files in os.walk(source):
+        here = target / Path(folder).relative_to(source)
+        here.mkdir(parents=True, exist_ok=True)
+        for name in files + [name for name in folders if (Path(folder) / name).is_symlink()]:
+            (here / name).symlink_to(Path(folder) / name)
+
+
+@configurable
+class CloneFolder:
+    """Clone ``source`` into ``path`` once, before the run reads it — a run that writes INTO ``path`` (its source
+    reads ``path``, its sink writes there) changes only what it rewrites, and the source stays as it was.
+
+    Cloned where the file system can (APFS on macOS, btrfs/XFS reflinks on Linux: no space taken until a file is
+    rewritten), else as ``fallback`` says (:func:`clone_tree`). The clone is made beside ``path`` and moved there
+    whole with its ``marker``, which names the source it is of: a ``path`` holding the marker of this ``source`` is
+    kept — a re-run goes on in it — and anything else at ``path`` is refused, never deleted.
+
+    Args:
+        source: The folder cloned.
+        path: The clone — a new folder, or one this step made of ``source``.
+        marker: The file inside the clone that says this step made it, and of what.
+        fallback: Where the file system clones no file: ``symlink`` (default) links each file to the source's,
+            ``copy`` copies it whole, ``none`` fails.
+        parents: Make the folders above ``path`` that are missing; false (default) refuses a missing parent, so a
+            mistyped path is not created.
+    """
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "runnable"
+
+    def __init__(
+        self,
+        source: str = "",
+        path: str = "",
+        marker: str = ".cloned",
+        fallback: CloneFallback = "symlink",
+        parents: bool = False,
+    ) -> None:
+        self.source = source
+        self.path = path
+        self.marker = marker
+        self.fallback = fallback
+        self.parents = parents
+
+    def plan(self) -> Plan:
+        title = f"clone {self.source} into {self.path}"
+        refusal = self._refusal()
+        if refusal:
+            return Plan(
+                title=title, checks=[Check(description=f"{self.path} may be a clone", ok=False, detail=refusal)]
+            )
+        if self._made():
+            return Plan(title=title, actions=[f"keep {self.path}: it is a clone of {self.source}"])
+        return Plan(title=title, actions=[f"clone {self.source} ({_size(Path(self.source))}) into {self.path}"])
+
+    def run(self) -> None:
+        refusal = self._refusal()
+        if refusal:
+            raise WorkflowError(refusal)
+        folder = Path(self.path)
+        if self._made():
+            logger.info(f"Keeping {folder}: it is a clone of {self.source}.")
+            return
+        making = folder.parent / f".{folder.name}.cloning"
+        if making.exists():  # a clone interrupted before it was moved in: this step's own, by its name
+            shutil.rmtree(making)
+        how = clone_tree(Path(self.source), making, self.fallback)
+        (making / self.marker).unlink(missing_ok=True)  # a source's own marker is never this clone's
+        (making / self.marker).write_text(json.dumps({"of": str(Path(self.source).absolute()), "how": how}))
+        making.rename(folder)
+        logger.info(f"Cloned {self.source} into {folder} ({how}).")
+
+    def _said(self) -> Dict[str, Any]:
+        """What the marker at ``path`` says — ``{}`` for none, or one that cannot be read."""
+        try:
+            said = json.loads((Path(self.path) / self.marker).read_text())
+        except (OSError, ValueError):
+            return {}
+        return said if isinstance(said, dict) else {}
+
+    def _made(self) -> bool:
+        """Whether ``path`` is the clone of ``source`` this step made."""
+        return self._said().get("of") == str(Path(self.source).absolute())
+
+    def _refusal(self) -> Optional[str]:
+        """Why ``source`` may not be cloned into ``path``, or ``None``."""
+        if not self.source or not self.path or not self.marker:
+            return (
+                f"CloneFolder: refusing to clone {self.source!r} into {self.path!r} with marker {self.marker!r} — "
+                "set all three"
+            )
+        if "${" in self.source or "${" in self.path:
+            return (
+                f"CloneFolder: refusing to clone {self.source} into {self.path}: a placeholder nothing filled — a "
+                "config key read in a string is dotted (${store.root}); a plain ${root} reads the environment variable"
+            )
+        source, folder = Path(self.source), Path(self.path)
+        if not source.is_dir():
+            return f"CloneFolder: {source} is not a folder"
+        inside, outside = source.resolve(), folder.expanduser().resolve()
+        if outside == inside or inside in outside.parents or outside in inside.parents:
+            return f"CloneFolder: {folder} and {source} lie in one another — a clone lies beside its source"
+        if folder.exists() and not self._made():
+            said = self._said().get("of")
+            what = f"a clone of {said}" if said else "not a clone this step made"
+            return f"CloneFolder: refusing {folder}: it is {what} — delete it or set another path"
+        if not self.parents and not folder.parent.is_dir():
+            return (
+                f"CloneFolder: {folder}: its folder {folder.parent} does not exist — make it, set another path, or "
+                "set parents: true"
+            )
+        return None
+
+
 def _size(folder: Path) -> str:
     """A folder's size as ``du -sh`` writes it (``88G``)."""
     total = float(sum(path.stat().st_size for path in folder.rglob("*") if path.is_file()))
@@ -1057,7 +1235,12 @@ class RunStatus(TorchRunner, ProgressReporting):
 
     The file is JSON: ``status`` (``running``, then ``success``, ``failed`` or ``stopped``), ``started``, ``ended``,
     ``pid``, ``host``, ``records`` (what the step reported done), ``counts`` (the same per step of a
-    :class:`Sequence`, in order), ``total`` and, for a run that failed, ``reason``. It is written when the run
+    :class:`Sequence`, in order), ``total`` and, for a run that failed, ``reason``; while its step waits for the
+    machine, ``paused`` — what the step told (:data:`~recordstream.runnable.PauseListener`: for memory the free
+    bytes, the reserve, the record not started and the seconds so far), gone once it goes on; while its step builds
+    records, ``workers`` — what the step told of the processes it builds them in
+    (:data:`~recordstream.runnable.WorkersListener`: how many may build at once, how many do, what decided it), gone
+    once it built its last record. It is written when the run
     starts, about once a second while it goes, and when it ends; a step that raises is ``failed`` and its error is
     raised again. A run that is killed leaves ``running``: :func:`run_status` reads that as ``interrupted``. A second
     run on the same file is refused while the first one's process lives. Keep the file beside the folder the run
@@ -1133,21 +1316,60 @@ class RunStatus(TorchRunner, ProgressReporting):
                     logger.debug(f"RunStatus: {file} could not be written", exc_info=True)
             self._report_progress(value, total, desc)
 
+        def paused(pause: Optional[Mapping[str, Any]]) -> None:
+            # What the step waits for, kept while it waits: written at once when a pause starts or ends, then as
+            # often as the counts are (its seconds go on).
+            changed = (pause is None) != ("paused" not in said)
+            if pause is None:
+                said.pop("paused", None)
+            else:
+                said["paused"] = dict(pause)
+            if changed or time.monotonic() - written[0] >= _STATUS_EVERY:
+                try:
+                    keep()
+                except OSError:
+                    logger.debug(f"RunStatus: {file} could not be written", exc_info=True)
+            self._report_pause(pause)
+
+        def workers_told(workers: Optional[Mapping[str, Any]]) -> None:
+            # The processes the step builds its records in, kept while it builds them: written at once when they
+            # start, end or their count changes, else as often as the counts are (how many build moves per record).
+            before = said.get("workers")
+            if workers is None:
+                said.pop("workers", None)
+            else:
+                said["workers"] = dict(workers)
+            moved = (before is None) != (workers is None) or (
+                before is not None and workers is not None and before.get("workers") != workers.get("workers")
+            )
+            if moved or time.monotonic() - written[0] >= _STATUS_EVERY:
+                try:
+                    keep()
+                except OSError:
+                    logger.debug(f"RunStatus: {file} could not be written", exc_info=True)
+            self._report_workers(workers)
+
         self.step = _resolve(self.step)
         listened = getattr(self.step, "set_step_listener", None)
         if callable(listened):  # a Sequence: each of its steps is counted on its own
             listened(lambda index, total, title: counts.append(0))
         keep()
         try:
-            _run(self.step, report, self._stop_request)
+            _run(self.step, report, self._stop_request, self, paused, workers_told)
         except KeyboardInterrupt:
+            said.pop("paused", None)
+            said.pop("workers", None)
             said.update(status=STOPPED, ended=_now(), reason="interrupted from the keyboard")
             keep()
             raise
         except BaseException as exc:
+            said.pop("paused", None)
+            said.pop("workers", None)
             said.update(status=FAILED, ended=_now(), reason=str(exc) or type(exc).__name__)
             keep()
             raise
+        said.pop("paused", None)
+        said.pop("workers", None)
         said.update(status=STOPPED if self._stop_requested() else SUCCESS, ended=_now())
         keep()
 
@@ -1167,6 +1389,9 @@ __all__ = [
     "HasFiles",
     "Require",
     "ReplaceFolder",
+    "CloneFolder",
+    "CloneFallback",
+    "clone_tree",
     "RunConfig",
     "Check",
     "Plan",

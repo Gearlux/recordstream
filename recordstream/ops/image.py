@@ -32,7 +32,7 @@ from recordstream.items import Image as ImageItem
 from recordstream.items import Mask as MaskItem
 from recordstream.items import NDArrayItem, Record, is_item, item_data, item_value, with_data
 from recordstream.ops.numpy import entries_to_change
-from recordstream.transform import Transform
+from recordstream.transform import ExpandTransform, Transform
 
 logger = get_logger("recordstream.ops.image")
 
@@ -1468,7 +1468,7 @@ class StitchImages(Transform):
 
 
 @configurable(category="op", group="image")
-class CutBoxes:
+class CutBoxes(ExpandTransform):
     """One record per box, holding the picture the box lies on cut to the box: a box's own picture.
 
     The parts of a set of boxes as :mod:`recordstream.parts` makes them — what ``Boxes``' own part graph
@@ -1495,15 +1495,13 @@ class CutBoxes:
             written into the box's record's ``frames`` entry (``recordstream.frames``). Blank (default) writes none.
     """
 
-    EXPANDS = True
-
     def __init__(self, boxes: str = "target", picture: str = "image", output: str = "image", frame: str = "") -> None:
         self.boxes = boxes
         self.picture = picture
         self.output = output
         self.frame = frame
 
-    def __call__(self, record: Record) -> List[Record]:
+    def expand(self, record: Record) -> List[Record]:
         from recordstream.describe import describe_record, raster_of
         from recordstream.frames import add_step
         from recordstream.ops.structure import BoxesToRecords
@@ -1514,7 +1512,7 @@ class CutBoxes:
         found = record[self.boxes]
         if not isinstance(found, Boxes):
             raise ValueError(f"CutBoxes: {self.boxes!r} holds a {type(found).__name__}, not a Boxes")
-        made = BoxesToRecords(boxes=self.boxes)(record)
+        made = BoxesToRecords(boxes=self.boxes).expand(record)
         where = describe_record(record, picture=self.picture)[self.boxes]
         pixels = raster_of(record[where.frame]) if where.frame is not None else None
         if not made or pixels is None:

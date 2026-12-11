@@ -17,7 +17,6 @@ from recordstream import RecordstreamError
 from recordstream.draws import DrawRefused, DrawSpecError
 from recordstream.flow.steps import StepReferenceError
 from recordstream.ops.contract import ChainContractError, ContractError
-from recordstream.resources import OutOfMemory
 from recordstream.storage.cache import CacheBudgetExceeded
 from recordstream.workflow import RequirementNotMet, StepFailed, WorkflowError
 
@@ -28,7 +27,6 @@ BUILTIN_OF: Dict[Type[BaseException], Type[BaseException]] = {
     StepReferenceError: ValueError,
     ContractError: ValueError,
     ChainContractError: ValueError,
-    OutOfMemory: MemoryError,
     CacheBudgetExceeded: Exception,
     WorkflowError: RuntimeError,
     RequirementNotMet: RuntimeError,

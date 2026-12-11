@@ -7,7 +7,7 @@ use indexmap::IndexMap;
 
 use crate::error::Error;
 use crate::value::Value;
-use crate::yamltext::{compose, spell_text, Node, Yaml};
+use crate::yamltext::{apply, compose, replace_value_edit, spell_text, Node, Yaml};
 
 /// The suffix of a graph's settings file (`view.yaml` → `view.settings.yaml`).
 pub(crate) const SETTINGS_SUFFIX: &str = ".settings.yaml";
@@ -102,6 +102,194 @@ pub(crate) fn composed(graph: &Path, settings: &Path) -> (PathBuf, String) {
         wrapper,
         format!("include: [{}, {}]\n", quoted(graph), quoted(settings)),
     )
+}
+
+/// confluid's directive naming the files a document includes — how a graph names its settings
+/// file.
+pub(crate) const INCLUDE_KEY: &str = "include";
+
+/// Whether `path` is a graph's settings file (never a graph of its own).
+pub(crate) fn is_settings_file(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name.to_string_lossy().ends_with(SETTINGS_SUFFIX))
+}
+
+/// The graph text's top mapping (`None` for a text that holds none) — `_include_pair`.
+fn include_root(text: &str) -> Option<Node> {
+    if text.trim().is_empty() {
+        return None;
+    }
+    compose(text)
+        .ok()
+        .flatten()
+        .filter(|root| root.pairs().is_some())
+}
+
+/// The file names an `include:` value spells: one name, or a list of them (`_named`).
+fn include_names(value: &Node) -> Vec<String> {
+    match &value.yaml {
+        Yaml::Scalar(name) => vec![name.clone()],
+        Yaml::Seq(items) => items
+            .iter()
+            .filter_map(|item| item.scalar().map(str::to_owned))
+            .collect(),
+        Yaml::Map(_) => Vec::new(),
+    }
+}
+
+/// `name` under `folder`, `~` expanded, made absolute as Python's `Path.resolve()` makes it.
+fn under(folder: &Path, name: &str) -> PathBuf {
+    let expanded = match (name.strip_prefix("~/"), std::env::var_os("HOME")) {
+        (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
+        _ if name == "~" => std::env::var_os("HOME").map_or_else(|| name.into(), PathBuf::from),
+        _ => PathBuf::from(name),
+    };
+    let joined = folder.join(expanded);
+    absolute(&joined).unwrap_or(joined)
+}
+
+/// `path` made absolute (`Path.resolve()`); itself when its folder is not there.
+fn absolute(path: &Path) -> Result<PathBuf, Error> {
+    crate::graph::absolute(path)
+}
+
+/// The settings file `graph` names in its own `include:` line — the included file whose name
+/// ends in `.settings.yaml`, resolved against the graph's folder — or `None` for a graph that
+/// includes none (`included_settings`). Nothing is found by a naming rule: a settings file the
+/// graph does not include is no part of it.
+///
+/// `text` is the graph's text when it is held (an edit's candidate, not written); else the file
+/// is read.
+pub(crate) fn included_settings(
+    graph: &Path,
+    text: Option<&str>,
+) -> Result<Option<PathBuf>, Error> {
+    let read;
+    let text = match text {
+        Some(text) => text,
+        None => {
+            read = crate::session::read_text(graph)?;
+            &read
+        }
+    };
+    let Some(root) = include_root(text) else {
+        return Ok(None);
+    };
+    let folder = folder_of(graph);
+    // the last include: first — confluid reads each where it stands
+    Ok(include_pairs(&root)
+        .into_iter()
+        .rev()
+        .flat_map(|(_, value)| include_names(value))
+        .find(|name| is_settings_file(Path::new(name.as_str())))
+        .map(|name| under(&folder, &name)))
+}
+
+/// The top-level `include:` pairs of `root`, in their order (`_include_pairs`) — confluid reads
+/// a mapping's `include:` more than once, each pasted where it stands.
+fn include_pairs(root: &Node) -> Vec<(&Node, &Node)> {
+    root.pairs()
+        .unwrap_or_default()
+        .iter()
+        .filter(|(key, _)| key.scalar() == Some(INCLUDE_KEY))
+        .map(|(key, value)| (key, value))
+        .collect()
+}
+
+/// The folder of `graph`, made absolute.
+fn folder_of(graph: &Path) -> PathBuf {
+    let whole = absolute(graph).unwrap_or_else(|_| graph.to_path_buf());
+    whole
+        .parent()
+        .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+}
+
+/// The graph `text` naming `settings` in its `include:` line — `text` itself when it does
+/// already (`include_settings`). The line is the graph's LAST top-level pair, so each setting
+/// wins over what the graph spells (confluid pastes an include at its line; position is its one
+/// precedence). A graph whose last pair is an `include:` gets the settings added after the files
+/// it names; any other gets an `include: <name>` line of its own appended — after an `include:`
+/// of a base written first and overridden below it too, since confluid reads each `include:`
+/// where it stands. The name is relative to the graph's folder.
+///
+/// Refused when the text holds no top mapping.
+pub(crate) fn include_settings(text: &str, graph: &Path, settings: &Path) -> Result<String, Error> {
+    let folder = folder_of(graph);
+    let target = absolute(settings).unwrap_or_else(|_| settings.to_path_buf());
+    let name = match target.strip_prefix(&folder) {
+        Ok(relative) => relative.to_string_lossy().into_owned(),
+        Err(_) => target.to_string_lossy().into_owned(),
+    };
+    let Some(root) = include_root(text) else {
+        return Err(Error::Value(format!(
+            "{}: holds no mapping to include {name} in",
+            graph.display()
+        )));
+    };
+    let pairs = include_pairs(&root);
+    let named = |value: &Node| {
+        include_names(value)
+            .into_iter()
+            .any(|item| under(&folder, &item) == target)
+    };
+    if pairs.iter().any(|(_, value)| named(value)) {
+        return Ok(text.to_owned());
+    }
+    let last = root.pairs().and_then(<[(Node, Node)]>::last);
+    if let (Some((key, value)), Some((last_key, _))) = (pairs.last(), last) {
+        if std::ptr::eq(*key, last_key) {
+            let listed: Vec<Value> = include_names(value)
+                .into_iter()
+                .chain([name])
+                .map(Value::Text)
+                .collect();
+            let spelled = spell(&Value::List(listed))?;
+            return Ok(apply(
+                text,
+                &[replace_value_edit(text, key, value, &spelled)],
+            ));
+        }
+    }
+    let lead = if text.ends_with('\n') || text.is_empty() {
+        ""
+    } else {
+        "\n"
+    };
+    Ok(format!(
+        "{text}{lead}{INCLUDE_KEY}: {}\n",
+        spell_text(&name, false)
+    ))
+}
+
+/// Write the settings `text` of `graph` and make the graph include it ([`include_settings`]),
+/// so the graph file alone is the whole document (`write_settings`): `settings` is the file the
+/// graph includes, else `<graph>.settings.yaml` beside it (where a new one is put). An empty
+/// text is written as an empty file — the graph names it. Answers the files written.
+pub(crate) fn write_settings(
+    graph: &Path,
+    text: &str,
+    settings: Option<&Path>,
+) -> Result<Vec<PathBuf>, Error> {
+    let file = match settings {
+        Some(settings) => settings.to_path_buf(),
+        None => included_settings(graph, None)?.unwrap_or_else(|| settings_path(graph)),
+    };
+    let graph_text = crate::session::read_text(graph)?;
+    let including = include_settings(&graph_text, graph, &file)?;
+    let mut written = Vec::new();
+    if std::fs::read_to_string(&file).ok().as_deref() != Some(text) {
+        write(&file, text)?;
+        written.push(file);
+    }
+    if including != graph_text {
+        write(graph, &including)?;
+        written.push(graph.to_path_buf());
+    }
+    Ok(written)
+}
+
+fn write(file: &Path, text: &str) -> Result<(), Error> {
+    std::fs::write(file, text).map_err(|error| Error::Value(format!("{}: {error}", file.display())))
 }
 
 fn json_string(text: &str) -> String {
@@ -648,4 +836,111 @@ fn spelled(value: &Value, flow: bool) -> Result<String, Error> {
             )))
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    //! Twins of `tests/test_flow_settings.py::TestAGraphNamesItsSettingsFile`: the graph names
+    //! its settings file in its own last line (`include:`), and nothing is found by a naming
+    //! rule.
+
+    use std::path::PathBuf;
+
+    use super::{include_settings, included_settings, write_settings};
+
+    const TOP_TEXT: &str = "knobs: !class:tests.SetKnobs {level: 0.25}\n\
+        stream: !class:recordstream.core.stream.Stream\n  ops:\n    - !ref:knobs\n\
+        app:\n  inputs:\n    - [SetKnobs, level]\n";
+
+    fn folder(name: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "recordstream-include-{}-{name}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&path).unwrap();
+        path.canonicalize().unwrap()
+    }
+
+    /// `test_the_line_is_appended_once_and_read_back`
+    #[test]
+    fn the_line_is_appended_once_and_read_back() {
+        let dir = folder("appended");
+        let graph = dir.join("top.yaml");
+        let settings = dir.join("top.settings.yaml");
+        let including = include_settings(TOP_TEXT, &graph, &settings).unwrap();
+        assert_eq!(including, format!("{TOP_TEXT}include: top.settings.yaml\n"));
+        assert_eq!(
+            include_settings(&including, &graph, &settings).unwrap(),
+            including
+        );
+        assert_eq!(
+            included_settings(&graph, Some(&including)).unwrap(),
+            Some(settings)
+        );
+        assert_eq!(included_settings(&graph, Some(TOP_TEXT)).unwrap(), None);
+    }
+
+    /// `test_a_graph_that_includes_other_files_lists_the_settings_after_them`
+    #[test]
+    fn a_graph_that_includes_other_files_lists_the_settings_after_them() {
+        let dir = folder("others");
+        let text = format!("{TOP_TEXT}include: common.yaml\n");
+        let including =
+            include_settings(&text, &dir.join("top.yaml"), &dir.join("top.settings.yaml")).unwrap();
+        assert!(
+            including.ends_with("include: [common.yaml, top.settings.yaml]\n"),
+            "{including}"
+        );
+    }
+
+    /// `test_a_graph_that_includes_a_base_first_names_its_settings_in_a_last_line_of_its_own`
+    #[test]
+    fn a_graph_that_includes_a_base_first_names_its_settings_in_a_last_line_of_its_own() {
+        // the base stays first, overridden by the graph's own lines; the settings come last
+        let dir = folder("base");
+        let graph = dir.join("top.yaml");
+        let settings = dir.join("top.settings.yaml");
+        let text = format!("include: common.yaml\n{TOP_TEXT}");
+        let named = include_settings(&text, &graph, &settings).unwrap();
+        assert_eq!(named, format!("{text}include: top.settings.yaml\n"));
+        assert_eq!(
+            included_settings(&graph, Some(&named)).unwrap(),
+            Some(settings.clone())
+        );
+        assert_eq!(include_settings(&named, &graph, &settings).unwrap(), named);
+    }
+
+    /// `test_a_text_plain_yaml_does_not_read_names_no_settings_file`
+    #[test]
+    fn a_text_plain_yaml_does_not_read_names_no_settings_file() {
+        let dir = folder("unread");
+        assert_eq!(
+            included_settings(&dir.join("top.yaml"), Some("sources: [!ref:own]\n")).unwrap(),
+            None
+        );
+    }
+
+    /// `test_the_graph_file_alone_loads_with_its_settings` (the files written; the load is
+    /// `tests/test_graph.rs`'s `the_settings_file_the_graph_includes_applies`)
+    #[test]
+    fn the_settings_and_the_line_naming_them_are_written_together() {
+        let dir = folder("written");
+        let graph = dir.join("top.yaml");
+        std::fs::write(&graph, TOP_TEXT).unwrap();
+        let settings = dir.join("top.settings.yaml");
+        assert_eq!(
+            write_settings(&graph, "knobs.level: 0.9\n", None).unwrap(),
+            [settings.clone(), graph.clone()]
+        );
+        assert_eq!(
+            std::fs::read_to_string(&graph).unwrap(),
+            format!("{TOP_TEXT}include: top.settings.yaml\n")
+        );
+        // named once: the next text changes the settings file alone; an empty one is kept
+        assert_eq!(
+            write_settings(&graph, "", None).unwrap(),
+            std::slice::from_ref(&settings)
+        );
+        assert_eq!(std::fs::read_to_string(&settings).unwrap(), "");
+    }
 }

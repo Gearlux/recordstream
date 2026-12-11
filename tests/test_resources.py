@@ -139,12 +139,23 @@ class TestTheReserveIsKept:
         assert not governor.admit(0, _machine(1.5))
         assert not governor.admit(3, _machine(1.5))
 
-    def test_the_run_must_stop_with_at_most_one_record_building(self) -> None:
+
+class TestAReserveACallerLowered:
+    def test_the_reserve_is_the_machines_own_until_a_lower_one_is_asked(self) -> None:
         governor = _governor(8, False)
-        assert governor.starved(0, _machine(1.5))
-        assert governor.starved(1, _machine(1.5))
-        assert not governor.starved(2, _machine(1.5))  # one of them finishing frees memory
-        assert not governor.starved(1, _machine(2.5))
+        assert governor.reserve(_machine(1.5)) == 2 * GB
+        governor.asked_reserve = 1 * GB
+        assert governor.reserve(_machine(1.5)) == 1 * GB
+        governor.asked_reserve = 8 * GB  # never raised
+        assert governor.reserve(_machine(1.5)) == 2 * GB
+
+    def test_a_record_starts_again_over_the_lowered_reserve(self) -> None:
+        governor = _governor(8, False)
+        assert not governor.admit(0, _machine(1.5))
+        governor.asked_reserve = 1 * GB
+        assert governor.admit(0, _machine(1.5))
+        assert governor.plan(_machine(1.5)).reserve == 1 * GB
+        assert not governor.admit(0, _machine(0.9))
 
 
 class TestThePlanReads:

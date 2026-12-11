@@ -12,9 +12,13 @@ on every node of the class, or ``[node, param]``, a field on that one named node
                                          # spelling (its broadcast reaches that one node); a parameter two
                                          # nodes share is refused naming the full keys to write
 
-The graph and its settings are loaded as ONE document by confluid's own ``include:`` rule — a held, never-written
-document ``include: [<graph>, <settings>]``, so a setting wins over what the graph spells, and every location names
-the real file (:func:`composed`). Nothing else is added to confluid: no second precedence rule, no new spelling.
+The graph NAMES its settings file, in its own last line — confluid's ``include: <graph>.settings.yaml`` — so the graph
+file alone is the whole document and plain confluid reads it with its settings: no host has to know where a graph's
+settings are kept. Being the last line, a setting wins over what the graph spells (:func:`include_settings`;
+:func:`write_settings` writes a settings file and that line together). A settings file a host keeps elsewhere — a
+shipped graph's, in the host's own folder — is laid over the graph as a held, never-written document
+``include: [<graph>, <settings>]`` (:func:`composed`). Nothing else is added to confluid: no second precedence rule,
+no new spelling.
 
 A setting that names none of the graph's settings is REFUSED where it is written (:func:`read_settings`) — confluid by
 itself warns and ignores an unknown key, and measured before (2026-10-05) a misspelt ``line_dbb`` loaded with a warning
@@ -491,6 +495,104 @@ def composed(graph: Path, settings: Path) -> Tuple[Path, str]:
     return wrapper.resolve(), f"include: [{entries}]\n"
 
 
+#: confluid's directive naming the files a document includes — how a graph names its settings file.
+INCLUDE_KEY = "include"
+
+
+def _include_pairs(text: str) -> Tuple[YamlText, Optional[yaml.MappingNode], List[Tuple[yaml.ScalarNode, yaml.Node]]]:
+    """The graph text parsed, its top mapping (``None`` for a text that holds none) and its top ``include:`` pairs in
+    their order — confluid reads a mapping's ``include:`` more than once, each pasted where it stands."""
+    parsed = YamlText(text)
+    root = parsed.root if text.strip() else None
+    if not isinstance(root, yaml.MappingNode):
+        return parsed, None, []
+    pairs = [
+        (key, value)
+        for key, value in root.value
+        if isinstance(key, yaml.ScalarNode) and key.value == INCLUDE_KEY
+    ]
+    return parsed, root, pairs
+
+
+def _named(value: yaml.Node) -> List[str]:
+    """The file names an ``include:`` value spells: one name, or a list of them."""
+    if isinstance(value, yaml.ScalarNode):
+        return [str(value.value)]
+    if isinstance(value, yaml.SequenceNode):
+        return [str(item.value) for item in value.value if isinstance(item, yaml.ScalarNode)]
+    return []
+
+
+def included_settings(graph: Path, text: Optional[str] = None) -> Optional[Path]:
+    """The settings file ``graph`` names in its own ``include:`` line — the included file whose name ends in
+    ``.settings.yaml``, resolved against the graph's folder — or ``None`` for a graph that includes none. Nothing is
+    found by a naming rule: a settings file the graph does not include is no part of it.
+
+    ``text`` is the graph's text when it is held (an editor's, not saved); else the file is read."""
+    graph = Path(graph)
+    try:
+        _parsed, _root, pairs = _include_pairs(graph.read_text() if text is None else text)
+    except yaml.YAMLError:  # a text plain YAML does not read (``sources: [!ref:own]``) names nothing; confluid says why
+        return None
+    for _key, value in reversed(pairs):
+        for name in _named(value):
+            if is_settings_file(Path(name)):
+                return (graph.resolve().parent / Path(name).expanduser()).resolve()
+    return None
+
+
+def include_settings(text: str, graph: Path, settings: Path) -> str:
+    """The graph ``text`` naming ``settings`` in its ``include:`` line — ``text`` itself when it does already. The line
+    is the graph's LAST top-level pair, so each setting wins over what the graph spells (confluid pastes an include at
+    its line; position is its one precedence). A graph whose last pair is an ``include:`` gets the settings added
+    after the files it names; any other gets an ``include: <name>`` line of its own appended — after an ``include:``
+    of a base written first and overridden below it too, since confluid reads each ``include:`` where it stands. The
+    name is relative to the graph's folder.
+
+    Raises:
+        SettingsError: the text holds no top mapping."""
+    graph = Path(graph)
+    folder = graph.resolve().parent
+    target = Path(settings).resolve()
+    try:
+        name = str(target.relative_to(folder))
+    except ValueError:
+        name = str(target)
+    parsed, root, pairs = _include_pairs(text)
+    if root is None:
+        raise SettingsError(f"{graph}: holds no mapping to include {name} in")
+    for _key, value in pairs:
+        if any((folder / Path(item).expanduser()).resolve() == target for item in _named(value)):
+            return text
+    if pairs and root.value[-1][0] is pairs[-1][0]:
+        key, value = pairs[-1]
+        return parsed.apply([parsed.replace_value_edit(key, value, spell([*_named(value), name]))])
+    lead = "" if text.endswith("\n") or not text else "\n"
+    return f"{text}{lead}{INCLUDE_KEY}: {spell(name)}\n"
+
+
+def write_settings(graph: Path, text: str, settings: Optional[Path] = None) -> List[Path]:
+    """Write the settings ``text`` of ``graph`` and make the graph include it (:func:`include_settings`), so the graph
+    file alone is the whole document: ``settings`` is the file the graph includes, else ``<graph>.settings.yaml``
+    beside it (where a new one is put). An empty text is written as an empty file — the graph names it. Answers the
+    files written.
+
+    Raises:
+        SettingsError: the graph cannot name the file (:func:`include_settings`)."""
+    graph = Path(graph)
+    file = Path(settings) if settings is not None else (included_settings(graph) or settings_path(graph))
+    graph_text = graph.read_text()
+    including = include_settings(graph_text, graph, file)
+    written = []
+    if not file.is_file() or file.read_text() != text:
+        file.write_text(text)
+        written.append(file)
+    if including != graph_text:
+        graph.write_text(including)
+        written.append(graph)
+    return written
+
+
 #: Top-level keys that are not nodes: the flow grammar, the loader's directives, a settings form.
 _TOP_LEVEL_NOT_NODES = frozenset({"flow", "outputs", "app", "include", "import", "default_scopes", "scope_aliases"})
 #: Constructor parameters another node is WIRED into, by name — the engine grammar (``Stream.source`` / ``.ops``,
@@ -702,8 +804,11 @@ def load_graph(
 ) -> Any:  # what confluid.load answers: a mapping of top-level objects, or the root object
     """``confluid.load`` of ``graph`` with its ``settings`` over it — what a host runs (a pane, a model, a source).
 
-    ``settings`` is the settings file, wherever it is (a host keeps a shipped graph's in its own folder); ``None``, or
-    a file that is not there, loads the graph as it is. A settings file that cannot be applied — a line that is none
+    ``settings`` is the settings file, wherever it is (a host keeps a shipped graph's in its own folder); ``None`` is
+    the one the graph names in its own ``include:`` line (:func:`included_settings`). The graph that includes its
+    settings file is loaded as it is — the file alone is the whole document, as plain confluid reads it; a settings
+    file kept elsewhere, which the graph does not name, is laid over it held (:func:`composed`). With no settings, or
+    a file that is not there, the graph is loaded as it is. A settings file that cannot be applied — a line that is none
     of the graph's settings, a class two nodes with no name share, a ``flow:`` block — is a :class:`SettingsError`
     whose message starts with the line's ``file:line:col``; a text that does not parse is confluid's own error, naming
     the settings file. Nothing is written.
@@ -712,7 +817,11 @@ def load_graph(
     be there): the values of one run laid over the file's, a new line tried before it is written.
     """
     graph = Path(graph)
+    included = included_settings(graph)
+    if settings is None:
+        settings = included
     if settings is None or (text is None and not Path(settings).is_file()):
+        # the graph alone — one that includes a file not there is refused in confluid's words, naming both
         return confluid.load(graph.resolve(), until=until, solidify=solidify)
     settings = Path(settings).resolve()
     if text is None:
@@ -721,5 +830,7 @@ def load_graph(
     _entries, refused = read_settings(text, settings, declared, graph_name(settings))
     if refused:
         raise SettingsError("\n".join(message for message, _loc in refused))
+    if settings == included:  # the graph names it: the graph file is the whole document
+        return confluid.load(graph.resolve(), until=until, solidify=solidify, texts={settings: text})
     wrapper, wrapper_text = composed(graph, settings)
     return confluid.load(wrapper, until=until, solidify=solidify, texts={wrapper: wrapper_text, settings: text})

@@ -1,5 +1,10 @@
 import json
-from typing import Any, ClassVar, Dict, Iterator, Protocol, Self, Tuple, runtime_checkable
+import os
+import secrets
+import stat
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, ClassVar, Dict, Iterator, Protocol, Self, Tuple, Union, runtime_checkable
 
 import numpy as np
 
@@ -77,6 +82,50 @@ class DataSink(Protocol):
     def flush(self) -> None:
         """Ensure all pending writes are committed to storage."""
         ...
+
+
+@runtime_checkable
+class DoneCheck(Protocol):
+    """What says whether a record's output is already written — asked by
+    :class:`~recordstream.ops.sink.SkipDone` before the record is built. It is its own object, independent of the
+    sink that writes the record."""
+
+    def done(self, record: Record) -> bool:
+        """Whether ``record``'s output is already written."""
+        ...
+
+
+@contextmanager
+def replaced(path: Union[str, Path]) -> Iterator[Path]:
+    """A file to write in place of ``path``: the caller writes the path this yields, which then REPLACES ``path``
+    whole — never a file opened to change it. In a cloned folder (:class:`~recordstream.workflow.CloneFolder`) the
+    file at ``path`` may be a link to the source's, and writing into it would write the source; replacing it
+    replaces the link alone. Nothing replaces ``path`` when the block raises.
+
+    The file keeps the permissions of the one it replaces — the file a link points at — and a new one gets those any
+    file made here gets (the process's umask), never a temporary file's owner-only ones."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    written = _new_beside(target)
+    try:
+        yield written
+        if target.exists():
+            os.chmod(written, stat.S_IMODE(target.stat().st_mode))
+        os.replace(written, target)
+    finally:
+        written.unlink(missing_ok=True)
+
+
+def _new_beside(target: Path) -> Path:
+    """An empty file of a name no other file has, beside ``target``, made as ``open`` makes one (mode 0666 less the
+    umask) — ``tempfile.mkstemp`` makes it owner-only."""
+    while True:
+        name = target.with_name(f".{target.name}.{secrets.token_hex(6)}.writing")
+        try:
+            os.close(os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666))
+        except FileExistsError:
+            continue
+        return name
 
 
 # --------------------------------------------------------------------------------------
@@ -183,6 +232,15 @@ class DatasetStorage(Storage):
     #: (``recordstream.storage.directory.DirectorySource``), or the format a file source reads it through. ``""``
     #: for a sink that declares none.
     read_by: ClassVar[str] = ""
+    #: The only entries this sink reads of a record, ``()`` for the whole record. A run hands a sink that names
+    #: some the records walked for those entries alone (:func:`recordstream.projection.project`), so a sink that
+    #: writes ids (``SelectedRecordsSink``) builds no record in full.
+    reads: ClassVar[Tuple[str, ...]] = ()
+    #: The entry this sink reads each record AS READ from — what :class:`~recordstream.ops.structure.KeepAsRead`
+    #: keeps — to write only what changed since (:func:`~recordstream.ops.structure.as_read_changes`); ``""`` for a
+    #: sink that writes every record whole. A host that runs such a sink puts ``KeepAsRead(entry=as_read)`` before
+    #: the steps that change the records.
+    as_read: ClassVar[str] = ""
 
 
 class AnnotationStorage(Storage):

@@ -166,8 +166,9 @@ reached", "generation": null}`. A paused node has `"status": "paused"`, `"ms": n
 | `step()` | from a pause: runs the paused node and pauses before the next one; on the last node the run completes |
 | `resume()` | from a pause: runs to the end |
 | `rerun_from(node, **params)` | rebuilds the node through its constructor from its current values with `params` written over them, checks it, and recomputes from that node on; the nodes before keep their outputs and generation and are not run again. Without `params` the node reruns unchanged |
+| `snapshot(node, side="output")` | the node's whole output record — or, with `side="input"`, what it received: the REAL record every `value` is read from, what a drawing view reads |
 | `value(node, entry, side="output")` | the REAL object under `entry` in the node's output — or, with `side="input"`, in what it received. Never a summary |
-| `picture(node, entry, side="output", width=None)` | that entry as a PNG, with the snapshot's `Boxes` outlined on it; an entry with no picture is refused |
+| `picture(node, entry, side="output", width=None)` | that entry as a PNG, with the snapshot's `Boxes` outlined on it, each box in its type's colour (`Raster.box_colours`; a grey or white one in its set's, which a grey picture never hides); an entry with no picture is refused |
 | `statuses`, `generations` | `{node: status}` and `{node: generation}` for every node (`None` until reached) |
 | `paused_at`, `result` | the node the run paused before (or `None`); what the graph yielded, `None` until a run completes |
 | `report` | the rows of the last `check` |

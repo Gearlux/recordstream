@@ -467,6 +467,12 @@ fn a_class_line_of_the_settings_file_reaches_an_inner_node() {
         "SgPut.value: 7.0\n",
     )
     .unwrap();
+    // the graph names its settings file in its last line
+    let named = format!(
+        "{}include: demo.settings.yaml\n",
+        fs::read_to_string(&path).unwrap()
+    );
+    fs::write(&path, named).unwrap();
     let described = recordstream::session::describe_graph(&path, None).unwrap();
     assert_eq!(described["set"], serde_json::json!({"SgPut.value": 7.0}));
     let run = recordstream::session::run_graph(&path, Record::new(), &[], None, None).unwrap();

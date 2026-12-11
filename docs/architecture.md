@@ -820,7 +820,7 @@ when it dominates one (`Stream`, `FlowGraph`); otherwise the unit is the boundar
     core/    families.py  → mapstyle.py → wrappers.py → stream.py
     flow/    steps.py     → parse.py    → execute.py  → graph.py
 
-- `core/families.py` is the bottom: the registry, the built-in families, `_apply_op` and the `EXPANDS` protocol.
+- `core/families.py` is the bottom: the registry, the built-in families, `_apply_op` and the expansion protocol.
   Everything about applying ONE op to ONE record, importing nothing from its siblings.
 - `flow/execute.py` imports `core.families` directly, which keeps `flow` from reaching into `core.stream`.
   `core.stream` reaches `flow` only through imports inside function bodies.
@@ -1395,11 +1395,11 @@ them, as the lowering pass deleted in §3 did.
 
 **Decision.** `recordstream.flow.Tracer` wraps every node's op in a probe and hands the wrapped step list to the
 SAME kernel (`run_steps_multi`, `_run_from`). The probe forwards everything the kernel touches on an op (`setattr`
-for `bind:`, `getattr` for a `step.attr` output and for `EXPANDS`) and records around `_apply_op`: the input, the
-output, the wall time, the parameters the node ran with, the values `bind:` set. A breakpoint is an exception the
-probe raises after recording the node's input; `step()`, `resume()` and `rerun_from()` enter the kernel again at
-that node with the step environment rebuilt from the recorded outputs (copies, because the kernel moves a last
-read and the node may edit what it gets). Four rules:
+for `bind:`, `getattr` for a `step.attr` output, `__wrapped__` for an expanding op) and records around
+`_apply_op`: the input, the output, the wall time, the parameters the node ran with, the values `bind:` set. A
+breakpoint is an exception the probe raises after recording the node's input; `step()`, `resume()` and
+`rerun_from()` enter the kernel again at that node with the step environment rebuilt from the recorded outputs
+(copies, because the kernel moves a last read and the node may edit what it gets). Four rules:
 
 - **Snapshots are references.** Measured: one 1024x1024 float32 record through four nodes retains 5 MiB by
   reference and 37 MiB deep-copied; over 200 records of 64x64 through four ops a plain run costs 0.103 ms per
@@ -1492,9 +1492,16 @@ Five rules, each from a measured break:
   the outer steps raised.
 - **Refused before the first record.** `parse_flow` opens a subgraph right after building it (recognised by the
   class attribute `FLOW_SUBGRAPH`, since `subgraph.py` imports `parse.py`), and a `Stream` opens one when it
-  compiles its ops. A `result:` naming no inner step, an expanding inner op, an inner reference to a step outside,
+  compiles its ops. A `result:` naming no inner step, an inner reference to a step outside,
   and a `from:` written inside an inner op's `!class:` marker (measured silently wrong: mask mean `0.0`) are
   refused naming the outer step and its line.
+- **An expanding inner op makes the subgraph expand.** A pipeline file that splits a record (one record per box of
+  a capture) is one step only if the subgraph can hand on several records: `expands` is read off the parsed inner
+  ops and `__call__` then answers every record the result step ends with (`run_steps_multi`), so the steps after it
+  run once per part — on the kernel's own expansion rule, depth-first. A class that runs its inside once per item
+  and gathers one record of each (a channel-at-a-time loop) says `ONE_RECORD`, calls `run_one`, and refuses an
+  expanding inner op when the inside is parsed. An inside that does not parse answers `expands` false, so the
+  refusal is still raised where the subgraph is opened, located.
 - **A value inside is not read from outside.** An outer `bind: {value: measure.level}` reaching a step inside
   `measure` is refused; the fix is to move the step out.
 - **Inner nodes are named `prep/grey`.** A tracer lists them after their subgraph step (a child tracer per
@@ -1847,8 +1854,20 @@ on 64 GB, drove an 18 GB machine past 80 GB).
   `auto` also within the cores and the GPU. `auto` ramps from one record, so no record is built twice.
 - **The memory guard.** The pool is created at the ceiling (`auto`: the core count) and the count is enforced by
   when records are handed out: a process pool cannot resize, a hand-out can. Free memory is read every 0.5 s while
-  records build. Under the reserve no record starts; under it with at most one building, the run ends its workers
-  and raises `OutOfMemory`, since waiting could not make room.
+  records build. Under the reserve no record starts. Low memory never stops a run: the free memory read is the
+  machine's, so another program's peak would end hours of work. A record building under the reserve is left to
+  finish; with none building the run pauses, warns every 60 s, and goes on when the memory is back. The run
+  tells its caller of the pause and asks it which reserve to keep (`ProgressReporting.set_pause_listener`,
+  `set_reserve_request`): the reserve guards the machine, and the person at the machine may judge a lower one
+  enough. The answer only lowers it — a caller never makes a run pause sooner — and what the lowered value is
+  (a half, a fixed number) is the caller's rule, never the processor's. `recordstream run` in a terminal is such
+  a caller (`recordstream.terminal`): Enter halves the reserve a paused run is under, and the run tells with its
+  pause how it is resumed (`resume`, the `how` handed in with the reserve question), so its status file says it.
+- **The count is told, not only logged.** How many records may build at once moves with the memory while a run
+  goes, so a reader asking "how many processes build this run now?" needs the count as it is, not the log's first
+  plan: the run tells `ProgressReporting.set_workers_listener` the planned count, the records building, what
+  decided the count and the machine's cores whenever one of them changes, and `RunStatus` keeps it in the status
+  file (`workers`), so a run in a terminal is seen too. A run built in its own process says so, with why.
 - **The loop waits only on the records still building.** Waiting on every record handed out made
   `wait(FIRST_COMPLETED)` return at once whenever a record built ahead of the first was done: measured, 729 407
   plans asked in 9.6 s and 1.2 records built at a time on 8 workers.
@@ -2480,8 +2499,8 @@ hand, held together only by a sentence in the docs.
 **Decision.**
 
 - **`BoxesToRecords` is the step that makes a record per box**, on `derive` (§35): a box's record holds its one-row
-  `Boxes`, its row of each entry named in `rows`, the entries named in `keep` and the two ids. It is an `EXPANDS`
-  op, so the kernel runs the steps after it once per box; nothing new in the engine.
+  `Boxes`, its row of each entry named in `rows`, the entries named in `keep` and the two ids. It is an
+  `ExpandTransform`, so the kernel runs the steps after it once per box; nothing new in the engine.
 - **The id is `<the record's id>@<entry>.<place>`, written once in code**: `box_region(entry, place)` writes the
   part after the `@` and `split_box_region(region)` reads it back (`recordstream.record_id`); the step and every
   consumer call them. The reader takes ASCII digits only, so a region that is no box's reads as `None` and never
@@ -3791,3 +3810,183 @@ though a graph could always name them: the albumentations family runs them as th
 
 **What you may change.** The list. Not: a wrapper class around a library transform, a pixel-moving transform in the
 list. Pins: `tests/test_picture_augmentations.py`. Usage: [augmentation.md](augmentation.md).
+
+## 67. A flow document on disk is used as one op, its settings read only by `!ref:` (`PipelineFile`)
+
+**Context.** A subgraph (§23) is written inside the graph that uses it; reusing one meant copying the block or
+including its steps. A training dashboard saves a person's steps as a file and offers that file as one step, and a
+config wants the same steps at its own values — one file, used in several places, each with its own settings.
+
+**Decision.**
+
+- **`flow.pipeline.PipelineFile(file, settings)` is a `Subgraph` whose steps are a file's `flow:`.** The file's
+  plain top-level values are its settings; a use states the ones it adjusts as plain values, so a host that writes
+  a step as a class and its values writes a pipeline the same way. The file is read on first use.
+- **A setting reaches a step only where the step reads it by `!ref:`.** An ordinary document hands a top-level
+  value to every object below with a parameter of that name. `PipelineFile` reads the file as a document, puts
+  each setting's value where a `!ref:` names it, and builds the `flow:` ALONE, so no top-level value is left to be
+  handed down.
+- **A pipeline file named inside another by a relative path is the one beside it.** The path is resolved against
+  the holder's folder before the steps are built; an absolute path and a `pkg://` reference are left as written.
+- **The first line names it:** `# pipeline: <title> — <description>`, read by `pipeline_said` without building.
+
+**Consequences.**
+- Two steps with a parameter of one name need no prefixed settings: `threshold_db` adjusts the step that reads it
+  and no other.
+- A setting no step reads does nothing, without a word.
+- A `!ref:` to something that is not a setting is left as written and answered when the `flow:` is built: it can
+  name a step of the flow, never a top-level object of the file, which is not built.
+- A folder of pipeline files that name each other by file name can be moved or shipped as one.
+- The Rust crate has no `PipelineFile`: it is no kernel grammar (docs/rust.md lists it).
+
+**Example.** A file with `amount: 5`, a step `first` reading `amount: !ref:amount` and a step `second` of the same
+class stating nothing: `first` adds 5, `second` its own default 1. As an ordinary document both would add 5.
+
+**What you may change.** Further top-level keys beside `flow:` and `outputs:`, the first line's spelling. Not: a
+setting handed to a step that does not read it, a relative inner path read from the run's folder, building at
+construction. Pins: `tests/test_pipeline_file.py`. Usage: [graph.md](graph.md#pipeline-files-a-flow-document-used-as-one-op).
+
+## 68. Records kept by conditions on several entries, combined by all, any and not (`WhereSource`)
+
+**Context.** A dataset of recordings is cut into versions by what a record IS and by where it LIES: the WLAN
+recordings but not the long ones, the recordings of two standards under one folder. `FilterSource` (§61) keeps
+records by one entry; a second condition, a negation or an "or" needed a filter over a filter, a
+`DifferenceSource` and a `ConcatSource` — a graph nobody reads as the sentence it stands for.
+
+**Decision.**
+
+- **`WhereSource(source, where)`: one source, one condition tree.** A condition tests ONE entry: `{entry, is:
+  [values]}` (the entry holds one of them, as `FilterSource` keeps it — a set of boxes by its classes) or `{entry,
+  matches: [patterns]}` (the entry, as text, matches one of them: shell-style, the whole text, case by case — a
+  file's path). Conditions combine as `{all: [...]}`, `{any: [...]}` and `{not: ...}`, nested as deep as needed.
+  The tree is plain data, so a graph file and a page say it alike.
+- **Decided once, from the source's projection** (§61): only the entries the conditions name are walked, through
+  the source's twin where it has one, so a listing that names each record's file and class decides with no record
+  read whole. The kept records are read on demand; each keeps its id.
+- **A record without the entry meets no test of it**, so `not` of a test keeps it.
+- **What would leave an empty dataset by mistake is refused** — a value no record holds (naming the ones held), a
+  pattern no record matches (naming one value there), conditions that together keep none — and what is written
+  wrong is refused where it is written (`where.all[1].not: …`). `check()` refuses the second kind with no record
+  read, for a host that writes the tree before the data is there.
+- **`FilterSource` stays** the one-entry case; `WhereSource({entry, is})` keeps what it keeps.
+
+**Consequences.**
+- A host offers a selection as rows — an entry, a test, its values — joined by all or any, and writes the tree it
+  stands for into a graph; nothing of it is a host's own rule.
+- A pattern on a path depends on how the source spells the path: a listing's relative path and a file source's
+  absolute one match different patterns (`*/WLAN_Long/*` matches both).
+
+**What you may change.** Further tests of one entry (a range of numbers) as further keys beside `is` and `matches`.
+Not: a test reading two entries, a match by search instead of the whole text, an empty result answered, a record read
+whole to decide where the twin answers. Pins: `tests/test_where_source.py`. Usage:
+[sources.md](sources.md#keeping-records-by-conditions-wheresource).
+
+## 69. A run that keeps records but changes none writes their ids (`SelectedRecordsSink`, `DatasetStorage.reads`)
+
+**Context.** A version of a dataset that only CHOOSES records — a filter, a range, a split — holds records that are
+already on disk. Writing them again through a dataset sink copies the data, as many gigabytes as the part is, for
+nothing a reader could not have read where it lies.
+
+**Decision.**
+
+- **`SelectedRecordsSink(path, source, split)` writes one file, `<path>[/<split>]/selected.yaml`:** the source the records are
+  of, as confluid dumps it (importable class names), and the kept records' ids, in the order written. A run in the
+  parts of a split writes a folder per part.
+- **`SelectedRecordsSource(folder, split)` reads it back** as those records of that source, through `PickedSource`
+  (§35's one reader by id): nothing copied, each record keeping its id. With no `split` named, a folder of parts reads
+  every part end to end, by name. It is the sink's `read_by`.
+- **A sink may say it reads some entries only: `DatasetStorage.reads`.** `SelectedRecordsSink` reads `record_id`.
+  `DatasetProcessor` then hands it the records WALKED for those entries in the running process — the stream's cheap
+  path (§18, §19) — never built in full or on workers. A stream with no op gives each record the id `record_ids`
+  gives it through every view, so no `IdentifiedSource` is needed; under ops, a record carries an id only where the
+  stream puts one.
+
+**Consequences.**
+- Writing a version that only selects takes the time of a listing, and its folder holds a few kilobytes.
+- A version written so reads its records where the source reads them: a source moved or changed changes what it
+  reads, and an id the source no longer holds is refused when the records are first asked for.
+- A host that decides between this sink and a dataset sink asks whether the version changes records (a step, a copy),
+  never what the records are.
+
+**What you may change.** The file's further keys. Not: records copied by this sink, ids computed from content, a walk
+on workers. Pins: `tests/test_selected_records.py`. Usage:
+[storage.md](storage.md#which-records-a-run-kept-selectedrecordssink).
+
+## 70. A run writes a dataset in place: cloned first, done records skipped (`CloneFolder`, `SkipDone`, `replaced`)
+
+**Context.** A run that derives metadata from a dataset's records — an analysis over every annotation — writes the
+whole dataset again through a dataset sink, when only the derived part is new. Run again after a stop, it builds
+every record again too: `start: resume` (§28) counts the records a sink holds from index 0, so records done out of
+order are built again.
+
+**Decision.**
+
+- **`workflow.CloneFolder(source, path)` clones the dataset before the run**, a step of the workflow (§32) with its
+  plan: copy-on-write where the file system can (`cp -c` on macOS, `cp --reflink=always` elsewhere), else its
+  `fallback` — links to the source's files (default), a whole copy, or a failure. The clone is made beside `path` and
+  moved in whole with a marker naming its source: a re-run keeps a clone of the same source, anything else at `path`
+  is refused and never deleted.
+- **The run reads the clone and writes into it:** its source and its sink name the clone's folder; its
+  `DatasetProcessor` says `checked_first: false`, so the workflow checks it once the clone is made. The sink writes a
+  file through `storage.base.replaced`, which replaces the file whole — a linked file is the source's, so it is never
+  opened to change it.
+- **`ops.sink.SkipDone(check)` is a node that drops a record whose output is written**, asking `check.done(record)`
+  (`storage.base.DoneCheck`). The check is a node of its own, independent of the sink: what makes a record done is
+  the check's to say, whichever sink writes it. With no check every record passes.
+
+**Consequences.**
+- A run writes only what it derives; with copy-on-write the clone takes the space of what was rewritten.
+- A run stopped half-way goes on where it is, whatever order the records were done in.
+- A clone is a copy of the source when it was made: a later change of the source is not read.
+
+**What you may change.** The fallbacks, the marker's further keys. Not: a folder deleted that this step did not make,
+a linked file written into, a done check of the processor's own, a done check tied to a sink. Pins: `tests/test_in_place_runs.py`. Usage:
+[workflow.md](workflow.md#a-run-that-writes-a-dataset-in-place-clonefolder-skipdone).
+
+## 71. A graph names its settings file in its own last line (`include:`; `flow.settings.write_settings`)
+
+**Context.** §52 kept a person's values in `<graph>.settings.yaml` beside the graph and NEVER in it; every host then
+joined the two by the naming rule (`composed`, held), and §64 taught `recordstream run` the same rule. The graph file
+alone was therefore not the document a host ran: plain confluid read `root: ""` where the dataset's page read a
+folder, and only a program that knew the rule could run it. The owner ruled it application logic to know, and asked
+(2026-12-10) for the graph to say it with an include statement.
+
+**Decision.**
+
+- **The graph names its settings file**, in its own LAST top-level line: confluid's `include: <graph>.settings.yaml`,
+  relative to the graph's folder. Last, because confluid pastes an include where it stands: each setting wins over
+  what the graph spells, with no rule of ours. `include_settings` adds it (after the files an `include:` written last
+  names; after a graph that includes a base FIRST, as an `include:` line of its own — confluid reads a mapping's
+  `include:` more than once, each where it stands, confluid's record 45 — never by moving the base's line, which
+  would change what wins);
+  `included_settings` reads it; `write_settings` writes the settings file and the line together.
+- **Nothing finds a settings file by its name any more.** `load_graph(graph)` follows the line (checking each line of
+  that file first, §52) and then loads the graph file alone; `settings_texts`, `Graph.settings_path` and
+  `session._files` read what the graph names; `recordstream run` lays nothing over the graph (`_settings_beside`
+  removed). A file beside a graph that does not name it is no part of it.
+- **A settings file kept elsewhere stays explicit.** A host that keeps the person's settings of a graph it must not
+  change (a shipped one) names that file to `load_graph(graph, settings)`, which lays it over the graph held
+  (`composed`) — the caller names it, so it is no rule to know.
+- **Writers keep the file and the line together.** The editor's setting edit carries the graph's line as part of the
+  same edit (a settings-only graph accepts it: it is the settings' own); a reset writes the file empty while the
+  graph names it (an included file that is not there is confluid's error, after a search of `~/.config`); a node the
+  editor adds goes above the line.
+
+**Rejected.**
+
+- The include FIRST in the graph: a setting would lose to every node after it.
+- Moving an `include:` that is not last to the end: it would change what wins in a graph that includes a base first
+  and overrides it after (the review's model graphs).
+- A check of the settings lines in `recordstream run`: it is the rule again under another name; a host that wants the
+  check calls `load_graph`.
+
+**Consequences.**
+
+- Every graph with a settings file was given the line (2026-12-10, in the workspaces and the repositories); three
+  generated review copies whose base `include:` comes first were given it once confluid read a second `include:`.
+- `recordstream run` on a graph whose settings file it does not name runs the graph as written.
+
+**What you may change.** The spelling of the name (relative to the graph). Not: a settings file found by its name, a
+line that is not last, a second way of joining a graph and its settings. Pins: `tests/test_flow_settings.py::
+TestAGraphNamesItsSettingsFile`, `tests/test_cli_settings.py`, `tests/test_flow_graph.py`, `tests/test_flow_session.py`.
+Usage: [settings.md](settings.md).

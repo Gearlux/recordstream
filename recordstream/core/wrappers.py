@@ -12,15 +12,17 @@ from typing import Any, Callable, ClassVar, Dict, Optional, Union, cast
 from confluid import configurable
 
 from recordstream.items import Record, item_data, with_data
+from recordstream.transform import FilterTransform
 
 
 @configurable
-class FilterOp:
+class FilterOp(FilterTransform):
     """Configurable filter operation.
 
     The op form of :meth:`~recordstream.core.Stream.filter` — a predicate gate over the
-    stream: the record passes when the predicate returns ``True`` and is dropped otherwise
-    (``__call__`` returns ``None``, which every engine route treats as "skip this record").
+    stream, a :class:`~recordstream.transform.FilterTransform`: the record passes when the predicate returns
+    ``True`` and is dropped otherwise (``__call__`` returns ``None``, which every engine route treats as "skip this
+    record").
 
     Args:
         p: Predicate ``record -> bool``; the record passes through when it returns ``True``, else is dropped.
@@ -34,10 +36,10 @@ class FilterOp:
         # Partial / zero-arg: store config only; a missing predicate is validated lazily in __call__.
         self.p = p
 
-    def __call__(self, record: Record) -> Optional[Record]:
+    def keep(self, record: Record) -> bool:
         if self.p is None:
             raise ValueError("FilterOp.p (predicate) is not set — provide a record->bool callable before use.")
-        return record if self.p(record) else None
+        return bool(self.p(record))
 
 
 @configurable

@@ -2,23 +2,29 @@
 
 The bottom of the op-facing layer: every composing op in :mod:`recordstream.ops` reaches
 :func:`_apply_op` from here, and nothing here imports back out (see ``docs/architecture.md``
-§5 on the import direction this protects). Also home to the ``EXPANDS`` protocol
+§5 on the import direction this protects). Also home to the expansion protocol
 (:func:`_op_expands` / :func:`_expand`), because "does this op expand, and how do I run it?"
 is the same question as "how do I apply this op" — the graph kernel asks all three together.
 """
 
+import inspect
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple, cast
 
 from loggair import get_logger
 
 from recordstream.items import Boxes, NDArrayItem, Record, with_data
+from recordstream.transform import ExpandTransform
 
 logger = get_logger(__name__)
 
 
 def _op_expands(op: Any) -> bool:
-    """True when an op is a 1→N expanding op (explicit ``EXPANDS = True`` class attribute)."""
-    return bool(getattr(op, "EXPANDS", False))
+    """True when an op is a 1→N expanding op: an :class:`~recordstream.transform.ExpandTransform` that expands. A
+    stand-in for an op (a tracer's probe) names it with a ``__wrapped__`` property of its class and is asked as the
+    op — a class's, since an object answering every attribute (a deferred marker) would name anything."""
+    while isinstance(inspect.getattr_static(type(op), "__wrapped__", None), property):
+        op = op.__wrapped__
+    return isinstance(op, ExpandTransform) and bool(op.expands)
 
 
 def _expand(op: Any, record: Any) -> List[Any]:

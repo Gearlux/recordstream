@@ -18,10 +18,13 @@ Submodules:
     - recordstream.sources.range: RangeSource (a contiguous ``[start:stop)`` slice)
     - recordstream.sources.repeat: RepeatSource (a source read several times over, each copy under its own id)
     - recordstream.sources.picked: PickedSource (the records of a source named by their ids)
+    - recordstream.sources.selected: SelectedRecordsSource (the records a SelectedRecordsSink kept, read back from its
+      folder)
     - recordstream.sources.tagged: TaggedSource (a source's records, each carrying its tags from a tag store)
     - recordstream.sources.concat: ConcatSource (several indexable sources end to end)
     - recordstream.sources.difference: DifferenceSource (one source less the records another carries)
     - recordstream.sources.filter: FilterSource (the records whose entry holds some values, or that carry the entry)
+    - recordstream.sources.where: WhereSource (the records that meet conditions on their entries: all, any, not)
     - recordstream.sources.draw: DrawSource (a generator's settings drawn anew per record)
     - recordstream.sources.selection: FileSelection (the files of several folders, limited the same way everywhere)
 
@@ -43,9 +46,11 @@ from recordstream.sources.identified import IdentifiedSource
 from recordstream.sources.picked import PickedSource
 from recordstream.sources.range import RangeSource
 from recordstream.sources.repeat import RepeatSource
+from recordstream.sources.selected import SelectedRecordsSource
 from recordstream.sources.selection import FileSelection
 from recordstream.sources.split import DatasetSplit, SplitName
 from recordstream.sources.tagged import TaggedSource
+from recordstream.sources.where import WhereSource
 
 __all__ = [
     "CompareBy",
@@ -65,6 +70,8 @@ __all__ = [
     "PickedSource",
     "RangeSource",
     "RepeatSource",
+    "SelectedRecordsSource",
     "SplitName",
     "TaggedSource",
+    "WhereSource",
 ]

@@ -23,7 +23,7 @@ read moves, in which order ``bind:`` sets a step's parameters, how a 1→N step 
 subgraph. A second executor would have to restate every one of those rules and would drift from
 them — the lowering pass deleted 2026-07-30 was that mistake in another shape. The probe forwards
 everything the kernel touches on an op (``setattr`` for ``bind:``, ``getattr`` for a ``step.attr``
-output and for ``EXPANDS``) and adds one thing: the record around ``_apply_op``. Measured on 200
+output and for an expanding op) and adds one thing: the record around ``_apply_op``. Measured on 200
 records of 64x64 through three ops: 0.107 ms per record plain, 0.115 ms traced.
 
 **Snapshots are references by default.** A node's input snapshot is the very object the kernel
@@ -135,10 +135,11 @@ class _Probe:
 
     The kernel touches a step's op in four ways, and the probe is transparent to all of them:
     ``bind:`` does ``setattr(op, param, value)``; a ``step.attr`` bind reads ``getattr(op, attr)``
-    through ``_read_output``; ``_op_expands`` reads ``EXPANDS``; ``_apply_op`` calls the op. A fan-in
-    step has no op — its probe is the identity, so the fan-in result is snapshotted like any other
-    node. The probe's own class carries no library's MRO, so the op-family dispatch treats it as a
-    native callable; the wrapped op is then dispatched by its REAL family inside :meth:`Tracer._visit`.
+    through ``_read_output``; ``_op_expands`` asks whether the op it wraps (``__wrapped__``) is an expanding
+    ``ExpandTransform``; ``_apply_op`` calls the op. A fan-in step has no op — its probe is the identity, so the
+    fan-in result is snapshotted like any other node. The probe's own class carries no library's MRO, so the
+    op-family dispatch treats it as a native callable; the wrapped op is then dispatched by its REAL family inside
+    :meth:`Tracer._visit`.
     """
 
     __slots__ = ("_inner", "_node", "_tracer")
@@ -150,6 +151,12 @@ class _Probe:
         object.__setattr__(self, "_inner", inner)
         object.__setattr__(self, "_node", node)
         object.__setattr__(self, "_tracer", tracer)
+
+    @property
+    def __wrapped__(self) -> Op:
+        """The op it stands in for (Python's ``inspect.unwrap`` convention): what is asked of the op's CLASS — whether
+        it expands — is asked of it."""
+        return self._inner
 
     def __getattr__(self, attr: str) -> Any:  # the wrapped op's attributes are its own — no narrower type
         if self._inner is None:
@@ -809,7 +816,7 @@ class Tracer:
 
         A pause inside leaves the node ``paused`` and raises the breakpoint on, named ``node/<inner>``; the
         leg that finishes the inside records the node's output like any other node's. Returns the one
-        record the subgraph yields, or ``None`` when its inside dropped it.
+        record the subgraph yields, or ``None`` when its inside dropped it — every record, a list, when it expands.
         """
         entry, opened = self._trace[node], self._open[node]
         child._generation = self._generation
@@ -829,12 +836,15 @@ class Tracer:
             raise
         entry.ms = (opened.seconds + time.perf_counter() - started) * 1e3
         self._open.pop(node, None)
-        if len(results) > 1:  # pragma: no cover - an expanding inner op is refused when the subgraph is parsed
+        plan = self._plan()
+        expands = _op_expands(plan.steps[plan.positions[node]].op)
+        if len(results) > 1 and not expands:  # pragma: no cover - only a subgraph that says it expands yields several
             raise TypeError(f"{self._locate(node)}: the subgraph yielded {len(results)} records — a step op is 1→1")
-        result = results[0] if results else None
+        # A subgraph holding an expanding step is an expanding node: every record it ends with, as its op hands on.
+        result: Any = results if expands else (results[0] if results else None)
         entry.generation = self._generation
         entry.output = deepcopy(result) if self._copy else result
-        entry.status = "dropped" if result is None else "ok"
+        entry.status = "dropped" if not result else "ok"
         entry.error = None
         if opened.before is not None:
             entry.in_place = _mutated(opened.before, opened.record)
@@ -847,11 +857,12 @@ class Tracer:
 
     # -- reading the trace ------------------------------------------------------------------------
 
-    def value(self, node: str, entry: str, side: Side = "output") -> Any:  # the real object, of whatever type
-        """The REAL object under ``entry`` in ``node``'s input or output snapshot — not a summary."""
+    def snapshot(self, node: str, side: Side = "output") -> Record:
+        """``node``'s whole input or output snapshot — the REAL record, every entry of it: what a drawing view reads
+        (a signal with the regions and masks lying on it). Refused as :meth:`value` refuses a node or a side."""
         owner, local = self._resolve(node)  # an unknown name is refused here, listing every node
         if owner is not self:
-            return owner.value(local, entry, side)
+            return owner.snapshot(local, side)
         if side not in SIDES:
             raise ValueError(f"{self._locate(node)}: side must be one of {SIDES}, got {side!r}")
         recorded = self._trace.get(node)
@@ -862,6 +873,14 @@ class Tracer:
             raise RuntimeError(f"{self._locate(node)}: {node!r} has no {side} yet (its status is {recorded.status!r})")
         if not isinstance(record, dict):
             raise KeyError(f"{self._locate(node)}: the {side} of {node!r} is a {type(record).__name__}, not a record")
+        return record
+
+    def value(self, node: str, entry: str, side: Side = "output") -> Any:  # the real object, of whatever type
+        """The REAL object under ``entry`` in ``node``'s input or output snapshot — not a summary."""
+        owner, local = self._resolve(node)  # an unknown name is refused here, listing every node
+        if owner is not self:
+            return owner.value(local, entry, side)
+        record = self.snapshot(node, side)
         if entry not in record:
             raise KeyError(f"{self._locate(node)}: {node!r} has no {side} entry {entry!r} — it has {sorted(record)}")
         return record[entry]

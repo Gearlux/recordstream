@@ -312,9 +312,9 @@ def test_the_listing_is_made_once_for_its_settings(two_sets: List[str], monkeypa
     calls: List[str] = []
     original = Path.glob
 
-    def counted(self: Path, pattern: str) -> Any:
+    def counted(self: Path, pattern: str, **kwargs: Any) -> Any:
         calls.append(pattern)
-        return original(self, pattern)
+        return original(self, pattern, **kwargs)
 
     monkeypatch.setattr(Path, "glob", counted)
     [selection[i] for i in range(len(selection))]

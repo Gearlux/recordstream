@@ -57,6 +57,45 @@ steps of the document too:
 | `ReplaceFolder(path, marker, parents)` | a folder without `marker` is deleted and made again with the marker in it; a folder holding it is kept, so a re-run after an interruption resumes into it. A filesystem root, the home folder and a folder whose parent is missing are refused — `parents: true` makes the missing parents instead |
 | `RunConfig(config, scopes, settings, name, hint, checked_first, environment, forward)` | runs `recordstream run <config> --scope <s> key=value` in its own process; a failed run stops the workflow with its exit status. `environment: {NAME: value}` sets a variable for that process where the machine leaves it unset (a machine's own value wins); the dry run names what it sets. `forward: false` keeps the keys typed on the workflow's command line (below) from reaching it |
 
+## A run that writes a dataset in place: `CloneFolder`, `SkipDone`
+
+A run that adds what it derives to a dataset — the records and the metadata made from them — need not write the
+dataset again. `CloneFolder` clones the dataset before the run, the run's source reads the clone, `SkipDone` drops the
+records whose output is already there, and the sink rewrites only what it makes; the source dataset stays as it was:
+
+```yaml
+dataset: $DATA_ROOT/captures
+clone: $DATA_ROOT/captures-derived
+sink: !class:mypackage.MetadataSink { path: "${clone}" }   # writes in place
+
+runnable: !class:recordstream.workflow.Sequence
+  steps:
+    - !class:recordstream.workflow.CloneFolder { source: "${dataset}", path: "${clone}" }
+    - !class:recordstream.processing.DatasetProcessor
+      checked_first: false                                 # its source is the clone the step before makes
+      sink: !ref:sink
+      stream: !class:recordstream.core.stream.Stream
+        source: !class:recordstream.sources.files.FilesSource { root: "${clone}", pattern: "**/*.h5" }
+        ops:
+          - !class:recordstream.ops.sink.SkipDone
+            check: !class:mypackage.AnalysedAlready {}       # answers done(record)
+          - !class:mypackage.Analyse {}
+```
+
+| Step | Does |
+|---|---|
+| `CloneFolder(source, path, marker, fallback, parents)` | clones `source` into `path` once: copy-on-write where the file system can (APFS on macOS, a reflink on btrfs/XFS), else `fallback` — `symlink` (default) makes the folders and links each file to the source's, `copy` copies it whole, `none` fails. The clone is made beside `path` and moved in whole with its marker, which names its source; a re-run keeps it, and anything else at `path` is refused, never deleted |
+| `SkipDone(check)` | drops a record when `check.done(record)` says its output is written — put it before the steps that cost; with no `check` every record passes |
+
+- **The sink replaces a file, never writes into one:** a linked file is the source's. `storage.base.replaced(path)`
+  yields a file to write that then replaces `path` whole — the link, not what it points to.
+- **What "done" means is the check's, independent of the sink** (`storage.base.DoneCheck`). A check run on workers
+  is a copy in each worker, so it must pickle; one that does not makes the run build its records here.
+- **What reads the clone is checked when its turn comes:** a workflow checks every step before its first, and the
+  clone is not there yet — the `DatasetProcessor` reading it says `checked_first: false`.
+- **A clone is not kept up to date:** a source changed after the clone was made is not read again. Delete the clone
+  to start over.
+
 ## A run that says how it went: `RunStatus`
 
 A run started in a terminal is invisible to the program that offered it. `RunStatus(step, path)` runs one runnable
@@ -75,6 +114,8 @@ runnable: !class:recordstream.workflow.RunStatus
 |---|---|---|
 | the run starts | `running` | `started`, `pid`, `host` |
 | while it goes, about once a second | `running` | `records` done, `total` |
+| the step waits for the machine (free memory) | `running` | `paused`: the free bytes, the reserve, the record not started, the seconds so far; gone once it goes on |
+| while the step builds records | `running` | `workers`: how many may build at once, how many do, what decided it, the processes started and the machine's cores; at once when the count changes, gone once the last record is built |
 | the step returns | `success` | `records`, `ended` |
 | the step raises | `failed` | `reason`; the error is raised again |
 | the run is asked to stop, or interrupted from the keyboard | `stopped` | `records` so far |

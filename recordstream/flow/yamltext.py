@@ -373,16 +373,16 @@ class YamlText:
             return self.cut_pair_edit(marker, mapping_key)
         return self.cut_pair_edit(found[1], entry)
 
-    def top_key_line(self, key: str) -> int:
+    def top_key_line(self, key: str, *, last: bool = False) -> int:
         """The 0-based line a new top-level key goes on to stand directly ABOVE the top-level key ``key`` — above the
         comment lines written at the left edge directly over it, which are about that key (the first key's are the
-        file's own, and stay above everything)."""
+        file's own, and stay above everything). ``last``: above the LAST of several ``key`` (``include:`` may be
+        written more than once, each pasted where it stands)."""
         root = self.root
         assert isinstance(root, yaml.MappingNode)
         keys = [node for node, _value in root.value]
-        found = next(
-            index for index, node in enumerate(keys) if isinstance(node, yaml.ScalarNode) and node.value == key
-        )
+        places = [index for index, node in enumerate(keys) if isinstance(node, yaml.ScalarNode) and node.value == key]
+        found = places[-1] if last else places[0]
         line = int(keys[found].start_mark.line)
         if found == 0:
             return line

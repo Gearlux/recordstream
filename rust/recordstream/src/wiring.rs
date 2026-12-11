@@ -29,7 +29,7 @@ use crate::document::{
 use crate::error::{repr, repr_list, Error};
 use crate::model::{accepted_types, choose_output, derive, kind_of, meets, unwired, Model};
 use crate::session::read_text;
-use crate::settings::spell;
+use crate::settings::{spell, INCLUDE_KEY};
 use crate::value::Value;
 use crate::yamltext::{
     apply, cut_entry_edit, cut_pair_edit, dash_line, drop_item_edit, first_line, flow_style,
@@ -194,7 +194,8 @@ fn one_object(root: &Node) -> bool {
 
 /// Add `class_path` — a class that is not an op — as a card of its own and write it
 /// (`Graph.add_node`): `<key>: !class:<class_path> {params}`, directly above the graph's
-/// contract and the comment lines over it, else at the end. Answers the key and the files
+/// contract and the comment lines over it, else above a last `include:` line (the one naming
+/// the settings file), else at the end. Answers the key and the files
 /// written.
 pub(crate) fn add_node(
     graph: &Path,
@@ -228,8 +229,16 @@ pub(crate) fn add_node(
     let line = format!("{name}: !class:{class_path} {}", spell_mapping(params)?);
     let above = root.as_ref().and_then(|root| {
         let pairs = root.pairs()?;
-        let (key, _) = pairs.iter().find(|(_, value)| is_contract(value))?;
-        top_key_line(&text, root, key.scalar()?)
+        match pairs.iter().find(|(_, value)| is_contract(value)) {
+            Some((key, _)) => top_key_line(&text, root, key.scalar()?, false),
+            // above the line naming the settings file, which stays last so each setting wins
+            None => match pairs.last() {
+                Some((key, _)) if key.scalar() == Some(INCLUDE_KEY) => {
+                    top_key_line(&text, root, INCLUDE_KEY, true)
+                }
+                _ => None,
+            },
+        }
     });
     let edit = match above {
         Some(line_at) => insert_lines_edit(&text, line_at, &[line]),
@@ -555,7 +564,7 @@ fn hoist(
 ) -> Result<Vec<Edit>, Error> {
     let mapping = marker_of(root, graph, owner)?;
     let above = root
-        .and_then(|root| top_key_line(text, root, head(source)))
+        .and_then(|root| top_key_line(text, root, head(source), false))
         .ok_or_else(|| Error::Value(WIRE_NOT_YET.to_owned()))?;
     hoist_edits(text, mapping, slot, name, above, keep_slot)
         .ok_or_else(|| Error::Value(WIRE_NOT_YET.to_owned()))
@@ -673,7 +682,7 @@ pub(crate) fn remove_wire(
         let name = free_key(&card.class_path, root.as_ref(), Some(&model));
         let above = root
             .as_ref()
-            .and_then(|root| top_key_line(&text, root, head(source)))
+            .and_then(|root| top_key_line(&text, root, head(source), false))
             .ok_or_else(|| Error::Value(WIRE_NOT_YET.to_owned()))?;
         let mut edits = hoist_edits(&text, mapping, target_socket, &name, above, false)
             .ok_or_else(|| Error::Value(WIRE_NOT_YET.to_owned()))?;

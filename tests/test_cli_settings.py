@@ -1,6 +1,6 @@
-"""``recordstream run <graph>`` runs the graph WITH its settings: the lines of ``<graph>.settings.yaml`` beside it win
-over what the graph spells, as they do for every host that loads the two (``flow.settings.load_graph``). A line that
-is none of the graph's settings is refused at its ``file:line:col`` and nothing runs."""
+"""``recordstream run <graph>`` runs the graph as confluid reads the file — with the settings file the graph names in
+its own last line (``include: count.settings.yaml``), and with nothing it does not name: a settings file beside a graph
+that does not include it is no part of the graph, and the command knows no naming rule of its own."""
 
 import subprocess
 import sys
@@ -54,24 +54,26 @@ def test_a_graph_with_no_settings_file_runs_as_it_is(folder: Path) -> None:
     assert len(written(folder)) == 1
 
 
-@pytest.mark.parametrize("line", ['files.pattern: "*.txt"', 'pattern: "*.txt"', 'files:\n  pattern: "*.txt"'])
-def test_the_settings_beside_the_graph_win_over_what_it_spells(folder: Path, line: str) -> None:
+@pytest.mark.parametrize("line", ['files.pattern: "*.txt"', 'files:\n  pattern: "*.txt"'])
+def test_the_settings_the_graph_includes_win_over_what_it_spells(folder: Path, line: str) -> None:
     (folder / "count.settings.yaml").write_text(line + "\n")
+    with (folder / "count.yaml").open("a") as graph:
+        graph.write("include: count.settings.yaml\n")
     ended = run(folder)
     assert ended.returncode == 0, ended.stderr
     assert len(written(folder)) == 3
 
 
+def test_a_settings_file_the_graph_does_not_include_is_not_read(folder: Path) -> None:
+    (folder / "count.settings.yaml").write_text('files.pattern: "*.txt"\n')
+    assert run(folder).returncode == 0
+    assert len(written(folder)) == 1
+
+
 def test_a_key_typed_on_the_command_line_is_not_what_the_settings_file_replaces(folder: Path) -> None:
     """The settings file is the graph's; it is laid over the document the command line left."""
     (folder / "count.settings.yaml").write_text('files.pattern: "*.txt"\n')
+    with (folder / "count.yaml").open("a") as graph:
+        graph.write("include: count.settings.yaml\n")
     assert run(folder, "--runnable.show_progress", "true").returncode == 0
     assert len(written(folder)) == 3
-
-
-def test_a_line_that_is_no_setting_of_the_graph_is_refused_and_nothing_runs(folder: Path) -> None:
-    (folder / "count.settings.yaml").write_text('files.patern: "*.txt"\n')
-    ended = run(folder)
-    assert ended.returncode == 1
-    assert "count.settings.yaml:1:1: files.patern is not a setting of count" in ended.stderr
-    assert not (folder / "out").exists()

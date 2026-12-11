@@ -158,8 +158,8 @@ impl Server {
             ),
             tool(
                 "set_setting",
-                "Set one setting of a graph in its settings file (<graph>.settings.yaml); the graph's own file is not written.\n\
-                 Answers the file written.",
+                "Set one setting of a graph in its settings file (<graph>.settings.yaml); the graph's own file gains only the\n\
+                 line naming that file (include:, its last line). Answers the settings file.",
                 json!({
                     "graph": graph,
                     "key": text("Key", "The setting, by its key (see describe_graph's `settings`).", None),

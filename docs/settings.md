@@ -1,7 +1,9 @@
 # A graph's settings file
 
 A graph says which of its parameters a person tunes, and the values they change are kept in a file of their own
-beside the graph. The graph itself stays as it was written.
+beside the graph, which the graph NAMES in its last line — `include: <graph>.settings.yaml` — so the graph file alone
+is the whole document: plain confluid reads it with its settings, and no program has to know where a graph's
+settings are kept.
 
 ## Which parameters are settings
 
@@ -43,12 +45,28 @@ node another name. A word that is neither is refused listing the graph's named n
 
 ## The settings file
 
-The values go into `<graph>.settings.yaml` beside the graph, one line each:
+The values go into `<graph>.settings.yaml` beside the graph, one line each, and the graph names that file in its
+last line:
 
 ```yaml
 # count.settings.yaml
 numbers.stop: 5
 ```
+
+```yaml
+# count.yaml, its last line
+include: count.settings.yaml
+```
+
+The line is LAST because confluid pastes an include where it stands and position is its one precedence: each
+setting then wins over what the graph spells. `write_settings(graph, text)` writes the settings file and that line
+together; `include_settings(text, graph, settings)` adds the line to a graph's text (after the files an `include:`
+names already when that `include:` is the graph's last line; else as an `include:` line of its own at the end, so a
+graph that includes a base first keeps it there — confluid reads each `include:` where it stands);
+`included_settings(graph)` answers the settings file a graph names, or `None`. A settings file beside a graph that
+does not name it is no part of the graph. The graph editor (`flow.document.Graph`) and `flow.session.set_setting` add
+the line with the first setting, keep a settings file holding nothing as an empty file while the graph names it (a
+file the graph includes must be there: confluid refuses one that is not), and add a new node above the line.
 
 A line names its node, in one of four ways:
 
@@ -77,14 +95,15 @@ from pathlib import Path
 from recordstream.flow.settings import load_graph, settings_path
 
 graph = Path("count.yaml")
-settings_path(graph)                              # count.settings.yaml
-built = load_graph(graph, settings_path(graph))   # None, or a file that is not there: the graph as it is
+settings_path(graph)                              # count.settings.yaml — where a first setting goes
+built = load_graph(graph)                         # the settings file the graph names; none: the graph as it is
 built["numbers"].stop                             # 5 — the graph spells 3
 ```
 
-`load_graph` is `confluid.load` of the two as ONE document: the graph first, the settings over it, by confluid's own
-`include:` rule. The settings file may sit anywhere (a program that ships a graph keeps the person's settings in a
-folder of its own). Nothing is written. A settings file that cannot be applied is a `SettingsError` whose message
+`load_graph` checks each line of the settings file the graph names, then loads the graph file alone — the
+`include:` line brings the settings. A settings file kept ELSEWHERE, which the graph does not name (a program that
+ships a graph it must not change keeps the person's settings in a folder of its own), is named to `load_graph(graph,
+settings)` and laid over the graph as one held document by the same `include:` rule. Nothing is written. A settings file that cannot be applied is a `SettingsError` whose message
 starts with the line's `file:line:col`.
 
 ## The nodes of a graph
@@ -108,10 +127,9 @@ of a list `stream.ops[1]`, a nested marker by its path (`stream.source`), a step
 
 ## Running a graph with its settings
 
-`recordstream run <graph>` runs the graph with the settings file beside it: each line of `<graph>.settings.yaml` is
-laid over the loaded document before the runnable is built, so the command runs what a host that loads the two
-runs. A line that is none of the graph's settings ends the command with its `file:line:col`, and nothing runs. A
-graph with no settings file runs as it is.
+`recordstream run <graph>` runs the graph as confluid reads the file — with the settings file the graph names in its
+`include:` line, and nothing else: the command knows no naming rule of its own. A line that is none of the graph's
+settings is confluid's (a warning); a host that checks the lines first uses `load_graph`.
 
 ## Reading and setting a setting in the text
 

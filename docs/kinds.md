@@ -128,19 +128,18 @@ Needs the extra — `pip install "recordstream[keras]"`. Importing `recordstream
 
 ## 1→N expanding ops (iterable-only pipelines)
 
-An op may return **several** carriers — a windowing op splitting one capture into N windows marks itself with `EXPANDS = True` and returns an iterable of records:
+An op may return **several** carriers — a windowing op splitting one capture into N windows is an `ExpandTransform`, whose `expand` returns an iterable of records:
 
 ```python
 from typing import Iterator
 from confluid import configurable
-from recordstream import Record
+from recordstream import ExpandTransform, Record
 from recordstream.items import item_data, with_data
 
 @configurable(category="op")
-class SlidingWindow:
-    EXPANDS = True                                     # the explicit 1→N marker
+class SlidingWindow(ExpandTransform):                  # the explicit 1→N kind
 
-    def __call__(self, record: Record) -> Iterator[Record]:
+    def expand(self, record: Record) -> Iterator[Record]:
         item = record["signal"]
         for w in sliding_windows(item_data(item), self.size, self.stride):
             yield {**record, "signal": with_data(item, w)}

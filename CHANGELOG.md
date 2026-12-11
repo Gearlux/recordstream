@@ -6,12 +6,78 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **A graph names its settings file in its own last line: `include: <graph>.settings.yaml`.** The graph file alone
+  is the whole document — plain confluid reads it with its settings. `write_settings`, `include_settings` and
+  `included_settings` (`flow.settings`) write and read the line; `load_graph(graph)` follows it; the graph editor
+  and `session.set_setting` add it with the first setting and keep an empty settings file while it is named; a node
+  added goes above it. A settings file beside a graph that does not name it is no longer read, and `recordstream
+  run` no longer lays `<graph>.settings.yaml` over the graph by its name ([docs/settings.md](docs/settings.md)).
+
 ### Added
 - **Scarce groups are shared between `val` and `test`.** A balanced or grouped `DatasetSplit` serves first the
   part furthest behind its share; `val` no longer takes every unit that can be held out and leaves `test` none.
 - **A grouped split.** `DatasetSplit(group="provenance.pack_id")` keeps the records of one group — an entry, or a
   field of one — in ONE part: the windows of one recording never land in train and val both. Shares are counted
   in records; with `balance` every class is shared out in whole groups (`docs/sources.md`).
+- **Generators: `GeneratorSource` and the `recordstream.generators` entry point.** A source that MAKES its records
+  subclasses `GeneratorSource` (`count` records, record `i` made from `seed` and `i`); a package declares a module
+  under `recordstream.generators` whose folder holds its GENERATOR GRAPHS — complete graphs, first line
+  `# generator graph: <title> — <description>` — and whose import imports its generator sources.
+  `generator_graphs()` and `generator_sources()` list them for any app (`recordstream/generators.py`).
+- **A sink may write only what changed: `KeepAsRead` and `DatasetStorage.as_read`.** `KeepAsRead(entry="as_read")`
+  keeps the record as read, a shallow copy, under its entry; `as_read_changes(record, entry)` answers the entries
+  made or replaced since (another object) and those taken away. A sink that writes only what changed names the entry
+  in `DatasetStorage.as_read`, so a host puts the step before the ones that change records
+  ([docs/storage.md](docs/storage.md)).
+- **An op's kind is its base class: `FilterTransform` and `ExpandTransform`.** A `FilterTransform` keeps a record or
+  drops it and changes none (its `keep(record)`; `FilterOp` is one), so a host shows such a step as filtering. An
+  `ExpandTransform` makes several records of one (its `expand(record)`; `expands` per instance where its settings
+  decide: `Subgraph`, `PipelineFile`); `BoxesToRecords` and `CutBoxes` are ones.
+
+### Changed
+- **The engine asks `isinstance(op, ExpandTransform)`, never `EXPANDS`.** A class attribute `EXPANDS = True` marks
+  nothing any more: an expanding op subclasses `ExpandTransform` and answers `expand` in place of `__call__`.
+- **A pipeline may split a record.** A `Subgraph` — and so a `PipelineFile` — holding a 1→N expanding step expands
+  itself (`expands`): it hands on every record its result step ends with, and the steps after it run once per part.
+  A subclass that needs one record back from its inside (`ONE_RECORD = True`) still refuses such a step and calls
+  `run_one` ([docs/graph.md](docs/graph.md)).
+- **Records kept by conditions on several entries.** `WhereSource(source, where)` keeps the records meeting a tree of
+  conditions — `{entry, is: [values]}`, `{entry, matches: [patterns]}` (a file's path, shell-style) — combined by
+  `all`, `any` and `not`. It reads only the entries named, through the source's listing where it has one; a value or
+  pattern no record holds, conditions keeping nothing and a condition written wrong are refused, the last by `check()`
+  with no record read ([docs/sources.md](docs/sources.md)).
+- **A run that keeps records but changes none writes their ids.** `SelectedRecordsSink(path, source, split)` writes
+  `selected.yaml` — the source the records are of and the kept records' ids, a folder per part of a split — and
+  `SelectedRecordsSource(folder, split)` reads it back as those records, where the source reads them. A sink may say it
+  reads some entries only (`DatasetStorage.reads`); `DatasetProcessor` then walks the stream for them, so writing a
+  filter or a split of a listed dataset reads no record whole ([docs/storage.md](docs/storage.md)).
+- **A traced node's whole snapshot, and a record drawn by a view as a PNG.** `Tracer.snapshot(node, side)` answers the
+  record a node received or handed on (`value` reads one entry of it); `views.drawn_png(view, record, size=, shown=, picture=)`
+  draws it by a drawing view in the reader's steps and answers the PNG with the payload (`picture=False`: its
+  overlays on black)
+  ([docs/trace.md](docs/trace.md), [docs/views.md](docs/views.md)).
+- **A run says how many processes build its records.** `ProgressReporting.set_workers_listener` is told, whenever
+  it changes, how many records a `DatasetProcessor` may build at once (`workers`), how many build now
+  (`building`), what decided the count (`limit`: measuring, the ceiling, memory, cores, the GPU, or `in_process`
+  with its `reason`), the worker processes started and the machine's cores — and `None` once the last record is
+  built. A `RunStatus` keeps it in its status file as `workers` while the step builds, so a reader that did not
+  start the run sees it; the workflow classes hand the listener to their step
+  ([docs/runnable.md](docs/runnable.md)).
+- **A paused run tells its caller, and takes a lower reserve from it.** `ProgressReporting.set_pause_listener`
+  is told what a run waits for while a `DatasetProcessor` on workers is paused for memory (the free memory, the
+  reserve, the record not started, the seconds so far) and `None` once it goes on;
+  `set_reserve_request` is the question the run asks about its reserve, and an answer lowers the machine's own,
+  so a program that started the run can let it go on. A paused run now also answers a stop request. `Sequence`,
+  `Conditional`, `Switch` and `RunStatus` hand both to the step they run ([docs/runnable.md](docs/runnable.md)).
+- **A run paused for low memory is resumed from its terminal.** `recordstream run` in a terminal says, when the
+  run pauses, that Enter goes on with half the reserve, and Enter does so — again for a run still under the
+  lowered reserve. A run whose input is no terminal is left alone. The pause a run tells now carries `resume`
+  (how it is resumed, the new `how=` of `set_reserve_request`), so a `RunStatus` file says that the terminal
+  takes Enter (`recordstream.terminal`, [docs/runnable.md](docs/runnable.md)).
+- **A run's status file says a pause.** While the step of a `RunStatus` waits for the machine, the file holds
+  `paused` — what the step told its listener — and `run_status` answers it, so a reader that did not start the
+  run sees why it stands still; it is gone once the run goes on or ends.
 - **A balanced split.** `DatasetSplit(balance="target")` gives every part its share of every class: the records
   are cut class by class, the rarest first, a record of several classes counted for its rarest, and one record of
   every class kept in `train`. `balance` is the record entry holding the classes (a set of boxes, a label); it is
@@ -122,6 +188,22 @@ All notable changes to this project are documented here. The format follows
   refused at its `file:line:col`.
 
 ### Changed
+- **A box is outlined in its TYPE's colour, never its set's.** `Raster.box_colours()` answers
+  `{set: {label: colour}}`: a class id (and a name the set's `classes` hold) is its mask class's colour
+  (`MASK_COLOURS`), any other name a colour of the new `LABEL_COLOURS` (eighteen) by a hash of its text, so a type
+  keeps its colour from record to record; two names that hash alike in one picture are told apart. A box without a
+  label keeps its set's colour (`BOX_COLOURS`). `outlined(rgb, colours=)` draws in the whole drawing's colours, so a
+  set left out (`drawn_png(shown=)`) changes no other's; `Raster.legend()` says what each colour stands for, per set
+  and per mask, in JSON ([docs/views.md](docs/views.md)).
+- **A traced entry's picture (`Tracer.picture`) outlines each box in its type's colour** too, as every drawing of
+  recordstream's, in place of one red for every box; a type drawn grey or white there is its set's colour, so a grey
+  picture never hides it ([docs/trace.md](docs/trace.md)).
+- **Low memory pauses a run on workers; it never stops it.** `DatasetProcessor` used to end its workers and raise
+  `OutOfMemory` when the machine's free memory was under the reserve with at most one record building — one 0.5 s
+  reading of the whole machine could end hours of work. Now a record building under the reserve is left to finish,
+  and with none building the run pauses, warns (`paused before record N`, then `still paused … for 12 min` every
+  minute) and goes on when the memory is back. `recordstream.resources.OutOfMemory` and `WorkerGovernor.starved`
+  are removed: nothing raises or asks them.
 - **`DatasetProcessor` chooses its workers by default** ([docs/runnable.md](docs/runnable.md)): `workers` defaults
   to `auto`, no longer `1`. A config that names no `workers` now builds its records in spawn workers, as many as the
   machine holds. A stream that cannot be built on workers (a source that cannot be indexed, a `Parallel` op, a
@@ -162,6 +244,10 @@ All notable changes to this project are documented here. The format follows
   where it took 245 µs with five. The names kept under are the same. Needs a confluid that has `dump_key`.
 
 ### Fixed
+- **`SelectedRecordsSource` reads the ids as they were written.** An id naming its root by a variable
+  (`$DATA_ROOT#a.txt`) was read back with the variable filled in by confluid, so no record matched it.
+- **A file `replaced` writes keeps the permissions of the one it replaces** — a new one those of any file made in
+  the process — never the owner-only ones of a temporary file (`storage.base.replaced`).
 - **`ConfigStreamSource` reads a config whose top is a class**: a training run writes `config/final.yaml` as the
   class it ran (`_target_:` at the top), so the whole file built that trainer and `val_set` was refused ("holds no
   'val_set' — it holds: nothing"). The config is now loaded without being built, the key is looked up among the

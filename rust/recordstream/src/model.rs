@@ -16,7 +16,7 @@
 //! object included.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use confluid::{
     flow_value, format_yaml_loc, global_registry, load_with, LoadInput, LoadOptions, SchemaContext,
@@ -455,10 +455,25 @@ fn scalar_text(value: &confluid::Value) -> String {
 
 /// The model of the graph at `graph`, its text `text` read in place of its file when given.
 pub fn derive(graph: &Path, text: Option<&str>) -> Result<Model, Error> {
+    derive_held(graph, text, None)
+}
+
+/// [`derive`] with the settings file the graph includes held as `settings` (its path and text)
+/// in place of the file: an edit's candidate, its settings not yet written.
+pub(crate) fn derive_held(
+    graph: &Path,
+    text: Option<&str>,
+    settings: Option<(PathBuf, String)>,
+) -> Result<Model, Error> {
     let whole = absolute(graph)?;
     let mut options = LoadOptions::default().until(Stage::Document);
+    let mut texts = HashMap::new();
     if let Some(text) = text {
-        options.texts = Some(HashMap::from([(whole.clone(), text.to_owned())]));
+        texts.insert(whole.clone(), text.to_owned());
+    }
+    texts.extend(settings);
+    if !texts.is_empty() {
+        options.texts = Some(texts);
     }
     let document = load_with(LoadInput::Path(whole), &options)
         .map_err(|error| Error::Value(error.to_string()))?;

@@ -29,6 +29,7 @@ fetched, and the plan says what a run would fetch.
 import copy
 import multiprocessing
 import os
+import time
 from collections import deque
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from contextlib import nullcontext
@@ -61,7 +62,9 @@ from recordstream.core.families import OpInvoker, OpMatcher, _extra_op_families
 from recordstream.core.stream import linear_steps
 from recordstream.flow import _run_on_graph_worker, _start_graph_worker
 from recordstream.items import Record
-from recordstream.resources import OutOfMemory, RecordCost, WorkerGovernor, gigabytes, measure, read_memory, reserve_for
+from recordstream.projection import project
+from recordstream.record_id import RECORD_ID, record_ids
+from recordstream.resources import RecordCost, WorkerGovernor, gigabytes, measure, read_memory, reserve_for
 from recordstream.runnable import ProgressReporting
 from recordstream.sources.range import RangeSource
 from recordstream.storage.base import Storage
@@ -80,6 +83,9 @@ _WINDOW_PER_WORKER = 2
 
 #: How often, while records build, the run reads the machine's free memory again.
 _MONITOR_SECONDS = 0.5
+
+#: How often a paused run says again that it is paused.
+_PAUSE_WARNING_SECONDS = 60.0
 
 #: What a worker process holds besides its ops, set once when it starts (:func:`_start_worker`): the stream's source.
 #: A module global because a process pool's initializer can only leave state behind this way.
@@ -134,6 +140,9 @@ class DatasetProcessor(ProgressReporting):
             already holds (its ``resume_index()``), when the run starts. The source must be indexable.
         stop: The first source index NOT built — the run builds source[start:stop]; None (default) builds to the
             source's end. A stop at or before the start builds nothing. The source must be indexable.
+        checked_first: Whether a workflow checks its source before its first step (its plan's ``checked_first``);
+            false for a run whose source an earlier step makes — a clone (:class:`~recordstream.workflow.CloneFolder`)
+            — checked when its turn comes.
     """
 
     #: The node a graph's drawing makes of it.
@@ -148,6 +157,7 @@ class DatasetProcessor(ProgressReporting):
         workers: Workers = "auto",
         start: Start = 0,
         stop: Optional[Annotated[int, Interval(ge=0)]] = None,
+        checked_first: bool = True,
     ) -> None:
         self.stream = stream
         self.sink = sink
@@ -156,6 +166,7 @@ class DatasetProcessor(ProgressReporting):
         self.workers = workers
         self.start = start
         self.stop = stop
+        self.checked_first = checked_first
 
     def run(self) -> None:
         logger.info("Starting DatasetProcessor...")
@@ -172,14 +183,38 @@ class DatasetProcessor(ProgressReporting):
         stream = _within(stream, _start_index(self.start, sink), self.stop)
         total = _stream_total(stream)
         desc = self.progress_desc or "DatasetProcessor"
-        if workers == "auto":
+        unfit = ""
+        reads = _entries_read(sink)
+        if reads:
+            # A sink that reads some entries only is handed the records walked for them (the stream's cheap path,
+            # §18/§19): in the running process, since a walk is no record built on a worker.
+            unfit = f"{type(sink).__name__} reads only {', '.join(reads)}: the records are walked for it"
+            logger.info(f"workers: {self.workers} → the running process ({unfit})")
+            workers = 1
+        elif workers == "auto":
             # ``auto`` picks: a stream that cannot be built on workers is built here, as ``workers: 1`` builds it. A
             # count that was asked for is refused instead (:func:`_records_from_workers`).
             unfit = _unfit_for_workers(stream, workers)
             if unfit:
                 logger.info(f"workers: auto → the running process ({unfit})")
                 workers = 1
-        records: Iterable[Any] = stream if workers == 1 else _records_from_workers(stream, workers)
+        if workers == 1:  # the records are built here, one at a time: one process, told once
+            self._report_workers(
+                {
+                    "asked": self.workers if self.workers == "auto" else int(self.workers),
+                    "workers": 1,
+                    "building": 1,
+                    "processes": 0,
+                    "limit": "in_process",
+                    "reason": unfit or "workers: 1",
+                    "cores": os.cpu_count() or 1,
+                }
+            )
+        records: Iterable[Any] = (
+            _walked(stream, reads)
+            if reads
+            else stream if workers == 1 else _records_from_workers(stream, workers, self)
+        )
         iterator = self._wrap_progress(records, total)
         stopped = False  # a caller's stop request, read after each record (ProgressReporting.set_stop_request)
 
@@ -212,10 +247,19 @@ class DatasetProcessor(ProgressReporting):
             _close(iterator)
             logger.info(f"Processed {len(results)} records.")
 
+        self._report_workers(None)  # its last record built: no process builds one any more
+        stopped = stopped or self._stop_requested()  # a stop asked while the run was paused ends the records
         logger.info("Stopped as asked: what was written is kept." if stopped else "Processing complete.")
 
-    @planning()
     def plan(self) -> Plan:
+        """What :meth:`run` would do (:meth:`_plan`), checked before a workflow's first step or when its turn comes
+        (``checked_first``)."""
+        plan = self._plan()
+        plan.checked_first = self.checked_first
+        return plan
+
+    @planning()
+    def _plan(self) -> Plan:
         """What :meth:`run` would do, no record built: the source's records, the first one built, how many are
         built, the sink, and what the sink says a run changes on disk (its ``planned_changes()``: the plan's
         actions) — or, when the source cannot be read or the start cannot be found, why, as a failed check. A source
@@ -286,6 +330,30 @@ class DatasetProcessor(ProgressReporting):
             return records
         desc = self.progress_desc or "DatasetProcessor"
         return _ProgressIter(records, total=total, desc=desc)
+
+
+def _walked(stream: Stream, reads: Sequence[str]) -> Iterator[Record]:
+    """The records of ``stream`` carrying only ``reads`` — a walk, no record built where the stream answers cheaply.
+
+    A record's id (:data:`~recordstream.record_id.RECORD_ID`) of a stream running no op is the one
+    :func:`~recordstream.record_id.record_ids` gives it — the listing's, through every view — so a sink that reads
+    ids is handed them with no :class:`~recordstream.sources.IdentifiedSource` in the stream. A stream with ops may
+    drop or add records: its records carry an id only where the stream puts one there."""
+    others = [entry for entry in reads if entry != RECORD_ID]
+    if RECORD_ID not in reads or stream.ops:
+        yield from project(stream, reads)
+        return
+    ids = record_ids(stream)
+    if not others:
+        yield from ({RECORD_ID: record_id} for record_id in ids)
+        return
+    for record_id, record in zip(ids, project(stream, others)):
+        yield {**record, RECORD_ID: record_id}
+
+
+def _entries_read(sink: Any) -> Tuple[str, ...]:  # sink: any sink, or None
+    """The entries a sink says it reads of a record (``DatasetStorage.reads``), ``()`` for the whole record."""
+    return tuple(str(entry) for entry in getattr(sink, "reads", ()) or ())
 
 
 def _planned_changes(sink: Any) -> List[str]:  # sink: any sink, or None
@@ -380,7 +448,9 @@ def _unfit_for_workers(stream: Stream, workers: Union[int, Literal["auto"]]) -> 
     return ""
 
 
-def _records_from_workers(stream: Stream, workers: Union[int, Literal["auto"]]) -> Iterator[Record]:
+def _records_from_workers(
+    stream: Stream, workers: Union[int, Literal["auto"]], host: Optional[ProgressReporting] = None
+) -> Iterator[Record]:
     """The stream's records, record ``i`` built as ``source[i]`` through the ops in a spawn worker, yielded in index
     order — what iterating the stream gives, record for record.
 
@@ -388,9 +458,16 @@ def _records_from_workers(stream: Stream, workers: Union[int, Literal["auto"]]) 
     records at once at most (``auto``: one, measured, then as many as the machine holds), none while free memory is
     under the reserve. At most ``2 ×`` the planned count are being built or waiting at once: the next index is handed
     out only when there is room, so a run of any length holds a bounded number of records. A record that fails stops
-    the run with its own error, in index order; the indices not started yet are cancelled. Free memory under the
-    reserve with at most one record building stops the run (:class:`~recordstream.resources.OutOfMemory`), its
-    workers ended.
+    the run with its own error, in index order; the indices not started yet are cancelled. Low memory never stops
+    the run: a record building under the reserve is left to finish, and with none building the run pauses — it reads
+    the memory again every :data:`_MONITOR_SECONDS`, warns every :data:`_PAUSE_WARNING_SECONDS`, and goes on when the
+    free memory is back over the reserve.
+
+    ``host`` is the run the records are built for: it is told how many records may build and how many do, whenever
+    that changes (:meth:`~recordstream.runnable.ProgressReporting.set_workers_listener`), of a pause and of its end
+    (:meth:`~recordstream.runnable.ProgressReporting.set_pause_listener`), asked which reserve to keep
+    (:meth:`~recordstream.runnable.ProgressReporting.set_reserve_request` — a lower one lets a paused run go on),
+    and asked while paused whether to stop: a paused run that is told to stop ends its records there.
     """
     source = stream.source
     unfit = _unfit_for_workers(stream, workers)
@@ -415,6 +492,10 @@ def _records_from_workers(stream: Stream, workers: Union[int, Literal["auto"]]) 
     told: Optional[int] = None if auto else governor.ceiling  # the count last logged
     logged = False  # whether a measured plan was logged: the first one is news, later moves follow the memory
     holding = False
+    paused_at: Optional[float] = None  # when the run paused: under the reserve with no record building
+    warned_at = 0.0  # when the pause was last said
+    kept_reserve: Optional[int] = None  # the reserve last kept: a caller may lower it while the run goes
+    told_workers: Optional[Dict[str, Any]] = None  # what the host was told last of the workers
     next_index = 0
     try:
         while next_index < count or waiting:
@@ -424,10 +505,17 @@ def _records_from_workers(stream: Stream, workers: Union[int, Literal["auto"]]) 
                     governor.observe(cost)
             reading = read_memory(_worker_pids(pool))
             running = sum(not future.done() for _, future in waiting)
-            if governor.starved(running, reading) and (running or next_index < count):
-                raise OutOfMemory(_out_of_memory(governor, reading, waiting, next_index))
+            own_reserve = reserve_for(reading.total)
+            governor.asked_reserve = host._reserve_requested() if host is not None else None
             plan = governor.plan(reading)
-            reserve = reserve_for(reading.total)
+            reserve = governor.reserve(reading)
+            if reserve != kept_reserve:
+                if reserve < own_reserve:
+                    logger.warning(
+                        f"Memory: the reserve is {gigabytes(reserve)}, as asked — the machine's own is "
+                        f"{gigabytes(own_reserve)}."
+                    )
+                kept_reserve = reserve
             # Under the reserve nothing starts whatever the plan says: the hold warning below says so instead.
             if governor.measured and plan.workers != told and reading.available >= reserve:
                 line = f"workers: {workers} → {plan.describe()}"
@@ -446,12 +534,63 @@ def _records_from_workers(stream: Stream, workers: Union[int, Literal["auto"]]) 
                 waiting.append((next_index, pool.submit(_build, next_index)))
                 next_index += 1
                 running += 1
-            if next_index < count and reading.available < reserve and not holding:
-                logger.warning(
-                    f"Memory: {gigabytes(reading.available)} free, under the {gigabytes(reserve)} reserve — holding "
-                    f"record {next_index} until a worker finishes ({running} building)."
-                )
-            holding = next_index < count and reading.available < reserve
+            now_workers: Dict[str, Any] = {
+                "asked": workers,
+                "workers": plan.workers,
+                "building": running,
+                # counted after the hand-out: the pool starts a process as a record is handed to it, so the reading
+                # taken before would trail the records building
+                "processes": len(_worker_pids(pool)),
+                "limit": plan.limit,
+                "cores": plan.cores,
+            }
+            if governor.measured:
+                now_workers["record_cores"] = round(plan.record_cores, 2)
+            if host is not None and now_workers != told_workers:
+                host._report_workers(now_workers)
+                told_workers = now_workers
+            held = next_index < count and reading.available < reserve
+            memory = f"Memory: {gigabytes(reading.available)} free, under the {gigabytes(reserve)} reserve"
+            if held and running == 0:  # no record to wait for: only the machine's memory coming back moves the run
+                now = time.monotonic()
+                if paused_at is None:
+                    paused_at = warned_at = now
+                    logger.warning(
+                        f"{memory} — paused before record {next_index}: no record is building, so the run waits "
+                        "for free memory and goes on when it is back."
+                    )
+                elif now - warned_at >= _PAUSE_WARNING_SECONDS:
+                    warned_at = now
+                    logger.warning(
+                        f"{memory} — still paused before record {next_index}, for {_duration(now - paused_at)}."
+                    )
+                if host is not None:
+                    pause: Dict[str, Any] = {
+                        "reason": "memory",
+                        "available": reading.available,
+                        "reserve": reserve,
+                        "own_reserve": own_reserve,
+                        "record": next_index,
+                        "seconds": now - paused_at,
+                    }
+                    how = getattr(host, "_reserve_how", None)
+                    if how:  # where the run is resumed, as who answers its reserve question said
+                        pause["resume"] = dict(how)
+                    host._report_pause(pause)
+            else:
+                if paused_at is not None:
+                    logger.info(
+                        f"Memory: {gigabytes(reading.available)} free — the run goes on after a pause of "
+                        f"{_duration(time.monotonic() - paused_at)}."
+                    )
+                    paused_at = None
+                    if host is not None:
+                        host._report_pause(None)
+                if held and not holding:
+                    logger.warning(
+                        f"{memory} — holding record {next_index} until a worker finishes ({running} building)."
+                    )
+            holding = held
             while waiting and waiting[0][1].done():
                 index, future = waiting.popleft()
                 if index in built:
@@ -466,39 +605,26 @@ def _records_from_workers(stream: Stream, workers: Union[int, Literal["auto"]]) 
                 # workers' results (measured 2026-12-01: 1.2 records building at a time on 8 workers).
                 building = [future for _, future in waiting if not future.done()]
                 wait(building, timeout=_MONITOR_SECONDS, return_when=FIRST_COMPLETED)
-    except OutOfMemory:
-        _end_workers(pool)
-        raise
+            elif paused_at is not None:
+                if host is not None and host._stop_requested():  # every built record is yielded: nothing is lost
+                    logger.info(f"Stopped as asked while paused before record {next_index}.")
+                    return
+                time.sleep(_MONITOR_SECONDS)
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
 
 
-def _out_of_memory(
-    governor: WorkerGovernor, reading: Any, waiting: Deque[Tuple[int, "Future[Any]"]], next_index: int
-) -> str:
-    """Why the run stops: the free memory, the reserve, the record building alone or the one that cannot start."""
-    building = [index for index, future in waiting if not future.done()]
-    where = f"while record {building[0]} builds alone" if building else f"before record {next_index} starts"
-    measured = (
-        f"records measured so far peak at {gigabytes(governor.memory)}" if governor.measured else "no record measured"
-    )
-    return (
-        f"DatasetProcessor: the machine has {gigabytes(reading.available)} free, under the "
-        f"{gigabytes(reserve_for(reading.total))} reserve, {where} ({measured}) — stopped before the machine swaps; "
-        "free memory, or build smaller records"
-    )
+def _duration(seconds: float) -> str:
+    """``seconds`` as a person reads them: ``40 s``, ``12 min``, ``3 h 05 min``."""
+    if seconds < 60:
+        return f"{int(seconds)} s"
+    minutes = int(seconds // 60)
+    return f"{minutes} min" if minutes < 60 else f"{minutes // 60} h {minutes % 60:02d} min"
 
 
 def _worker_pids(pool: ProcessPoolExecutor) -> List[int]:
     """The pool's worker processes. Read from the pool's own map of them: the executor lists them nowhere public."""
     return list((getattr(pool, "_processes", None) or {}).keys())
-
-
-def _end_workers(pool: ProcessPoolExecutor) -> None:
-    """End the pool's workers mid-record — a record building alone under the reserve would only take more. Python
-    3.14 gives the pool ``terminate_workers()``; until then its own map of its processes."""
-    for process in list((getattr(pool, "_processes", None) or {}).values()):
-        process.terminate()
 
 
 class _ProgressIter:

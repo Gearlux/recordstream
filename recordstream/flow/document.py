@@ -110,15 +110,19 @@ from recordstream.flow.classes import resolve_target as _resolve
 from recordstream.flow.graph import FlowGraph
 from recordstream.flow.settings import (
     GATE_PARAM,
+    INCLUDE_KEY,
     LOCKED,
     SETTINGS_ONLY,
     Declared,
     GraphMode,
     SettingNode,
+    SettingsError,
     composed,
     declared_settings,
     graph_mode,
     graph_name,
+    include_settings,
+    included_settings,
     is_settings_file,
     read_settings,
     set_setting,
@@ -223,6 +227,9 @@ BOUNDARY_IN = "<in>"
 BOUNDARY_OUT = "<out>"
 #: The class every subgraph step the editor WRITES names (Convert to subgraph, Insert template / steps file).
 SUBGRAPH_CLASS = "recordstream.flow.subgraph.Subgraph"
+#: A pipeline file used as one step (``recordstream.flow.pipeline.PipelineFile``): a subgraph whose steps are another
+#: file's ``flow:`` — drawn inside it, read-only.
+PIPELINE_CLASS = "recordstream.flow.pipeline.PipelineFile"
 #: The suffix of a steps file — a bare steps mapping, what ``steps: {include: …}`` reads and a template is.
 STEPS_SUFFIX = ".steps.yaml"
 
@@ -503,6 +510,8 @@ class Model:
         sequences: The :class:`RunnableList` of THIS level, an inner one before the one that holds it (each is listed
             once its members are built).
         streams: The :class:`StreamBox` of THIS level, in document order.
+        read_only: The file THIS level's steps are read from when they are another file's, drawn and never changed
+            from here — a ``PipelineFile`` step's inside (and every level inside it); ``""`` for the document's own.
     """
 
     nodes: List[Node] = field(default_factory=list)
@@ -512,6 +521,7 @@ class Model:
     inside: Dict[str, "Model"] = field(default_factory=dict)
     sequences: List[RunnableList] = field(default_factory=list)
     streams: List[StreamBox] = field(default_factory=list)
+    read_only: str = ""
 
     def node(self, name: str) -> Node:
         """The node named ``name`` on this level or inside any subgraph (a qualified name); a miss names the
@@ -1404,10 +1414,25 @@ class _Builder:
         line (a refused ``Literal`` of an inner op, an inner ``from:`` naming a step outside) would otherwise
         be reported twice, once at the inner node and once at the subgraph (measured: both messages)."""
         steps, result = kwargs.get("steps"), kwargs.get("result")
-        child = _Builder(self.path, prefix=node.name + SEPARATOR, pending=self.pending, values=self.values)
-        child.derive_inside(
-            steps if isinstance(steps, dict) else {}, result if isinstance(result, str) else "", node.source_file
-        )
+        values, file, pipeline = self.values, node.source_file, None
+        if node.class_path == PIPELINE_CLASS:
+            said = len(self.model.problems)
+            pipeline = self.pipeline_inside(node, kwargs)
+            if pipeline is not None:
+                steps, result, values, file = pipeline
+            elif len(self.model.problems) > said:
+                refusal = None  # the file's problem is said already: the engine's refusal says it again
+        child = _Builder(self.path, prefix=node.name + SEPARATOR, pending=self.pending, values=values)
+        child.derive_inside(steps if isinstance(steps, dict) else {}, result if isinstance(result, str) else "", file)
+        if pipeline is not None:
+            for level in child.model.levels():
+                level.read_only = level.read_only or file  # a pipeline inside it keeps its own file
+            for inner in child.model.nodes:
+                if inner.kind == "boundary" and inner.name.endswith(BOUNDARY_IN):
+                    inner.note = (
+                        f"{inner.note} — READ-ONLY here: these are the steps of {file}, with this use's settings; "
+                        "they are changed in that file, never from the graph that uses it"
+                    )
         self.model.inside[node.name] = child.model
         assert child.flow is not None
         self.subflows[node.name] = child.flow
@@ -1415,6 +1440,38 @@ class _Builder:
         self.model.problems.extend(child.model.problems)
         if refusal and not child.model.problems:
             self.problem(f"{node.name}: {refusal}", node.loc)
+
+    def pipeline_inside(
+        self, node: Node, kwargs: Dict[str, Any]
+    ) -> Optional[Tuple[Dict[Any, Any], str, Dict[str, Any], str]]:
+        """The inside of a ``PipelineFile`` step: the ``flow:`` of the file it names, read from disk, its settings —
+        the file's own with this use's ``settings`` over them — as the values its steps read by ``!ref:``. Answers
+        ``(steps, result, values, file)``, or ``None`` (a problem placed on the step) when the file cannot be read.
+        A relative ``file`` is read from the folder of the file the step is written in."""
+        from recordstream.flow.pipeline import FLOW_KEY, OUTPUTS_KEY, _path, pipeline_settings
+
+        named = kwargs.get("file")
+        if not isinstance(named, str) or not named:
+            return None
+        path = _path(named)
+        if not path.is_absolute() and "://" not in named:
+            path = Path(node.source_file or self.path).parent / path
+        try:
+            document = confluid.load(str(path), until="document")
+            values = dict(pipeline_settings(str(path)))
+        except Exception as exc:  # any refusal to read the file is the step's problem, in its own words
+            self.problem(f"{node.name}: cannot read the pipeline file {path}: {exc}", node.loc)
+            return None
+        flow = document.get(FLOW_KEY) if isinstance(document, Mapping) else None
+        if not isinstance(flow, Mapping):
+            self.problem(f"{node.name}: {path} holds no {FLOW_KEY}: mapping of steps", node.loc)
+            return None
+        settings = kwargs.get("settings")
+        if isinstance(settings, Mapping):  # a use inside another pipeline may hand on that one's setting by !ref:
+            for key, value in settings.items():
+                read = str(value.target) if isinstance(value, Reference) else ""
+                values[str(key)] = self.values[read] if read in self.values else value
+        return dict(flow), str(document.get(OUTPUTS_KEY) or ""), values, str(path)
 
     # -- nodes -------------------------------------------------------------------------------
 
@@ -2386,6 +2443,9 @@ def _entry(path: Path, texts: Mapping[Path, str], settings: Optional[Path]) -> T
     added to the texts. Nothing is written either way."""
     if settings is None:
         return path, texts
+    held = texts.get(Path(path).resolve())
+    if held is not None and included_settings(path, held) == Path(settings).resolve():
+        return path, texts  # the graph names its settings file in its own include: line — it is the whole document
     wrapper, text = composed(path, settings)
     return wrapper, {**texts, wrapper: text}
 
@@ -2433,9 +2493,11 @@ def config_parameter(class_path: str) -> str:
 
 
 def settings_texts(graph: Path) -> Dict[Path, str]:
-    """The settings file beside ``graph`` as a held text — ``{}`` when there is none (under :data:`DISK_LOCK`)."""
-    beside = settings_path_of(graph)
-    return {beside.resolve(): beside.read_text()} if beside.is_file() else {}
+    """The settings file ``graph`` names in its own ``include:`` line as a held text — ``{}`` when it names none or
+    the file is not there (under :data:`DISK_LOCK`). A file beside the graph that it does not include is no part of
+    it."""
+    named = included_settings(graph)
+    return {named: named.read_text()} if named is not None and named.is_file() else {}
 
 
 def _setting_nodes(model: Model) -> List[SettingNode]:
@@ -3349,8 +3411,11 @@ def _structural(method: _Method) -> _Method:
 
     @functools.wraps(method)
     def guarded(self: "Graph", *args: Any, **kwargs: Any) -> Any:  # answers what the method answers
+        if self.read_only:
+            raise ValueError(f"{self.path.name} is read-only: {self.read_only}")
         if self.mode == SETTINGS_ONLY:
             raise ValueError(LOCKED.format(name=self.path.stem))
+        self._refuse_in_pipeline([*args, *kwargs.values()])
         return method(self, *args, **kwargs)
 
     return cast(_Method, guarded)
@@ -3377,6 +3442,9 @@ class Graph:
     def __init__(self, path: Path, texts: Texts) -> None:
         # Stores only: the model is derived on first use and cached per text.
         self.path = Path(path)
+        #: Why the graph is READ-ONLY (its host shows a file it must never change), ``""`` while it is not: every
+        #: edit is then refused in these words, before anything is held (:meth:`_refuse_locked`).
+        self.read_only = ""
         self._texts: Texts = dict(texts)
         self._cache: Optional[Tuple[Tuple[Tuple[Path, str], ...], Derivation, Optional[List[Problem]]]] = None
         # What each file NOT held read as, the last time an operation read it (:meth:`_text_of`): the baseline an
@@ -3402,13 +3470,20 @@ class Graph:
         with DISK_LOCK:
             for key, text in sorted(self._texts.items()):
                 on_disk = key.read_text() if key.is_file() else None
-                if on_disk == text or (on_disk is None and not text.strip() and is_settings_file(key)):
+                if on_disk == text or (
+                    on_disk is None and not text.strip() and is_settings_file(key) and not self._named(key)
+                ):
                     continue
                 changed.append(key)
             self._refuse_unwritable(changed)
             for key in changed:
-                self._write(key, self._texts[key])
+                self._write(key, self._texts[key], self._named(key))
         return [self._given(key) for key in changed]
+
+    def _named(self, key: Path) -> bool:
+        """Whether the graph's held text names the file ``key`` in its ``include:`` line (it must then be there)."""
+        held = self._texts.get(self.path.resolve())
+        return held is not None and included_settings(self.path, held) == key
 
     def _given(self, key: Path) -> Path:
         """``key`` (a resolved path) as the caller named the graph's folder."""
@@ -3544,8 +3619,21 @@ class Graph:
 
     @property
     def settings_path(self) -> Path:
-        """The graph's settings file — beside :attr:`path`, ``<graph>.settings.yaml`` (``flow.settings``)."""
-        return settings_path_of(self.path)
+        """The graph's settings file: the one its own ``include:`` line names, else ``<graph>.settings.yaml`` beside
+        :attr:`path` — where the first setting changed puts one, and the line naming it (``flow.settings``)."""
+        held = self._texts.get(self.path.resolve())
+        return included_settings(self.path, held) or settings_path_of(self.path)
+
+    def _including(self, settings: Path) -> Dict[Path, str]:
+        """The graph's text naming ``settings`` in its ``include:`` line, by its key — ``{}`` when it does already: the
+        change a settings edit carries, so the graph file alone stays the whole document."""
+        key = self.path.resolve()
+        text = self._text_of(key)
+        try:
+            including = include_settings(text, self.path, settings)
+        except SettingsError as refused:
+            raise ValueError(str(refused)) from None
+        return {} if including == text else {key: including}
 
     @property
     def mode(self) -> GraphMode:
@@ -3597,6 +3685,7 @@ class Graph:
         A SETTING (a field the graph's ``app:`` block names) goes to the settings file, never the graph: its line
         there is replaced, or one is appended (``flow.settings.set_setting``). One the block names but no
         setting can reach — two nodes with no name share its class — is refused, saying so."""
+        self._refuse_in_pipeline([node])
         found = self.model.node(node)
         if param not in found.params:
             raise ValueError(f"{node} has no parameter {param!r} (its parameters are: {list(found.params)})")
@@ -3611,7 +3700,8 @@ class Graph:
             self._fresh_settings()  # a change starts from what the file holds, unless an unsaved one is held
             key = self.settings_path.resolve()
             current = self._text_of(key) if key in self._texts or key.is_file() else ""
-            self._commit({key: set_setting(current, setting, value)}, f"{node}.{param} = {value!r}", found.loc)
+            changes = {key: set_setting(current, setting, value), **self._including(key)}
+            self._commit(changes, f"{node}.{param} = {value!r}", found.loc)
             return
         unreachable = settings.unaddressable.get((node, param))
         if unreachable is not None:
@@ -3696,8 +3786,8 @@ class Graph:
 
     def reset_settings(self) -> bool:
         """Every setting back to the value the graph itself gives its node: the settings file emptied as ONE edit,
-        held until Save — which then REMOVES the file (a settings file holding nothing is no file, :meth:`_write`) —
-        and undone like any other edit. Answers whether the settings held anything to reset (``False`` changes
+        held until Save — which then writes it empty while the graph's ``include:`` line names it, else removes it
+        (:meth:`_write`) — and undone like any other edit. Answers whether the settings held anything to reset (``False`` changes
         nothing). Refused, changing nothing, when the graph without its settings gains a problem (the edit's own
         check)."""
         self._fresh_settings()
@@ -4221,6 +4311,9 @@ class Graph:
         head = _head(derivation.contract) if derivation.contract is not None else None
         if root is not None and head is not None and head in YamlText.keys(root):
             edit = text.insert_lines_edit(text.top_key_line(head), [line])
+        elif root is not None and YamlText.keys(root)[-1:] == [INCLUDE_KEY]:
+            # above the line naming the settings file, which stays last so each setting wins (flow.settings)
+            edit = text.insert_lines_edit(text.top_key_line(INCLUDE_KEY, last=True), [line])
         else:
             end = len(text.text)
             edit = (end, end, ("\n" if text.text and not text.text.endswith("\n") else "") + line + "\n")
@@ -4831,7 +4924,7 @@ class Graph:
                 raise ValueError(f"{key} cannot be written: {os.strerror(reason)}")
 
     @staticmethod
-    def _write(key: Path, text: str) -> None:
+    def _write(key: Path, text: str, named: bool = False) -> None:
         """Write one file, refused in words naming it when the disk says no (``<path> cannot be written: No such file
         or directory``) — never a bare ``OSError`` (measured before: a Save into a folder moved away was an HTML 500).
 
@@ -4840,7 +4933,7 @@ class Graph:
         folder alike.
         """
         try:
-            if not text.strip() and is_settings_file(key):
+            if not text.strip() and is_settings_file(key) and not named:
                 key.unlink(missing_ok=True)
                 return
             key.write_text(text)
@@ -5839,13 +5932,57 @@ class Graph:
         self._cache = (self._key(), derivation, after)
         self._derived(derivation)
 
+    def _refuse_in_pipeline(self, named: Sequence[Any]) -> None:
+        """Refuse an edit that names a node of a level read from a pipeline file (:attr:`Model.read_only`) — the
+        arguments of the edit, a name each, or a list of names, or wire ends — FIRST, in the words that say why:
+        :meth:`_refuse_locked` refuses the change it would make too, but after the edit's own checks, whose words are
+        about the graph's own text."""
+        if self.read_only:
+            raise ValueError(f"{self.path.name} is read-only: {self.read_only}")
+        names: List[str] = []
+        for each in named:
+            if isinstance(each, str):
+                names.append(each)
+            elif isinstance(each, (list, tuple)):
+                names.extend(one for one in each if isinstance(one, str))
+                ends = [getattr(one, end) for one in each for end in ("source", "target") if hasattr(one, end)]
+                names.extend(str(end) for end in ends)
+        model = self.model
+        if not any(level.read_only for level in model.levels()):
+            return
+        for name in names:
+            holder = model.holder(name)
+            if holder is not None and holder.read_only:
+                raise ValueError(
+                    f"{name} is a step of the pipeline {holder.read_only}, used here as one step: its steps are "
+                    "read-only here — change the step's settings, or the pipeline itself where it is kept"
+                )
+
     def _refuse_locked(self, changes: Mapping[Path, str]) -> None:
-        """Refuse every change but the settings file's of a graph that offers its settings only
+        """Refuse every change of a READ-ONLY graph (:attr:`read_only`), every change of a file a ``PipelineFile``
+        step reads (:attr:`Model.read_only`: its steps are changed in that file, never from a graph that uses it),
+        and every change but the settings file's of a graph that offers its settings only
         (``app: {graph: settings-only}``, ``flow.settings.LOCKED``) — before anything is held."""
+        if self.read_only:
+            raise ValueError(f"{self.path.name} is read-only: {self.read_only}")
+        read = {Path(level.read_only).resolve(): level.read_only for level in self.model.levels() if level.read_only}
+        touched = sorted(read[key] for key in (Path(path).resolve() for path in changes) if key in read)
+        if touched:
+            raise ValueError(
+                f"{touched[0]} is a pipeline this graph uses as one step: its steps are read-only here — change the "
+                "step's settings, or the pipeline itself where it is kept"
+            )
         if self.mode != SETTINGS_ONLY:
             return
         settings = self.settings_path.resolve()
-        if any(key != settings and text != self._texts.get(key) for key, text in changes.items()):
+        try:  # the line naming the settings file is the settings' own, never an edit of the graph
+            naming = self._including(settings)
+        except ValueError:
+            naming = {}
+        if any(
+            key != settings and text != self._texts.get(key) and text != naming.get(key)
+            for key, text in changes.items()
+        ):
             raise ValueError(LOCKED.format(name=self.path.stem))
 
 

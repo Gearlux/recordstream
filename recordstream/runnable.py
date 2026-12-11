@@ -37,7 +37,7 @@ table rather than a description of one kept in sync by hand. Straightforward wor
 example (the class + the exact introspector outputs): ``docs/runnable.md``.
 """
 
-from typing import Any, Callable, Dict, List, Literal, Optional
+from typing import Any, Callable, Dict, List, Literal, Mapping, Optional
 
 from loggair import get_logger
 
@@ -56,6 +56,25 @@ RunnableTask = Literal["fit", "evaluate", "test", "predict"]
 
 #: The question a caller hands a run it may want to stop: ``() -> bool``, yes once a stop was asked.
 StopRequest = Callable[[], bool]
+
+#: What a caller is told while a run waits for the machine: a JSON-safe mapping of plain numbers saying what it waits
+#: for (``reason``, and for ``"memory"``: ``available``, ``reserve`` and ``own_reserve`` in bytes, ``record`` the index
+#: not started, ``seconds`` waited so far, and ``resume`` — how the run is resumed — where who answers its reserve
+#: question said so) — and ``None`` once the run goes on.
+PauseListener = Callable[[Optional[Mapping[str, Any]]], None]
+
+#: What a caller is told of the processes a run builds its records in: a JSON-safe mapping — ``asked`` (the run's
+#: ``workers`` setting: ``"auto"`` or a count), ``workers`` (how many records may build at once now), ``building``
+#: (how many build now), ``limit`` (what decided ``workers``: ``measuring``, ``ceiling``, ``memory``, ``cores``,
+#: ``gpu``, or ``in_process`` for a run that builds its records in its own process, with the ``reason``),
+#: ``processes`` (the worker processes started), ``cores`` (the machine's) and, once a record was measured,
+#: ``record_cores`` (the most cores one record kept busy) — told again whenever one of them changes, and ``None``
+#: once the run built its last record.
+WorkersListener = Callable[[Optional[Mapping[str, Any]]], None]
+
+#: The question a caller hands a run whose memory reserve it may lower: ``() -> Optional[int]``, the free bytes the
+#: run must leave the machine, ``None`` for the run's own reserve.
+ReserveRequest = Callable[[], Optional[int]]
 
 #: A progress sink: ``(value, total, description) -> None``. ``value`` / ``total`` are
 #: floats in the same unit (optimizer steps, records); ``description`` is a short stage label.
@@ -142,6 +161,77 @@ class ProgressReporting:
         except Exception:  # noqa: BLE001 - a broken stop question must never break or end the run
             logger.debug("stop request raised; reading it as no", exc_info=True)
             return False
+
+    #: Set by the executor via :meth:`set_pause_listener`; ``None`` ⇒ nobody is told of a pause (the log says it).
+    _pause_listener: Optional[PauseListener] = None
+
+    def set_pause_listener(self, listener: Optional[PauseListener]) -> None:
+        """Hand the run (or clear, with ``None``) who it tells while it waits for the machine: a mapping of what it
+        waits for, again while it waits, and ``None`` once it goes on (:data:`PauseListener`). Idempotent."""
+        self._pause_listener = listener
+
+    def _report_pause(self, pause: Optional[Mapping[str, Any]]) -> None:
+        """Tell the injected listener of a pause, or (``None``) of its end; no-op when unset.
+
+        Never raises — a broken listener must never break the run."""
+        listener = self._pause_listener
+        if listener is None:
+            return
+        try:
+            listener(pause)
+        except Exception:  # noqa: BLE001 - telling of a pause must never break the run
+            logger.debug("pause listener raised; ignoring", exc_info=True)
+
+    #: Set by the executor via :meth:`set_workers_listener`; ``None`` ⇒ nobody is told of the workers (the log says
+    #: what decided their count).
+    _workers_listener: Optional[WorkersListener] = None
+
+    def set_workers_listener(self, listener: Optional[WorkersListener]) -> None:
+        """Hand the run (or clear, with ``None``) who it tells of the processes it builds its records in: a mapping
+        of how many build and what decided it, again whenever that changes, and ``None`` once it built its last
+        record (:data:`WorkersListener`). Idempotent."""
+        self._workers_listener = listener
+
+    def _report_workers(self, workers: Optional[Mapping[str, Any]]) -> None:
+        """Tell the injected listener of the run's workers, or (``None``) that it built its last record; no-op when
+        unset.
+
+        Never raises — a broken listener must never break the run."""
+        listener = self._workers_listener
+        if listener is None:
+            return
+        try:
+            listener(workers)
+        except Exception:  # noqa: BLE001 - telling of the workers must never break the run
+            logger.debug("workers listener raised; ignoring", exc_info=True)
+
+    #: Set by the executor via :meth:`set_reserve_request`; ``None`` ⇒ the run keeps its own memory reserve.
+    _reserve_request: Optional[ReserveRequest] = None
+    #: How the one who answers the reserve question resumes a paused run, as handed in with it; ``None`` ⇒ unsaid.
+    _reserve_how: Optional[Mapping[str, Any]] = None
+
+    def set_reserve_request(self, request: Optional[ReserveRequest], how: Optional[Mapping[str, Any]] = None) -> None:
+        """Hand the run (or clear, with ``None``) the question it asks while it reads the machine's memory: "which
+        reserve?" — the free bytes it must leave the machine. An answer only LOWERS the run's own reserve: ``None``,
+        or one that is not lower, keeps it. ``how`` is a JSON-safe mapping saying how the caller resumes a paused
+        run (a terminal's: ``{"by": "terminal", "key": "Enter", "share": 0.5}``); the run tells it with a pause, as
+        its ``resume``, so who reads the pause knows where the run is resumed. Idempotent."""
+        self._reserve_request = request
+        self._reserve_how = dict(how) if request is not None and how else None
+
+    def _reserve_requested(self) -> Optional[int]:
+        """The reserve the injected question asks for, in bytes; ``None`` when none was injected or it asks none.
+
+        Never raises — a question that fails is read as none: a broken caller must never change a run."""
+        request = self._reserve_request
+        if request is None:
+            return None
+        try:
+            asked = request()
+            return None if asked is None else max(0, int(asked))
+        except Exception:  # noqa: BLE001 - a broken reserve question must never break the run
+            logger.debug("reserve request raised; reading it as none", exc_info=True)
+            return None
 
 
 def entrypoint(task: str, role: str = "runnable", primary: bool = False) -> Callable:
@@ -244,10 +334,13 @@ def run_entrypoint(runnable: object, task: str) -> Any:
 
 
 __all__ = [
+    "PauseListener",
     "ProgressCallback",
     "ProgressReporting",
+    "ReserveRequest",
     "RunnableTask",
     "TorchRunner",
+    "WorkersListener",
     "entrypoint",
     "entrypoint_tasks",
     "run_entrypoint",

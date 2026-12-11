@@ -9,10 +9,12 @@ from recordstream.ops.structure import (
     BoxesToRecords,
     CopyField,
     DropField,
+    KeepAsRead,
     PutField,
     RandomNumber,
     RenameField,
     SelectFields,
+    as_read_changes,
     box_rows,
 )
 
@@ -93,7 +95,7 @@ class TestCopyOnWrite:
 
 
 def test_configurable_marks() -> None:
-    for cls in (RenameField, DropField, CopyField, SelectFields):
+    for cls in (RenameField, DropField, CopyField, KeepAsRead, SelectFields):
         assert getattr(cls, "__confluid_category__", None) == "op"
         assert getattr(cls, "__confluid_group__", None) == "structure"
 
@@ -251,3 +253,50 @@ class TestBoxesToRecordsMakesARecordPerBox:
             BoxesToRecords(rows={"box_latent": "latent"})({**picture, "box_latent": np.zeros((3, 2))})
         with pytest.raises(ValueError, match=r"record has no field 'file' \(fields: "):
             BoxesToRecords(keep=["file"])(picture)
+
+
+class TestKeepAsRead:
+    """The record as read, kept for a sink that writes only what changed since (``as_read_changes``)."""
+
+    def test_the_record_as_read_is_kept_and_no_value_copied(self) -> None:
+        rec = _record()
+        out = KeepAsRead()(rec)
+        assert out["as_read"] == rec and all(out["as_read"][key] is rec[key] for key in rec)
+        assert list(out) == ["image", "regions", "class", "as_read"]
+
+    def test_a_copy_kept_before_is_not_kept_in_the_new_one(self) -> None:
+        out = KeepAsRead()(KeepAsRead()(_record()))
+        assert "as_read" not in out["as_read"]
+
+    def test_an_entry_is_changed_when_it_is_another_object_and_gone_when_only_the_copy_holds_it(
+        self,
+    ) -> None:
+        kept = KeepAsRead()(_record())
+        later = {
+            **DropField(key="class")(kept),
+            "regions": Boxes(boxes=[[0, 0, 2, 2]]),
+            "score": 0.5,
+        }
+
+        said = as_read_changes(later)
+        assert said.changed == ("regions", "score") and said.gone == ("class",)
+        assert set(said.record) == {"image", "regions", "score"}
+
+    def test_nothing_changed_is_nothing_changed(self) -> None:
+        said = as_read_changes(CopyField(src="class", dst="class")(KeepAsRead()(_record())))
+        assert said.changed == () and said.gone == ()
+
+    def test_what_changed_is_told_after_a_record_went_to_a_worker_and_back(
+        self,
+    ) -> None:
+        import pickle
+
+        kept = KeepAsRead()(_record())
+        back = pickle.loads(pickle.dumps({**kept, "regions": Boxes(boxes=[[0, 0, 2, 2]])}))
+        assert as_read_changes(back).changed == ("regions",)
+
+    def test_a_record_without_the_copy_is_refused_naming_the_step(self) -> None:
+        with pytest.raises(ValueError, match=r"KeepAsRead\(entry='kept'\)"):
+            as_read_changes(_record(), "kept")
+        with pytest.raises(ValueError, match="'entry'"):
+            KeepAsRead(entry="")(_record())

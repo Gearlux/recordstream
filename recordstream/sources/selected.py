@@ -1,0 +1,96 @@
+"""``SelectedRecordsSource`` — the records a ``SelectedRecordsSink`` kept, read back by id from their source."""
+
+import os
+from pathlib import Path
+from typing import Any, Collection, Iterator, List
+
+import confluid
+import yaml
+from confluid import configurable
+
+from recordstream.items import Record
+from recordstream.record_id import record_ids
+from recordstream.sources.picked import PickedSource
+from recordstream.storage.selected import SELECTED_FILE
+
+
+@configurable(category="source")
+class SelectedRecordsSource:
+    """The records a :class:`~recordstream.storage.selected.SelectedRecordsSink` kept, read back from its folder.
+
+    The folder holds ``selected.yaml``: the source the records are of, as confluid wrote it, and their ids — or, for a
+    run written in the parts of a split, a folder per part holding one. This source builds that source and reads the
+    records named through a :class:`~recordstream.sources.picked.PickedSource` over it — so nothing was copied, a
+    record keeps its id, and the records are read where the source reads them. With no ``split`` named, a folder of
+    parts reads every part, end to end, the parts by name. An id that source no longer holds is refused when the
+    records are first asked for, as ``PickedSource`` refuses it.
+
+    The file is read and the source built on first use, never at construction.
+
+    Args:
+        folder: The folder a ``SelectedRecordsSink`` wrote (``~`` and ``$VAR`` expanded).
+        split: The part of a split to read, a folder of that name in ``folder``; ``""`` for the folder's own file,
+            else every part's.
+    """
+
+    def __init__(self, folder: str = "", split: str = "") -> None:
+        # Lazy / zero-arg: store config only; the file is read on first use.
+        self.folder = folder
+        self.split = split
+        self._selected: Any = None
+
+    @property
+    def selected(self) -> Any:  # a PickedSource, or a ConcatSource of one per part
+        """The records named, of the source named — read from the folder's file once: a :class:`PickedSource`, or,
+        for every part of a split, a ``ConcatSource`` of one per part.
+
+        Raises:
+            ValueError: no folder is named.
+            FileNotFoundError: the folder holds no file of ids."""
+        if self._selected is None:
+            if not self.folder:
+                raise ValueError(
+                    "SelectedRecordsSource: `folder` is empty — name the folder a SelectedRecordsSink wrote"
+                )
+            folder = Path(os.path.expandvars(os.path.expanduser(self.folder)))
+            folder = folder / self.split if self.split else folder
+            own = folder / SELECTED_FILE
+            parts = [] if self.split or own.is_file() else sorted(folder.glob(f"*/{SELECTED_FILE}"))
+            if parts:
+                from recordstream.sources.concat import ConcatSource
+
+                self._selected = ConcatSource(sources=[_selected_in(file) for file in parts])
+            elif own.is_file():
+                self._selected = _selected_in(own)
+            else:
+                raise FileNotFoundError(f"SelectedRecordsSource: {own} is not there — the folder holds no ids written")
+        return self._selected
+
+    def record_ids(self) -> List[str]:
+        """The records' ids: the ones the folder names, in the source's order."""
+        return record_ids(self.selected)
+
+    def project(self, keys: Collection[str]) -> Iterator[Record]:
+        """Yield the records carrying only ``keys``, through the source's own walk."""
+        yield from self.selected.project(keys)
+
+    def __iter__(self) -> Iterator[Record]:
+        yield from self.selected  # a ConcatSource is walked by index, to its IndexError
+
+    def __getitem__(self, index: int) -> Any:
+        return self.selected[index]
+
+    def __len__(self) -> int:
+        return len(self.selected)
+
+
+def _selected_in(file: Path) -> PickedSource:
+    """The records a ``selected.yaml`` names, of the source it names. The ids are read as written: an id naming its
+    root by a variable (``$DATA_ROOT#a.txt``) keeps the variable — confluid would fill it in, so only the source is
+    built through confluid."""
+    text = file.read_text()
+    written = yaml.safe_load(text) or {}
+    return PickedSource(source=confluid.load(text)["source"], ids=[str(one) for one in written.get("ids") or []])
+
+
+__all__ = ["SelectedRecordsSource"]

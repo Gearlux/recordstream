@@ -27,6 +27,7 @@ Every sink has a source that reads its layout back into record dicts of typed va
 | Zarr group (one group / record) | `ZarrGroupSink` | `ZarrGroupSource` | all keys + item types + attrs |
 | Zarr batch (one stacked array) | `ZarrBatchSink` | `ZarrBatchSource` | first record entry only (uniform shape) |
 | Directory (one dir / record) | `DirectorySink` | `DirectorySource` | all keys + item types + attrs |
+| Ids of the records kept (one file) | `SelectedRecordsSink` | `SelectedRecordsSource` | the records named, read from the source named |
 
 ```python
 from recordstream.storage.zarr import ZarrGroupSink, ZarrGroupSource
@@ -88,6 +89,39 @@ edits (see [record-model.md](record-model.md#storage--the-record-key-group-layou
 > package — e.g. a waveform-recording format pair lives in the signal-domain package, not here. The
 > engine never couples to a specific format.
 
+## Which records a run kept (`SelectedRecordsSink`)
+
+A version of a dataset that only chooses records — a filter, a range, a split — holds records already on disk.
+`SelectedRecordsSink(path, source, split)` writes which ones, never the records: one file, `<path>/selected.yaml`, holding
+`source` (the source the records are of, as confluid dumps it) and `ids` (each kept record's id, in the order
+written). `SelectedRecordsSource(folder)` reads the folder back as those records of that source.
+
+```yaml
+kept: !class:recordstream.sources.where.WhereSource
+  source: !ref:recordings
+  where: {entry: class, is: [WLAN]}
+write: !class:recordstream.processing.DatasetProcessor
+  stream: !class:recordstream.core.stream.Stream
+    source: !ref:kept
+  sink: !class:recordstream.storage.selected.SelectedRecordsSink
+    path: ${env:DATA_ROOT}/recordings-wlan
+    source: !ref:recordings
+```
+
+```python
+from recordstream.sources.selected import SelectedRecordsSource
+
+wlan = SelectedRecordsSource(folder="$DATA_ROOT/recordings-wlan")  # the WLAN records of `recordings`, read where they lie
+```
+
+- The sink reads one entry of a record, its id (`SelectedRecordsSink.reads`, `DatasetStorage.reads`): `DatasetProcessor`
+  hands it the records walked for that entry, in the running process, so a run over a listing reads no record whole.
+- A stream running no op gives each record its id through every view; under ops, read the stream through
+  `IdentifiedSource`, or a record without `record_id` is refused naming it.
+- `split: train` writes `<path>/train/selected.yaml`: a run in the parts of a split writes a folder per part.
+  `SelectedRecordsSource(folder)` reads every part end to end, the parts by name; `split: val` reads one.
+- A run again replaces the file. An id the source no longer holds is refused when the records are first asked for.
+
 ## What a sink writes: its type
 
 Every sink is exactly one of five subclasses of `Storage` (`storage/base.py`). The type says what lands on disk:
@@ -112,6 +146,29 @@ ZarrGroupSink.read_by                        # "recordstream.storage.zarr.ZarrGr
 
 A domain package's sink takes one of the five too. Each type is a `Storage`, so a run opens and closes the sink as
 before. Sources stay a plain `Storage`.
+
+## A sink that writes only what changed
+
+A run that writes a dataset IN PLACE, into a clone of what it read, need not write each record whole. A sink that
+says `DatasetStorage.as_read` — the entry it reads the record as read from — writes only what the steps changed:
+`KeepAsRead` keeps the record as read under that entry, as the first step after the record is read, and the sink asks
+`as_read_changes(record, entry)` what changed since.
+
+```yaml
+ops:
+  - !class:recordstream.ops.structure.KeepAsRead {}   # record["as_read"]: the record as read
+  - !class:my_package.SomeStep {}                      # replaces some entries, adds others
+```
+
+```python
+from recordstream.ops.structure import as_read_changes
+
+said = as_read_changes(record)   # said.changed: made or replaced since; said.gone: taken away; said.record: without the copy
+```
+
+The copy is shallow — no value's data is copied — and an op answers a new value rather than changing one, so an entry
+is changed when it is no longer the object kept. One object held twice in a record is one object again after the
+record is pickled whole, so the answer is the same on workers. A record without the copy is refused, naming the step.
 
 ## What a run deletes
 

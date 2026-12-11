@@ -124,11 +124,16 @@ class TestOpen:
         graph = _graph(tmp_path, FLOW_TEXT)
         assert graph.model == derive(tmp_path / "numbers.yaml", {}).model
 
-    def test_a_settings_file_beside_the_graph_is_read_with_it(self, tmp_path: Path) -> None:
+    def test_the_settings_file_the_graph_includes_is_read_with_it(self, tmp_path: Path) -> None:
         (tmp_path / "numbers.settings.yaml").write_text("flow.double.op.factor: 5.0\n")
-        graph = _graph(tmp_path, SETTING_TEXT)
+        graph = _graph(tmp_path, SETTING_TEXT + "include: numbers.settings.yaml\n")
         assert graph.settings_path == settings_path(tmp_path / "numbers.yaml")
         assert graph.model.node("double").params["factor"].value == 5.0
+
+    def test_a_settings_file_beside_a_graph_that_does_not_include_it_is_not_read(self, tmp_path: Path) -> None:
+        (tmp_path / "numbers.settings.yaml").write_text("flow.double.op.factor: 5.0\n")
+        graph = _graph(tmp_path, SETTING_TEXT)
+        assert graph.model.node("double").params["factor"].value != 5.0
 
     def test_a_file_that_is_not_there_is_refused_by_name(self, tmp_path: Path) -> None:
         with pytest.raises(FileNotFoundError, match="absent.yaml"):
@@ -155,13 +160,49 @@ class TestAnEdit:
         assert (tmp_path / "numbers.yaml").read_text() == graph.text
         assert graph.write() == []  # nothing changed since
 
-    def test_a_setting_is_written_to_the_settings_file_and_the_graph_is_left_alone(self, tmp_path: Path) -> None:
+    def test_a_setting_is_written_to_the_settings_file_the_graph_names_in_its_last_line(self, tmp_path: Path) -> None:
         graph = _graph(tmp_path, SETTING_TEXT)
         graph.set_param("double", "factor", 7.0)
-        assert graph.text == SETTING_TEXT
-        assert graph.write() == [tmp_path / "numbers.settings.yaml"]
+        including = SETTING_TEXT + "include: numbers.settings.yaml\n"
+        assert graph.text == including
+        assert graph.write() == [tmp_path / "numbers.settings.yaml", tmp_path / "numbers.yaml"]
         assert (tmp_path / "numbers.settings.yaml").read_text() == "flow.double.op.factor: 7.0\n"
-        assert (tmp_path / "numbers.yaml").read_text() == SETTING_TEXT
+        assert (tmp_path / "numbers.yaml").read_text() == including
+        graph.set_param("double", "factor", 8.0)  # named once: a second setting changes the settings file alone
+        assert graph.write() == [tmp_path / "numbers.settings.yaml"]
+
+    def test_a_node_added_goes_above_the_line_naming_the_settings_file(self, tmp_path: Path) -> None:
+        graph = _graph(
+            tmp_path,
+            "numbers: !class:recordstream.sources.range.RangeSource {stop: 3}\n"
+            "stream: !class:recordstream.core.stream.Stream\n  source: !ref:numbers\n"
+            "app:\n  inputs:\n    - [numbers, stop]\n",
+        )
+        graph.set_param("numbers", "stop", 5)
+        graph.add_node("recordstream.sources.range.RangeSource", {})
+        assert graph.text.endswith("include: numbers.settings.yaml\n")
+
+    def test_a_node_added_to_a_graph_including_a_base_first_goes_above_its_last_include(self, tmp_path: Path) -> None:
+        (tmp_path / "base.yaml").write_text("numbers.stop: 2\n")
+        graph = _graph(
+            tmp_path,
+            "include: base.yaml\n"
+            "numbers: !class:recordstream.sources.range.RangeSource {stop: 3}\n"
+            "stream: !class:recordstream.core.stream.Stream\n  source: !ref:numbers\n"
+            "app:\n  inputs:\n    - [numbers, stop]\n",
+        )
+        graph.set_param("numbers", "stop", 5)
+        graph.add_node("recordstream.sources.range.RangeSource", {})
+        assert graph.text.startswith("include: base.yaml\n")
+        assert graph.text.endswith("include: numbers.settings.yaml\n")
+
+    def test_a_reset_keeps_the_settings_file_the_graph_names_empty(self, tmp_path: Path) -> None:
+        graph = _graph(tmp_path, SETTING_TEXT)
+        graph.set_param("double", "factor", 7.0)
+        graph.write()
+        assert graph.reset_settings()
+        graph.write()
+        assert (tmp_path / "numbers.settings.yaml").read_text() == ""
 
     def test_a_refused_edit_changes_nothing(self, tmp_path: Path) -> None:
         graph = _graph(tmp_path, FLOW_TEXT)
@@ -180,7 +221,7 @@ class TestAnEdit:
         with pytest.raises(ValueError, match="numbers"):
             graph.add_step("extra", "double", f"{MOD}.Shift", {})
         graph.set_param("double", "factor", 3.0)  # its declared setting stays settable
-        assert graph.text == LOCKED_TEXT
+        assert graph.text == LOCKED_TEXT + "include: numbers.settings.yaml\n"  # the line naming it, and nothing else
 
     def test_the_steps_of_a_flow_are_added_removed_and_renamed(self, tmp_path: Path) -> None:
         graph = _graph(tmp_path, FLOW_TEXT)

@@ -15,6 +15,7 @@ says and what a generated config emits:
 | `FilterOp`, `WrappedOp` | `core/wrappers.py` | `recordstream.core.wrappers.FilterOp` |
 | `FlowGraph` | `flow/graph.py` | `recordstream.flow.graph.FlowGraph` |
 | `Subgraph` | `flow/subgraph.py` | `recordstream.flow.subgraph.Subgraph` |
+| `PipelineFile` | `flow/pipeline.py` | `recordstream.flow.pipeline.PipelineFile` |
 
 The shorter `!class:recordstream.core.Stream` still resolves (Confluid falls back to a
 module-path import, and each package re-exports every name), so an older config keeps loading.
@@ -119,7 +120,7 @@ The same answer as the three steps written flat. The rules:
 | `result:` | the inner step whose record leaves the subgraph; blank = the last inner step. It is `result`, not `outputs`: the document's own top-level `outputs:` would be broadcast into a constructor parameter of that name |
 | what the inside reads | only the record the subgraph receives and the inner steps before it — an inner `from:` / `merge_from:` / `bind:` names an inner step |
 | what an outer step reads | the subgraph's result record (`from: prep`, `bind: {x: prep[key]}`); never a value of an inner step |
-| an expanding op | not inside: a subgraph returns one record per record it receives |
+| an expanding op | makes the subgraph expand: it hands on every record its result step ends with (an `ExpandTransform` whose `expands` is read off the inner ops), so a pipeline file may split a record into its parts. A subclass that runs its inside once per item and needs one record back (`ONE_RECORD`) refuses one |
 | inner node names | `prep/grey` — in the tracer and in a visual editor. Inner names are scoped: an outer `grey` and an inner `grey` are two steps |
 | `consumes` / `produces` / `flags` | derived from the inner ops: by entry name when every inner op declares names, as a tuple of types when one declares types. `produces` and `flags` count only the inner steps on the `from:` / `merge_from:` lineage of `result` — the record the subgraph returns — so a gate after the subgraph sees a flag raised on that lineage, and an entry or flag of a sibling branch is refused exactly as for the same steps written flat |
 
@@ -137,7 +138,7 @@ one — for a nested subgraph that is the INNER marker, not the outermost. Measu
 | `result: nosuch` | `ValueError: flow step 'prep' (a subgraph): Subgraph: result 'nosuch' does not name an inner step (the steps are: ['grey', 'scaled']) (at bad_result.yaml:3:9)` |
 | an inner step reading an OUTER step: `mask: {op: …Threshold {low_level: 100}, from: grey}` | `ValueError: flow step 'prep' (a subgraph): Subgraph: step 'mask' reads 'grey' (from: 'grey'), which is not a step inside this subgraph — a step inside a subgraph reads only the record the subgraph receives and the steps before it inside (the steps are: ['mask']) (at outer_from.yaml:4:9)` |
 | an outer `bind: {value: measure.level}` where `level` is a step inside the subgraph `measure` (or `measure/level.level`) | `ValueError: flow step 'stamp': bind value='measure.level' reads 'level' of 'measure', which is a subgraph — a step outside a subgraph cannot read a value of a step inside it; move that step out of the subgraph (at measure.yaml:7:9)` |
-| an expanding op inside (here the test op `SgSplit`) | `TypeError: flow step 'fan' (a subgraph): Subgraph: step 'split' (SgSplit) is a 1→N expanding op, and a subgraph returns one record per record it receives — move the step out of the subgraph (at expand.yaml:3:9)` |
+| an expanding op inside a subclass with `ONE_RECORD = True` (here `Looped` holding the test op `SgSplit`) | `TypeError: flow step 'fan' (a subgraph): Looped: step 'split' (SgSplit) is a 1→N expanding op, and this subgraph needs one record back for each run of its steps — move the step out of it (at expand.yaml:3:9)` |
 | `from:` inside an inner op's marker: `mask: !class:…Threshold {low_level: 100, from: grey}` | `ValueError: flow step 'prep' (a subgraph): Subgraph: step 'mask' carries 'from' inside its op's !class: marker, where Threshold takes it as a plain attribute and the step never reads it — write the step as a mapping: mask: {op: !class:recordstream.ops.numpy.Threshold {...}, from: grey} (at bare_from.yaml:3:9)` |
 | a step named `prep/grey` | `ValueError: flow: step name 'prep/grey' may not contain '/' (reserved for the nodes inside a subgraph: 'prep/grey' is the step 'grey' inside the subgraph 'prep')` |
 | no steps | `ValueError: flow step 'prep' (a subgraph): Subgraph: steps is empty — give it at least one step` |
@@ -191,6 +192,52 @@ YAML anchors (`&` / `*` / `<<`) and `!ref:` are not reuse spellings. An anchor m
 runs its steps first, whatever line the merge is written on, and a second merge in the same mapping
 vanishes; a `!ref:` makes every use ONE object, so a value one use writes is read by the other, and a
 setting written on one use changes both. Rationale: [architecture.md §23](architecture.md#23-a-subgraph-is-an-op).
+
+## Pipeline files: a flow document used as one op
+
+A PIPELINE FILE is a flow document on disk that another graph uses as ONE op, adjusting its settings where it
+uses it. The file holds its steps under `flow:`, optionally `outputs:` (the step whose record it returns; blank:
+the last), and above them its SETTINGS: the plain top-level values its steps read by `!ref:`. Its first line says
+what it is, `# pipeline: <title> — <description>`.
+
+```yaml
+# pipeline: threshold a picture — grey, then the cells over a level
+level: 100                      # the level a cell must reach
+flow:
+  grey: !class:recordstream.ops.image.ConvertMode {mode: L}
+  mask: !class:recordstream.ops.numpy.Threshold
+    low_level: !ref:level
+```
+
+A use names the file and the settings it adjusts; the others keep the file's values:
+
+```yaml
+ops:
+  - !class:recordstream.flow.pipeline.PipelineFile
+    file: threshold.yaml
+    settings: {level: 180}
+```
+
+`PipelineFile` is a `Subgraph` (above): the engine, a trace and a graph editor see its steps inside one node, and
+what a subgraph may hold, it may hold. The file is read on first use, so each use builds its own steps.
+
+| what | how it behaves |
+| --- | --- |
+| a setting | reaches a step ONLY where the step reads it by `!ref:`. An ordinary document hands a top-level value to every object below with a parameter of that name; a pipeline file does not, so a setting is named for what it is (`threshold_db`), never prefixed (`mask_threshold_db`) to keep it away from another step |
+| `!ref:a.b` | reads the entry `b` of the mapping setting `a` |
+| `file:` | a path, or `pkg://<distribution>/<path>` for a file a package ships |
+| a pipeline file inside a pipeline file | a relative `file:` is the file BESIDE the one that names it, whatever folder the run starts in, so a folder of pipelines moves as one; an absolute path and a `pkg://` reference name their file wherever they are read |
+| `settings:` naming a setting the file does not have | `ValueError: PipelineFile: <file> has no setting loud — its settings are: level` |
+| a file without `flow:` | `ValueError: <file> is no pipeline: it holds no flow: mapping of steps` |
+| no `file:` | `ValueError: PipelineFile: name the pipeline file (file)` |
+
+Two functions read a file without building it, for a host that lists pipelines:
+`pipeline_settings(file)` answers `{setting: default}` in the file's order, and `pipeline_said(file)` answers
+`(title, description)` off the first line (the file's name and `""` when it has no such line).
+
+A `file:` written in a `Stream` or a `flow:` that is not itself a pipeline file is read as any path is: from the
+folder the run starts in. Rationale:
+[architecture.md §67](architecture.md#67-a-flow-document-on-disk-is-used-as-one-op-its-settings-read-only-by-ref-pipelinefile).
 
 ## Running one
 
@@ -274,7 +321,7 @@ one node, every refusal — is [trace.md](trace.md); rationale: [architecture.md
 
 ## Expanding (1→N) steps
 
-A step whose op carries `EXPANDS = True` yields several records from one. The remaining subgraph
+A step whose op is an `ExpandTransform` yields several records from one. The remaining subgraph
 runs once per child over its own shallow copy of the step environment, depth-first, so sibling
 order matches the nested-loop intuition. Such a pipeline is ITERABLE-ONLY: `__len__`/`__getitem__`
 raise, because the expanded index map is unknowable up front.

@@ -112,6 +112,58 @@ class TestARunSaysHowItWent:
         status.run()
         assert seen == [1.0, 2.0, 3.0]
 
+    def test_a_step_that_waits_for_the_machine_is_paused_in_the_file_until_it_goes_on(self, tmp_path: Path) -> None:
+        """The file says what the step told of its pause while it waits, the run's own listener is told the same,
+        and a run that went on — or ended — says no pause."""
+        file = tmp_path / "out.run.json"
+        during: List[Dict[str, Any]] = []
+        told: List[Any] = []
+        pause = {"reason": "memory", "available": 3, "reserve": 4, "own_reserve": 4, "record": 7, "seconds": 0.5}
+
+        class Waits(ProgressReporting):
+            def run(self) -> None:
+                self._report_pause(pause)
+                during.append(read(file))
+                self._report_pause(None)
+                during.append(read(file))
+                self._report_pause(pause)  # still paused when the run ends
+
+        run = RunStatus(step=Waits(), path=str(file))
+        run.set_pause_listener(told.append)
+        run.run()
+        assert during[0]["status"] == "running" and during[0]["paused"] == pause
+        assert "paused" not in during[1]
+        assert told == [pause, None, pause]
+        assert read(file)["status"] == "success" and "paused" not in read(file)
+
+    def test_a_step_that_builds_records_says_its_workers_in_the_file_until_it_built_the_last(
+        self, tmp_path: Path
+    ) -> None:
+        """The file says what the step told of its workers while it builds, at once when their count changes; the run's
+        own listener is told the same; a run that ended says no workers."""
+        file = tmp_path / "out.run.json"
+        during: List[Dict[str, Any]] = []
+        told: List[Any] = []
+        one = {"asked": "auto", "workers": 1, "building": 1, "processes": 0, "limit": "measuring", "cores": 8}
+        four = {**one, "workers": 4, "building": 4, "processes": 4, "limit": "cores", "record_cores": 2.0}
+
+        class Builds(ProgressReporting):
+            def run(self) -> None:
+                self._report_workers(one)
+                during.append(read(file))
+                self._report_workers(four)
+                during.append(read(file))
+                self._report_workers(None)
+                during.append(read(file))
+                self._report_workers(four)  # still building when the run ends
+
+        run = RunStatus(step=Builds(), path=str(file))
+        run.set_workers_listener(told.append)
+        run.run()
+        assert [said.get("workers") for said in during] == [one, four, None]
+        assert told == [one, four, None, four]
+        assert read(file)["status"] == "success" and "workers" not in read(file)
+
     def test_the_files_folder_is_made(self, tmp_path: Path) -> None:
         file = tmp_path / "derived" / "deep" / "out.run.json"
         RunStatus(step=_Counts(), path=str(file)).run()

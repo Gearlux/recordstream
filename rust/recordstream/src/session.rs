@@ -14,7 +14,8 @@ use crate::document;
 use crate::error::{repr, Error};
 use crate::graph::{setting_nodes, Graph};
 use crate::settings::{
-    declared_settings, field_of, read_settings, set_line, settings_path, spell, Declared,
+    declared_settings, field_of, included_settings, read_settings, set_line, settings_path, spell,
+    write_settings, Declared,
 };
 use crate::trace::{confluid_json, Tracer};
 use crate::value::{Record, Value};
@@ -96,9 +97,21 @@ fn stem(graph: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// The settings file: the one named, else the one beside the graph.
-fn settings_file(graph: &Path, settings: Option<&Path>) -> PathBuf {
-    settings.map_or_else(|| settings_path(graph), Path::to_path_buf)
+/// The settings file (`_files`): the one named, else the one the graph's `include:` line
+/// names, else `<graph>.settings.yaml` beside it (where a first setting puts one, and the line
+/// naming it).
+fn settings_file(graph: &Path, settings: Option<&Path>) -> Result<PathBuf, Error> {
+    Ok(match settings {
+        Some(settings) => settings.to_path_buf(),
+        None => included_settings(graph, None)?.unwrap_or_else(|| settings_path(graph)),
+    })
+}
+
+/// Whether the graph's settings file is READ (`_applied`): one named here, or the one the
+/// graph's `include:` line names — never a file beside the graph that it does not name
+/// ([`settings_file`] answers that path only as where a first setting goes).
+fn applied(graph: &Path, settings: Option<&Path>) -> Result<bool, Error> {
+    Ok(settings.is_some() || included_settings(graph, None)?.is_some())
 }
 
 /// A file's text, refused as Python's `read_text` refuses.
@@ -127,12 +140,14 @@ fn declared(graph: &Path) -> Result<Declared, Error> {
 /// `nodes` are `{node, class, params}`, the objects at the top of the document first, `settings` the `{key, node, param}` its `app:` block
 /// declares, `set` the values its settings file sets, by key, and `problems` the entries of the
 /// block that name nothing. Nothing is built. A settings line that names no setting is refused
-/// at its line.
+/// at its line. `settings` is a settings file kept elsewhere; `None` is the one the graph's
+/// `include:` line names (none: no setting is read, and `settings_file` is where a first one
+/// goes).
 pub fn describe_graph(graph: &Path, settings: Option<&Path>) -> Result<Json, Error> {
-    let file = settings_file(graph, settings);
+    let file = settings_file(graph, settings)?;
     let declared = declared(graph)?;
     let mut set = Map::new();
-    if file.is_file() {
+    if applied(graph, settings)? && file.is_file() {
         let text = read_text(&file)?;
         let (entries, refused) =
             read_settings(&text, &file.to_string_lossy(), &declared, &stem(graph));
@@ -176,7 +191,8 @@ pub fn describe_graph(graph: &Path, settings: Option<&Path>) -> Result<Json, Err
 ///
 /// `params` are values for this run alone, each named as a line of the settings file is
 /// (`flow.<step>.op.<param>`, a bare `<param>` one node alone has); they win over the settings
-/// file and are never written. `until` names a node to pause BEFORE.
+/// file and are never written. `settings` is a settings file kept elsewhere; `None` is the one
+/// the graph's `include:` line names. `until` names a node to pause BEFORE.
 pub fn run_graph(
     graph: &Path,
     record: Record,
@@ -184,6 +200,7 @@ pub fn run_graph(
     settings: Option<&Path>,
     until: Option<&str>,
 ) -> Result<GraphRun, Error> {
+    // a file named here, else the one the graph includes; a run's values over a held "" else
     let loaded = Graph::load_with(graph, settings, params)?;
     let prefix = loaded.prefix.clone();
     let place = match prefix.strip_suffix('.') {
@@ -209,7 +226,9 @@ pub fn rerun_node(run: &mut GraphRun, node: &str, params: &[(&str, Value)]) -> R
 }
 
 /// Set one setting of the graph in its settings file — its line replaced where it is, else
-/// appended — and answer the file. The graph itself is never written.
+/// appended — and answer the file. The graph's own file is written only to name its settings
+/// file in its last line (`include:`, `write_settings`), and only for the file it keeps beside
+/// it: a settings file named here, kept elsewhere, is written alone.
 ///
 /// The graph is loaded with the new line before the file is written: a name that is none of
 /// the graph's settings and a value the node's class refuses change nothing.
@@ -219,7 +238,7 @@ pub fn set_setting(
     value: &Value,
     settings: Option<&Path>,
 ) -> Result<PathBuf, Error> {
-    let file = settings_file(graph, settings);
+    let file = settings_file(graph, settings)?;
     let text = if file.is_file() {
         read_text(&file)?
     } else {
@@ -233,13 +252,17 @@ pub fn set_setting(
     )?;
     let text = set_line(&text, &field, &spell(value)?);
     Graph::load_held(graph, &file, Some(text.clone()))?;
-    std::fs::write(&file, text)
-        .map_err(|error| Error::Value(format!("{}: {error}", file.display())))?;
+    if settings.is_none() {
+        write_settings(graph, &text, Some(&file))?;
+    } else {
+        std::fs::write(&file, text)
+            .map_err(|error| Error::Value(format!("{}: {error}", file.display())))?;
+    }
     Ok(file)
 }
 
 /// Set one parameter of one node and write it — a parameter the graph declares as a setting
-/// goes to the settings file beside the graph, any other is patched in the graph's own file —
+/// goes to the settings file the graph names (and a first one gets the line naming it), any other is patched in the graph's own file —
 /// and answer `{node, files}`: the node and the files written.
 ///
 /// The edited graph is loaded before anything is written: a parameter the class does not have,

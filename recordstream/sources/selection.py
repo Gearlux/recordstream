@@ -127,9 +127,6 @@ class FileSelection:
         files: List[Path] = []
         for name in found:
             path = Path(name)
-            relative = path.relative_to(root)
-            if any(part.startswith(".") for part in relative.parts):
-                continue  # a hidden folder's files (a download's .sync/) are not data
             if self.exclude and excluded_by(name, self.exclude, root):
                 continue
             if formats and any(fmt.consumes(path) for fmt in formats):

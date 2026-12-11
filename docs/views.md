@@ -300,17 +300,24 @@ small.x.cell(x1), small.y.cell(y1)                     # 10.0, 15.0
 For a reader that only looks at the picture, the boxes are outlined over the colours as a third step:
 
 ```python
-drawn = small.outlined(small.rgb("viridis"))           # (24, 32, 3): the colours, each set of boxes outlined
-small.box_colours()                                    # {'boxes': (255, 64, 64), 'far': (64, 255, 64)}
+drawn = small.outlined(small.rgb("viridis"))           # (24, 32, 3): the colours, each box outlined in its type's
+small.box_colours()                                    # {'boxes': {'dog': (…)}, 'far': {'cat': (…)}}
+small.legend()                                         # {'boxes': [{'label': 'dog', 'colour': '#…'}], 'far': […]}
 ```
 
 - A box is outlined one cell wide on the cells its place falls in, half-open: the box above covers cells 2 to 9
   across and 3 to 14 down. A box smaller than a cell is the one cell it lies in.
 - An axis may fall (a negative `step`: a waterfall's frequency, highest in the top row, drawn by a domain's view).
   A box then covers the cells from its higher edge's to its lower edge's.
-- Each set of boxes has its colour (`box_colours()`, from `BOX_COLOURS`: red, green, blue, yellow, then round
-  again), by its place among the raster's sets; a later set is drawn over an earlier one. A mask is not drawn
-  here: `tinted` draws it (the next section).
+- ONE COLOUR PER TYPE: each box is outlined in its label's colour (`box_colours()`, `{set: {label: colour}}`), the
+  same in every set and every record. A class id — and a name the set's `classes` hold — is its mask class's colour
+  (`MASK_COLOURS[id]`); any other name is a colour of `LABEL_COLOURS` (eighteen) by a hash of its text (CRC-32),
+  and of two names in one picture that hash alike, the later by name takes the next colour free. A box without a
+  label is its set's colour (`BOX_COLOURS`: red, green, blue, yellow, by the set's place). A later set is drawn over
+  an earlier one. A mask is not drawn here: `tinted` draws it (the next section).
+- A reader that leaves sets out draws in the colours of the WHOLE drawing — `part.outlined(rgb,
+  whole.box_colours())` — so a set switched off changes no other's colours (`drawn_png` does). `legend()` says what
+  each colour stands for, per set and per mask, as JSON (`colour` `#rrggbb`), for a page's list of layers.
 - On a part of the picture a box reaching out of it is cut at its edge: only its sides inside the part are drawn.
 - The colours handed in are never drawn on: `outlined` answers a new array.
 
@@ -417,6 +424,12 @@ names their module under the `confluid.configurables` entry-point group, as it d
 discovery service finds them without importing the package by hand.
 
 `draws` is asked of an entry's `Field`, never of the record: it reads a shape, a type, the classes — no pixel.
+
+`drawn_png(view, record, size=(width, height), shown=None, picture=True)` draws a record by a view as a PNG in the reader's steps —
+`render`, `rgb(view.colormap)`, `tinted`, `outlined` — and answers it with the payload (`Drawn.png`, `Drawn.raster`:
+its axes, its range, every overlay). A drawing whose two axes share a unit keeps its shape inside `size`; one in two
+units fills it. `shown` asks each overlay whether it is drawn; the raster still lists them all. `picture=False`
+draws the overlays shown on black, a picture of the same size: what lies on a spectrogram, without the spectrogram.
 
 ## What cannot be drawn or described
 
