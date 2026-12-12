@@ -57,6 +57,15 @@ class TestTheRecordsNamedAreKeptInTheSourcesOrder:
         assert len(PickedSource(source=files, ids=[])) == 0
 
 
+class TestTheRecordsNamedInTheOrderTheyAreNamed:
+    def test_as_listed_they_come_in_the_lists_order(self, files: FilesSource) -> None:
+        listed = record_ids(files)
+        picked = PickedSource(source=files, ids=[listed[2], listed[0], listed[2]], as_listed=True)
+        assert picked.indices == [2, 0] and _names(list(picked)) == ["b.txt", "1.txt"]
+        assert record_ids(picked) == [listed[2], listed[0]]
+        assert _names(list(project(picked, ["file"]))) == ["b.txt", "1.txt"]
+
+
 class TestWhatCannotBePickedIsRefused:
     def test_an_id_the_source_holds_no_record_of_is_named(self, files: FilesSource) -> None:
         listed = record_ids(files)

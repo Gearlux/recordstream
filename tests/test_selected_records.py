@@ -14,7 +14,14 @@ import yaml
 from recordstream import Stream
 from recordstream.processing import DatasetProcessor
 from recordstream.record_id import RECORD_ID, ROOT_VARS, record_ids
-from recordstream.sources import FilesSource, IdentifiedSource, PickedSource, RangeSource, SelectedRecordsSource
+from recordstream.sources import (
+    FilesSource,
+    IdentifiedSource,
+    PickedSource,
+    RandomOrderSource,
+    RangeSource,
+    SelectedRecordsSource,
+)
 from recordstream.storage.base import DatasetStorage
 from recordstream.storage.selected import SELECTED_FILE, SelectedRecordsSink
 
@@ -182,6 +189,30 @@ class TestTheSinkAndTheReaderAreFoundByName:
         folder = tmp_path / "kept"
         DatasetProcessor(stream=_kept(files), sink=SelectedRecordsSink(path=str(folder), source=files)).run()
         assert isinstance(SelectedRecordsSource(folder=str(folder)).selected, PickedSource)
+
+
+class TestTheOrderARunWroteItsRecordsIn:
+    """A run that shuffles (a split's part) writes its ids in that order, and they are read back in the source's; a
+    run whose order IS its result says ``ordered``, and they are read back as written."""
+
+    def _run(self, files: FilesSource, folder: Path, **settings: Any) -> None:
+        stream = Stream(source=RandomOrderSource(source=files, seed=2))
+        sink = SelectedRecordsSink(path=str(folder), source=files, **settings)
+        DatasetProcessor(stream=stream, sink=sink, workers=1).run()
+
+    def test_ordered_is_written_and_read_back_in_the_order(self, files: FilesSource, tmp_path: Path) -> None:
+        self._run(files, tmp_path / "kept", ordered=True)
+        written = yaml.safe_load((tmp_path / "kept" / SELECTED_FILE).read_text())
+        assert written["ordered"] is True and written["ids"] != record_ids(files)
+        assert record_ids(SelectedRecordsSource(folder=str(tmp_path / "kept"))) == written["ids"]
+
+    def test_without_it_the_file_says_nothing_and_the_sources_order_is_kept(
+        self, files: FilesSource, tmp_path: Path
+    ) -> None:
+        self._run(files, tmp_path / "kept")
+        written = yaml.safe_load((tmp_path / "kept" / SELECTED_FILE).read_text())
+        assert "ordered" not in written and written["ids"] != record_ids(files)
+        assert record_ids(SelectedRecordsSource(folder=str(tmp_path / "kept"))) == record_ids(files)
 
 
 class TestARunInPartsWritesAFileOfIdsPerPart:

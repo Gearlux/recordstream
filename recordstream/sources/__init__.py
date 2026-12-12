@@ -26,6 +26,8 @@ Submodules:
     - recordstream.sources.filter: FilterSource (the records whose entry holds some values, or that carry the entry)
     - recordstream.sources.where: WhereSource (the records that meet conditions on their entries: all, any, not)
     - recordstream.sources.interleaved: InterleavedSource (every record, its classes taking turns a few at a time)
+    - recordstream.sources.random_order: RandomOrderSource (every record, in a random order of one seed)
+    - recordstream.sources.ordered: OrderedSource (every record, the ones a file of ids names first, in its order)
     - recordstream.sources.draw: DrawSource (a generator's settings drawn anew per record)
     - recordstream.sources.piece: PieceSource (every piece of every picture of a source, side by side, with its boxes)
     - recordstream.sources.example: ExamplePicture (an example record a host shows a step on)
@@ -48,8 +50,10 @@ from recordstream.sources.grouped import GroupedFilesSource, GroupedSource
 from recordstream.sources.huggingface import METADATA_ALL_FEATURES, HuggingFaceSource
 from recordstream.sources.identified import IdentifiedSource
 from recordstream.sources.interleaved import InterleavedSource
+from recordstream.sources.ordered import OrderedSource
 from recordstream.sources.picked import PickedSource
 from recordstream.sources.piece import PieceSource
+from recordstream.sources.random_order import RandomOrderSource
 from recordstream.sources.range import RangeSource
 from recordstream.sources.repeat import RepeatSource
 from recordstream.sources.selected import SelectedRecordsSource
@@ -75,8 +79,10 @@ __all__ = [
     "InterleavedSource",
     "FilesSource",
     "METADATA_ALL_FEATURES",
+    "OrderedSource",
     "PickedSource",
     "PieceSource",
+    "RandomOrderSource",
     "RangeSource",
     "RepeatSource",
     "SelectedRecordsSource",

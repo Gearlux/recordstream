@@ -106,6 +106,17 @@ class KeptSource:
         return len(self.indices)
 
 
+class ReorderedSource(KeptSource):
+    """EVERY record of ``source``, in the order :attr:`indices` gives: its class names are the source's. Not a node."""
+
+    @property
+    def class_names(self) -> List[str]:
+        """The source's class names, reading no record; empty when it carries none."""
+        from recordstream.projection import class_names
+
+        return class_names(self.source) or []
+
+
 class _Kept:
     """The records of ``source`` at ``indices``, in that order — a :class:`KeptSource`'s twin. Not a node."""
 

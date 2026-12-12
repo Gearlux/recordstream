@@ -4130,8 +4130,9 @@ them must still be the dataset's own records', wherever the order puts them.
   for a payload entry holds nearly every payload. A stream with ops reads each record by its place and holds none.
 - An annotation app's list shows the new order and keeps each annotation under the record's own id; a reorder changes
   nothing the app stores.
-- The view forwards no class vocabulary (`class_names()` reads the object it is given), as `FilterSource` and
-  `WhereSource` forward none; `PieceSource` does. A graph over it declares its classes where its host reads them.
+- The view carries its source's `class_names`, as `PieceSource` does: what its records are annotated with is the
+  dataset's own class list, and `class_names()` reads only the object it is given. A source without names leaves it
+  without. `FilterSource` and `WhereSource` carry none.
 
 **Example.**
 
@@ -4198,3 +4199,48 @@ report = ConvertFiles(inputs=["/data/day1", "/data/day2"], output="/data/tables"
 is the input folder's name plus the file's relative path and stem, the input path never reaches the output, nothing is
 written before every refusal is checked, and a file is skipped only when the file its conversion writes last is at least
 as new as it. Pin: `tests/test_convert.py`. Usage: [runnable.md](runnable.md#converting-files-convertfiles).
+
+## 77. An order is a view of every record; one that must not move is a file of ids (`RandomOrderSource`, `OrderedSource`)
+
+**Context.** §75 gave one order: the classes taking turns. A program that lets a person choose how a dataset is listed
+needs to find the orders there are, to chain them, and to keep the one chosen — through a run that writes only ids
+(§69), whose reader put every list back in the source's order, and over a folder written in place, whose records a
+later reader lists by file name and whose classes change while it is annotated.
+
+**Decision.**
+
+- **An order source says so: `@configurable(category="source", role="order")`.** It lists every record of `source`
+  once, in another order, and is otherwise a view (`sources.base.ReorderedSource`: ids, projection, twin and class names
+  are the source's). `InterleavedSource` and `RandomOrderSource` are the two here; a package adds its own.
+- **`RandomOrderSource(source, seed)`:** one seed, one order, decided from the number of records alone.
+- **`OrderedSource(source, file)`: a kept order is a JSON list of record ids in a file of its own,** never a list in a
+  graph: confluid fills in the variables of a graph's text, and an id may name its root by one (§41). It only orders —
+  an unknown id is passed over, an unnamed record comes after — so the same list still reads a folder a file was
+  deleted from or added to. It is not marked `role="order"`: a person does not choose it, a program writes it.
+- **A list of ids is read in its own order only when it says so.** `PickedSource` keeps the source's order unless
+  `as_listed`; `SelectedRecordsSink(ordered=True)` writes `ordered: true` into its file, and `SelectedRecordsSource`
+  passes it on. A split shuffles its parts, so the order a run happened to write its ids in is not one a person chose.
+
+**Consequences.**
+- An order belongs after a split, one per part: `DatasetSplit` shuffles what it reads, so an order before it is undone
+  and changes which records land in which part.
+- An order over a folder that is being rewritten is decided before the run or after it, then kept; deciding it anew from
+  records being annotated moves the list under the annotator.
+- `OrderedSource` names records by id: over a source whose ids are places, a record added or deleted before others
+  moves what the list names.
+
+**Example.**
+
+```yaml
+mixed: !class:recordstream.sources.random_order.RandomOrderSource
+  source: !ref:animals
+by_class: !class:recordstream.sources.interleaved.InterleavedSource
+  source: !ref:mixed
+  key: class
+```
+
+**What you may change.** More orders (by a number an entry holds). Not: an order source that drops or repeats records, a
+`PickedSource` that orders by default, ids inlined in a graph. Pins: `tests/test_random_order_source.py`,
+`tests/test_ordered_source.py`, `tests/test_picked_source.py`,
+`tests/test_selected_records.py::TestTheOrderARunWroteItsRecordsIn`. Usage:
+[sources.md](sources.md#a-random-order-randomordersource).

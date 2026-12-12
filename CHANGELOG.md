@@ -40,7 +40,14 @@ All notable changes to this project are documented here. The format follows
 - **`InterleavedSource`: every record, its classes taking turns.** `per_class` records of each class, round after
   round, so the first rows an annotator sees cover every class; a record of several classes is listed once, one of
   none last. A row keeps its source's record id, so what is kept by id — an annotation, a tag — is the source
-  record's ([docs/sources.md](docs/sources.md)).
+  record's, and the source's `class_names` are the view's ([docs/sources.md](docs/sources.md)).
+- **`RandomOrderSource` and `OrderedSource`.** Every record of a source in a random order that one seed always gives
+  again, and every record with the ones a JSON file of ids names first, in its order. The sources that only reorder
+  (`InterleavedSource`, `RandomOrderSource`) are registered `role="order"`, so a program can offer them
+  ([docs/sources.md](docs/sources.md#a-random-order-randomordersource)).
+- **A list of record ids can be read in its own order.** `PickedSource(as_listed=True)`, and
+  `SelectedRecordsSink(ordered=True)` for a run whose order is its result: its folder is read back in that order. Without
+  it both keep the source's order, as before ([docs/storage.md](docs/storage.md)).
 - **`ConvertFiles`: every readable file under one or more folders, written in another format.** Each input folder becomes
   a folder of the same name, every file at its own depth under its own name; the file is read by whichever installed
   format claims it and written by the one named `to` (a `WritesFiles`). A re-run converts only what changed

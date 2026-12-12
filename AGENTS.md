@@ -22,7 +22,7 @@ A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record m
 | data model | `items.py`, `io.py` (the codec), `dispatch.py`, `transform.py` (`Transform`, `Pipeline`), `algorithm.py`, `frames.py`, `quantity.py`, `exceptions.py`, `_compat.py` |
 | engine | `core/` (`families` → `mapstyle` → `wrappers` → `stream`), `flow/` (`steps` → `parse` → `execute` → `graph`; `subgraph`, `trace`, `picture`; a graph's settings file: `settings`, `yamltext`, `classes`; its model and edits: `document`; a graph on one record: `session`), `compute.py` (kernels, backends, tracks) |
 | ops | `ops/`: `numpy`, `image`, `torch`, `target`, `structure`, `formula`, `formats` (`ReadFile`), `contract`, `predict`, `sink`, `debug`, `crop` (`RandomCropDetection`), `flip` (`FlipDetection`), `augmentations` (the albumentations transforms registered as augmentation steps); composing: `configure`, `enable`, `random_apply`, `parallel`, `derive` |
-| sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `where`, `interleaved`, `repeat`, `identified`, `picked`, `piece` (`PieceSource`), `selected`, `tagged`, `example` (`ExamplePicture`); `draws.py`; `formats.py` (the file-format registry) |
+| sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `where`, `interleaved`, `random_order`, `ordered`, `repeat`, `identified`, `picked`, `piece` (`PieceSource`), `selected`, `tagged`, `example` (`ExamplePicture`); `draws.py`; `formats.py` (the file-format registry) |
 | storage | `storage/`: `base`, `hdf5`, `zarr`, `directory`, `selected`, `grouped_files`, `query`, `cache`, `derived`, `tags` |
 | batching | `collate.py`, `batch.py` (read-back), `keras.py`, `loaders.py` |
 | boundaries | `projection.py`, `uri.py`, `record_id.py`, `parts.py` (+ `graphs/box.yaml`), `labels.py`, `outputs.py`, `predictions.py` |
@@ -52,7 +52,7 @@ Each is a record of `docs/architecture.md`, by number.
 - Batching and models: §2 the collate registry · §10 `recordstream.keras` · §9 torch is an extra · §8b the model
   boundary · §30 a missing device falls back · §39 the score cut is its own step · §51 raw output, taps, `forward`.
 - Sources: §13 dataset identity · §17 a format answers from metadata · §74 a format's optional parts are protocols ·
-  §18 view sources forward a key-restricted walk · §19 cheap chains and twins · §61 `FilterSource`, a walk over a twin · §68 `WhereSource`, conditions combined · §75 `InterleavedSource`, classes taking turns · §24 draws · §29 `Quantity` · §31
+  §18 view sources forward a key-restricted walk · §19 cheap chains and twins · §61 `FilterSource`, a walk over a twin · §68 `WhereSource`, conditions combined · §75 `InterleavedSource`, classes taking turns · §77 an order is a view, a kept one a file of ids · §24 draws · §29 `Quantity` · §31
   `DifferenceSource` · §33 `FileSelection` · §34 grouped files · §26, §27, §63 a graph root's record entries, optional
   slots and view.
 - Ids, parts, stores: §35 record ids · §41 a file under a named root · §40 a box's id · §47 `box_of` · §48 parts
@@ -335,6 +335,10 @@ Each is a record of `docs/architecture.md`, by number.
   several classes once, at its first turn; one of none last), decided once from the projection of `key` and then
   kept. A row keeps its source's id, so what is kept by id is the source record's; a key no record holds a class in
   is refused.
+- **An order is a view of EVERY record (§77, `tests/test_random_order_source.py`, `tests/test_ordered_source.py`):** a
+  source that lists all its source's records in another order derives from `ReorderedSource` and is registered
+  `role="order"`, which a host lists as it lists an op's role. An order that must not move is `OrderedSource` over a
+  JSON file of ids, never ids in a graph's text (confluid fills in `$NAME`). Put orders after a split, per part.
 - **`DifferenceSource` (§31, `tests/test_difference_source.py`)** compares ONE entry by a closed `compare`; a
   domain's notion of "the same record" is an entry a domain source writes, never a new `compare` spelling.
 - **Draws (§24, `tests/test_draws.py`, `tests/test_draw_source.py`, `tests/test_remembered.py`):** the generator is
@@ -378,7 +382,8 @@ Each is a record of `docs/architecture.md`, by number.
 - **A box is `<record id>@<entry>.<place>` (§40, §47):** written by `box_region`, read by `split_box_region` and
   `box_of(record)`, nowhere else — never an f-string or `rpartition`. `BoxesToRecords` is the one-record-per-box step;
   a box's one-row `Boxes` is cut by `box_rows` alone (`tests/test_structure_ops.py`).
-- **One reader per question:** records by id are `PickedSource` (`tests/test_picked_source.py`); a record made from
+- **One reader per question:** records by id are `PickedSource` (`tests/test_picked_source.py`), in the source's order
+  unless `as_listed`; a record made from
   another is read again by `read_record` (`tests/test_read_record.py`); the listed record an id comes from is
   `listed_root`. Never a loop or a match of a consumer's own.
 - **A record's parts are made by the graph their set's TYPE names (§48, `tests/test_parts.py`):** `part_graph` /
@@ -466,7 +471,8 @@ Each is a record of `docs/architecture.md`, by number.
 - **A sink that reads some entries only says so: `DatasetStorage.reads`** — and `DatasetProcessor` hands it the
   records walked for them, in the running process, never built in full or on workers. `SelectedRecordsSink` (§69,
   `tests/test_selected_records.py`) reads `record_id` and writes the kept ids and the source they name, never a record;
-  `SelectedRecordsSource` reads it back through `PickedSource`, a split's parts as a folder each.
+  `SelectedRecordsSource` reads it back through `PickedSource`, a split's parts as a folder each — in the order written
+  only where the sink was told it is the result (`ordered`).
 - **A sink that writes only what changed says so: `DatasetStorage.as_read`,** the entry `KeepAsRead` keeps the
   record as read under; what changed is `as_read_changes` alone — an entry that is another object, or gone — never a
   comparison of values or a rule of the sink's own (`tests/test_structure_ops.py::TestKeepAsRead`).

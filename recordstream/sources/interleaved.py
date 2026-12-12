@@ -7,7 +7,7 @@ from confluid import configurable
 from loggair import get_logger
 
 from recordstream.items import is_class_id
-from recordstream.sources.base import KeptSource, entry_values
+from recordstream.sources.base import ReorderedSource, entry_values
 
 logger = get_logger(__name__)
 
@@ -19,8 +19,8 @@ def _class_order(value: Hashable) -> Tuple[int, Any, str]:
     return (1, 0, str(value))
 
 
-@configurable(category="source")
-class InterleavedSource(KeptSource):
+@configurable(category="source", role="order")
+class InterleavedSource(ReorderedSource):
     """Every record of ``source``, its classes taking turns: ``per_class`` records of the first class, then as many of
     the second, and so on, round after round until every record is listed.
 

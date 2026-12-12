@@ -571,11 +571,13 @@ val_set: !class:recordstream.sources.split.DatasetSplit()
   in the source's order: a part of a dataset chosen by name — the records an app's filter kept, a slice — read as a
   dataset of its own. The source's ids are listed once and no record is read to find one; a key-restricted walk goes
   through the source's own, and each record keeps its id. An id named twice is one record; an id the source holds no
-  record of is `NoSuchRecord`, naming it, when the records are first asked for.
+  record of is `NoSuchRecord`, naming it, when the records are first asked for. `as_listed: true` reads the records in
+  the order `ids` names them instead.
 
     ```python
     ids = record_ids(files)
     kept = PickedSource(source=files, ids=[ids[2], ids[0]])   # the first and the third record, in that order
+    kept = PickedSource(source=files, ids=[ids[2], ids[0]], as_listed=True)   # the third, then the first
     ```
 
 - **`ConcatSource(sources)`** — joins multiple indexable sources into one longer indexable source (the indexable counterpart to `JointStream`, which is iteration-only). Because it's indexable, a `ConcatSource` can itself be wrapped by `DatasetSplit` / `RangeSource`.
@@ -769,12 +771,68 @@ The records are listed `3 0 2 1 5 4 6`.
   the source's order.
 - Every record is listed once; none is dropped. Only `key` is read to decide, through the source's projection, once,
   on first use; the order is then kept, so an annotation made later never reshuffles the list.
-- It is a view: record ids, `produces` and a key-restricted walk pass through to `source`. A row keeps its record's
-  id, so an annotation app that keeps its edits by record id writes them on the dataset's own record.
+- It is a view: record ids, `produces`, `class_names` and a key-restricted walk pass through to `source`. A row keeps
+  its record's id, so an annotation app that keeps its edits by record id writes them on the dataset's own record, and
+  offers the dataset's own classes.
 - Refused: a `key` no record holds a class in (`InterleavedSource: no record's 'clas' holds a class — check the key
   (every record would keep its place)`), so a typo never leaves the order as it was; a `per_class` below 1
   (`InterleavedSource: per_class must be a whole number of at least 1, got 0`); a class value that is not hashable
   (a list); boxes carrying no labels.
+
+## A random order (`RandomOrderSource`)
+
+`RandomOrderSource(source, seed)` lists every record of `source` once, in a random order; one `seed` always gives the
+same order. A dataset listed by file name, a folder per class, is mixed by it. Under `InterleavedSource` the turns then
+take random records of each class instead of its first ones:
+
+```yaml
+mixed: !class:recordstream.sources.random_order.RandomOrderSource
+  source: !ref:animals
+  seed: 42
+by_class: !class:recordstream.sources.interleaved.InterleavedSource
+  source: !ref:mixed
+  key: class
+  per_class: 3
+```
+
+Only the number of records is asked to decide, no record is read. A dataset that gains or loses a record gets another
+order; keep an order that must not move with `OrderedSource`.
+
+## An order kept in a file (`OrderedSource`)
+
+`OrderedSource(source, file)` lists every record of `source`: the ones `file` names first, in its order, then the others
+in the source's. `file` is a JSON list of [record ids](#identifying-a-record), which `record_ids` gives of any view:
+
+```python
+import json
+from pathlib import Path
+
+from recordstream.record_id import record_ids
+from recordstream.sources import InterleavedSource, OrderedSource
+
+Path("order.json").write_text(json.dumps(record_ids(InterleavedSource(source=animals, key="class"))))
+kept = OrderedSource(source=animals, file="order.json")   # that order, also after a record's class is changed
+```
+
+It only orders: an id the source holds no record of is passed over, a record the file does not name is still listed. The
+ids are read as written, so one naming its root by a variable (`$DATA_ROOT#a.txt`) keeps it — a list of ids in a graph's
+own text would have the variable filled in. To keep SOME records by their ids, use `PickedSource`.
+
+## Order sources offered as steps (`role="order"`)
+
+A source that lists every record of the source it is given in another order says so: `InterleavedSource` and
+`RandomOrderSource` are registered `@configurable(category="source", role="order")`. A program that offers a person an
+order to choose finds them, and any other package's, in the registry:
+
+```python
+from confluid.registry import get_registry
+
+registry = get_registry()
+orders = [registry.get_class(key) for key in registry.list_classes(category="source", role="order")]
+```
+
+They chain, the first applied first. Put them AFTER a `DatasetSplit`, per part: the split shuffles its parts, which undoes
+an order given before it and lets that order decide which record lands in which part.
 
 ## Reading a source several times (`RepeatSource`)
 

@@ -23,7 +23,8 @@ class SelectedRecordsSource:
     records named through a :class:`~recordstream.sources.picked.PickedSource` over it — so nothing was copied, a
     record keeps its id, and the records are read where the source reads them. With no ``split`` named, a folder of
     parts reads every part, end to end, the parts by name. An id that source no longer holds is refused when the
-    records are first asked for, as ``PickedSource`` refuses it.
+    records are first asked for, as ``PickedSource`` refuses it. The records come in the source's order; a folder whose
+    run kept its order (the sink's ``ordered``) is read in that order.
 
     The file is read and the source built on first use, never at construction.
 
@@ -67,7 +68,8 @@ class SelectedRecordsSource:
         return self._selected
 
     def record_ids(self) -> List[str]:
-        """The records' ids: the ones the folder names, in the source's order."""
+        """The records' ids: the ones the folder names, in the source's order — in the run's, where the file says
+        ``ordered``."""
         return record_ids(self.selected)
 
     def project(self, keys: Collection[str]) -> Iterator[Record]:
@@ -90,7 +92,8 @@ def _selected_in(file: Path) -> PickedSource:
     built through confluid."""
     text = file.read_text()
     written = yaml.safe_load(text) or {}
-    return PickedSource(source=confluid.load(text)["source"], ids=[str(one) for one in written.get("ids") or []])
+    ids = [str(one) for one in written.get("ids") or []]
+    return PickedSource(source=confluid.load(text)["source"], ids=ids, as_listed=bool(written.get("ordered")))
 
 
 __all__ = ["SelectedRecordsSource"]

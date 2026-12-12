@@ -1,4 +1,4 @@
-"""``PickedSource`` — the records of a source named by their ids, in the source's order."""
+"""``PickedSource`` — the records of a source named by their ids, in the source's order or the list's."""
 
 from typing import Any, Collection, Iterator, List, Optional
 
@@ -10,7 +10,8 @@ from recordstream.sources.base import _guard_live_source, _pass_through
 
 @configurable(category="source")
 class PickedSource:
-    """The records of ``source`` named by ``ids`` (their record ids), in the source's order.
+    """The records of ``source`` named by ``ids`` (their record ids), in the source's order — in the list's own with
+    ``as_listed``.
 
     A part of a dataset chosen by name — the records an app's filter kept, a slice — read as a dataset of its own: its
     records, their ids and a walk of some of their entries all come from the source through ``indices``, as through
@@ -23,16 +24,18 @@ class PickedSource:
         source: The underlying indexable source (defaults to ``None``; validated lazily on first use).
         ids: The ids of the records kept; an id the source holds no record of is refused when the records are first
             asked for.
+        as_listed: Read the records in the order ``ids`` names them, not in the source's.
     """
 
-    def __init__(self, source: Any = None, ids: Optional[List[str]] = None) -> None:
+    def __init__(self, source: Any = None, ids: Optional[List[str]] = None, as_listed: bool = False) -> None:
         self.source = source
         self.ids = ids
+        self.as_listed = as_listed
         self._indices: Optional[List[int]] = None
 
     @property
     def indices(self) -> List[int]:
-        """The source's places of the records named, ascending — worked out on first use and kept."""
+        """The source's places of the records named, ascending or ``as_listed`` — worked out on first use and kept."""
         if self._indices is None:
             from recordstream.record_id import NoSuchRecord, record_ids
 
@@ -50,7 +53,8 @@ class PickedSource:
                 more = f" (and {len(missing) - 1} more)" if len(missing) > 1 else ""
                 like = f"its ids are like {listed[0]!r}" if listed else "it holds no records"
                 raise NoSuchRecord(f"PickedSource: the source holds no record {missing[0]!r}{more} — {like}")
-            self._indices = sorted(places[record_id] for record_id in named)
+            found = [places[record_id] for record_id in named]
+            self._indices = found if self.as_listed else sorted(found)
         return self._indices
 
     def project(self, keys: Collection[str]) -> Iterator[Record]:

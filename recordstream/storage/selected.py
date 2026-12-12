@@ -38,7 +38,9 @@ class SelectedRecordsSink(DatasetStorage, DataSink):
     A record's id is its :data:`~recordstream.record_id.RECORD_ID` entry. A run whose stream holds no op hands the
     sink each record's id itself, read off the source (:func:`~recordstream.record_id.record_ids`); under ops, read
     the stream through :class:`~recordstream.sources.IdentifiedSource`. A view (a filter, a range, a split) keeps the
-    ids of the source it reads. The sink reads nothing else of a record (:attr:`reads`), so a run walks the stream
+    ids of the source it reads. The records are read back in the source's order, whatever order the run wrote them in
+    (a split shuffles its parts); a run whose order is its result says ``ordered``, which the file then holds, and they
+    are read back as written. The sink reads nothing else of a record (:attr:`reads`), so a run walks the stream
     for the ids alone and no record is built in full where the stream can answer that cheaply.
 
     Args:
@@ -46,6 +48,7 @@ class SelectedRecordsSink(DatasetStorage, DataSink):
         source: The source the ids name records of — the one the kept records were read from.
         split: The part of a split this sink writes (``train``, ``val``, …), in a folder of that name under ``path``;
             ``""`` for none, the file right in ``path``.
+        ordered: The order the records are written in is kept: the folder is read back in it.
     """
 
     #: What reads a folder this sink wrote back (``DatasetStorage.read_by``).
@@ -53,11 +56,12 @@ class SelectedRecordsSink(DatasetStorage, DataSink):
     #: The one entry this sink reads of a record (``DatasetStorage.reads``).
     reads: ClassVar[Tuple[str, ...]] = (RECORD_ID,)
 
-    def __init__(self, path: Union[str, Path] = "", source: Any = None, split: str = "") -> None:
+    def __init__(self, path: Union[str, Path] = "", source: Any = None, split: str = "", ordered: bool = False) -> None:
         # Partial / zero-arg: store config only; nothing is written before flush().
         self.path = str(path)
         self.source = source
         self.split = split
+        self.ordered = ordered
         self._ids: List[str] = []
 
     @property
@@ -97,6 +101,7 @@ class SelectedRecordsSink(DatasetStorage, DataSink):
         described = yaml.safe_load(confluid.dump(self.source, qualified=True))
         target = self.file
         target.parent.mkdir(parents=True, exist_ok=True)
-        text = yaml.safe_dump({"source": described, "ids": self._ids}, sort_keys=False, allow_unicode=True)
+        held = {"source": described, **({"ordered": True} if self.ordered else {}), "ids": self._ids}
+        text = yaml.safe_dump(held, sort_keys=False, allow_unicode=True)
         target.write_text(_HEADER + text)
         logger.debug(f"SelectedRecordsSink: {len(self._ids)} id(s) written to {target}")

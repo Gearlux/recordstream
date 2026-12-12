@@ -8,7 +8,7 @@ import pytest
 
 from recordstream import Boxes, Label, Stream
 from recordstream.ops.structure import RenameField
-from recordstream.projection import project
+from recordstream.projection import class_names, project
 from recordstream.record_id import has_record_keys, record_ids
 from recordstream.sources import IdentifiedSource, InterleavedSource, PickedSource
 from tests.test_filter_source import _animals, _Archive
@@ -98,6 +98,21 @@ class TestWhatItKeepsOfItsSource:
             produces = ("payload", "animal")
 
         assert InterleavedSource(source=Declaring([]), key="animal").produces == ("payload", "animal")
+
+    def test_it_carries_its_sources_class_names_reading_no_record(self) -> None:
+        class Named(_Archive):
+            class_names = ("bird", "cat", "dog")
+
+        source = Named([{"animal": Label(value)} for value in (0, 0, 1)])
+        view = InterleavedSource(source=source, key="animal")
+        assert view.class_names == ["bird", "cat", "dog"]
+        assert class_names(view) == ["bird", "cat", "dog"]
+        assert source.reads == [] and view._indices is None
+
+    def test_a_source_without_class_names_leaves_it_without(self) -> None:
+        assert InterleavedSource(source=_animals("cat"), key="animal").class_names == []
+        assert InterleavedSource(source=Stream(source=_animals("cat")), key="animal").class_names == []
+        assert InterleavedSource().class_names == []
 
 
 class TestWhatItReads:
