@@ -24,7 +24,7 @@ from recordstream.items import Record
 from recordstream.ops.parallel import Parallel
 from recordstream.processing import DatasetProcessor, Workers
 from recordstream.resources import MemoryReading, RecordCost
-from recordstream.transform import ExpandTransform
+from recordstream.transform import ExpandTransform, JoinTransform
 
 GB = 2**30
 
@@ -75,6 +75,13 @@ class Halves(ExpandTransform):
     def expand(self, record: Record) -> List[Record]:
         values = record["values"]
         return [dict(record, values=values[:128], half=0), dict(record, values=values[128:], half=1)]
+
+
+class Counted(JoinTransform):
+    """An op over the whole stream: one record, how many there were."""
+
+    def stream(self, records: Iterable[Optional[Record]]) -> Iterator[Optional[Record]]:
+        yield {"count": sum(1 for _ in records)}
 
 
 class SlowFirst:
@@ -637,6 +644,15 @@ class TestRefusals:
         with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
             _run(2, ops=[Parallel(ops=[Halves()], workers=2)])
 
+    def test_a_stream_with_an_op_that_takes_the_whole_stream_is_refused_for_what_it_is(self) -> None:
+        """It starts no worker of its own, and no ``Parallel`` is there to take out."""
+        message = (
+            "DatasetProcessor: workers=2, and op 1 of the stream (Counted) takes the whole stream — a worker builds "
+            "one record at a time; set workers: 1"
+        )
+        with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+            _run(2, ops=[Halves(), Counted()])
+
     def test_a_stream_that_batches_records_is_refused(self) -> None:
         sink = ListSink()
         stream = Stream(source=IndexedRecords(), chunk_size=4)
@@ -660,6 +676,14 @@ class TestRefusals:
             sink = _run("auto", ops=ops)
         assert [record["index"] for record in sink.records] == list(range(12))
         assert any("op 0 of the stream (Parallel) starts workers of its own" in line for line in seen)
+
+    def test_auto_builds_a_stream_with_an_op_that_takes_the_whole_stream_here_and_says_why(self) -> None:
+        with _logged() as seen:
+            sink = _run("auto", ops=[Counted()])
+        assert sink.records == [{"count": 12}]
+        said = [line for line in seen if line.startswith("workers: auto → the running process (")]
+        assert len(said) == 1 and "op 0 of the stream (Counted) takes the whole stream" in said[0]
+        assert "starts workers" not in said[0] and "Parallel" not in said[0]
 
     def test_auto_builds_a_stream_that_batches_records_in_the_running_process(self) -> None:
         sink = ListSink()

@@ -62,6 +62,7 @@ from recordstream.core.families import OpInvoker, OpMatcher, _extra_op_families
 from recordstream.core.stream import linear_steps
 from recordstream.flow import _run_on_graph_worker, _start_graph_worker
 from recordstream.items import Record
+from recordstream.ops.parallel import Parallel
 from recordstream.projection import project
 from recordstream.record_id import RECORD_ID, record_ids
 from recordstream.resources import RecordCost, WorkerGovernor, gigabytes, measure, read_memory, reserve_for
@@ -132,7 +133,7 @@ class DatasetProcessor(ProgressReporting):
         workers: How many spawn processes build the records at once — record i is source[i] through the ops,
             the sink gets them in order; ``auto`` (default) builds one record to measure it, then as many as the
             machine's memory, cores and GPU hold, and builds here a stream that cannot be built on workers (a
-            source that cannot be indexed, an op with workers of its own, a stream that batches, a source or an
+            source that cannot be indexed, an op that takes the whole stream, a stream that batches, a source or an
             op that does not pickle); 1 builds them here, one at a time. Above 1 no record starts while free
             memory is under the reserve the run leaves the machine.
         start: The first source index built — a run resumed where its sink stopped builds source[start:] and never
@@ -416,7 +417,7 @@ def _within(stream: Stream, start: int, stop: Optional[int]) -> Stream:
 
 def _unfit_for_workers(stream: Stream, workers: Union[int, Literal["auto"]]) -> str:
     """Why ``stream`` cannot be built on workers, in words — ``""`` when it can: a source that cannot be indexed, an
-    op that starts workers of its own, a stream that batches its records, a source or an op that does not pickle
+    op that takes the whole stream, a stream that batches its records, a source or an op that does not pickle
     (each worker is sent them when it starts: a class defined in a function, a lambda, an open file). ``workers:
     auto`` then builds in the running process; a count that was asked for is refused with this reason."""
     source = stream.source
@@ -426,10 +427,15 @@ def _unfit_for_workers(stream: Stream, workers: Union[int, Literal["auto"]]) -> 
             f"({type(source).__name__}) cannot be indexed — give it len() and [i], or set workers: 1"
         )
     for position, op in enumerate(stream.ops):
-        if callable(getattr(op, "stream", None)):  # a stream-level op (Parallel) runs a pool of its own
+        if isinstance(op, Parallel):
             return (
                 f"workers={workers}, and op {position} of the stream ({type(op).__name__}) starts "
                 "workers of its own — a worker cannot start workers; set workers: 1 or take the Parallel out"
+            )
+        if callable(getattr(op, "stream", None)):
+            return (
+                f"workers={workers}, and op {position} of the stream ({type(op).__name__}) takes the whole stream — "
+                "a worker builds one record at a time; set workers: 1"
             )
     chunk_size = int(getattr(stream, "_chunk_size", 0) or 0)
     if chunk_size > 0:

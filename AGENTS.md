@@ -177,7 +177,9 @@ Each is a record of `docs/architecture.md`, by number.
   `__wrapped__`. It forks the remaining steps per child, depth-first; the pipeline is then iterable-only and
   `run_steps` raises rather than drop siblings (`tests/test_typed_flow.py::TestExpandingSteps`). An op that keeps
   or drops a record and changes none is a `FilterTransform` (its `keep(record)`; `FilterOp` is one), which a host
-  shows as filtering. The engine drops a `None` whatever op answers it
+  shows as filtering. An op that makes one record of several is a `JoinTransform` (its `stream(records)`): its
+  pipeline is iterable-only and names its own records; an op that takes the whole stream and hands every record on is
+  none, and keeps the length. The engine drops a `None` whatever op answers it
   (`tests/test_op_families.py::TestFilterDropRoutes`).
 - **Layering (§12, `tests/test_module_layout.py`):** imports run one way inside `core/` and `flow/`; `flow.execute`
   imports `core.families` at module level, `core.stream` imports `flow` only inside function bodies. Private names

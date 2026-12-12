@@ -12,6 +12,9 @@ on:
   pull_request:
     branches: [ main ]
 
+env:
+  PYTHONUTF8: "1"
+
 jobs:
   quality-gates:
     name: Quality Gates
@@ -27,7 +30,7 @@ jobs:
     - name: Install dependencies
       run: |
         
-        uv pip install --system -e ".[dev,keras,notebook,torch,vision]"
+        uv pip install --system -e ".[dev,keras,mcp,notebook,torch,vision]"
     - name: Run Isort
       run: isort --check-only .
     - name: Run Black
@@ -53,7 +56,7 @@ jobs:
     - name: Install dependencies
       run: |
         
-        uv pip install --system -e ".[dev,keras,notebook,torch,vision]"
+        uv pip install --system -e ".[dev,keras,mcp,notebook,torch,vision]"
     - name: Run Tests
       run: |
         if [ -d tests ] && find tests -name '*.py' | grep -q .; then
@@ -84,7 +87,7 @@ jobs:
     - name: Install dependencies
       run: |
         
-        uv pip install --system -e ".[dev,keras,notebook,torch,vision]"
+        uv pip install --system -e ".[dev,keras,mcp,notebook,torch,vision]"
     - name: Run Examples
       run: |
         for f in examples/*.py; do
@@ -119,7 +122,7 @@ jobs:
     - name: Install dependencies
       run: |
         
-        uv pip install --system -e ".[dev,keras,notebook,torch,vision]"
+        uv pip install --system -e ".[dev,keras,mcp,notebook,torch,vision]"
         # Notebook-only dependencies live in the optional `[notebook]` extra
         # when a project ships notebooks; absence is not an error.
         uv pip install --system -e ".[notebook]" 2>/dev/null || echo "No [notebook] extras declared; continuing with defaults."
@@ -194,3 +197,5 @@ jobs:
             cargo run --all-features --example "$ex"
           fi
         done
+
+

@@ -107,6 +107,20 @@ pub(crate) fn composed(graph: &Path, settings: &Path) -> (PathBuf, String) {
 /// confluid's directive naming the files a document includes — how a graph names its settings
 /// file.
 pub(crate) const INCLUDE_KEY: &str = "include";
+/// The include a graph names its settings file in when it already holds an `include:`
+/// (`SETTINGS_INCLUDE_KEY`): confluid reads every `include-<name>:` key as an include, pasted
+/// where it stands, so no key is written twice.
+pub(crate) const SETTINGS_INCLUDE_KEY: &str = "include-settings";
+
+/// Whether `key` is an include of its mapping: `include:` or a named `include-<name>:`.
+pub(crate) fn is_include_key(key: &str) -> bool {
+    confluid::keys::is_include_key(key)
+}
+
+/// Whether the top-level `key` is one of the document's own words, never a node (`_not_a_node`).
+pub(crate) fn not_a_node(key: &str) -> bool {
+    crate::document::TOP_LEVEL_NOT_NODES.contains(&key) || is_include_key(key)
+}
 
 /// Whether `path` is a graph's settings file (never a graph of its own).
 pub(crate) fn is_settings_file(path: &Path) -> bool {
@@ -185,13 +199,13 @@ pub(crate) fn included_settings(
         .map(|name| under(&folder, &name)))
 }
 
-/// The top-level `include:` pairs of `root`, in their order (`_include_pairs`) — confluid reads
-/// a mapping's `include:` more than once, each pasted where it stands.
+/// The top-level include pairs of `root`, in their order (`_include_pairs`): `include:` and
+/// every named `include-<name>:`, each pasted where it stands.
 fn include_pairs(root: &Node) -> Vec<(&Node, &Node)> {
     root.pairs()
         .unwrap_or_default()
         .iter()
-        .filter(|(key, _)| key.scalar() == Some(INCLUDE_KEY))
+        .filter(|(key, _)| key.scalar().is_some_and(is_include_key))
         .map(|(key, value)| (key, value))
         .collect()
 }
@@ -255,8 +269,14 @@ pub(crate) fn include_settings(text: &str, graph: &Path, settings: &Path) -> Res
     } else {
         "\n"
     };
+    let taken: Vec<&str> = pairs.iter().filter_map(|(key, _)| key.scalar()).collect();
+    let key_name = [INCLUDE_KEY.to_owned(), SETTINGS_INCLUDE_KEY.to_owned()]
+        .into_iter()
+        .chain((2..taken.len() + 3).map(|n| format!("{SETTINGS_INCLUDE_KEY}-{n}")))
+        .find(|candidate| !taken.contains(&candidate.as_str()))
+        .expect("more candidates than keys taken");
     Ok(format!(
-        "{text}{lead}{INCLUDE_KEY}: {}\n",
+        "{text}{lead}{key_name}: {}\n",
         spell_text(&name, false)
     ))
 }
@@ -902,7 +922,10 @@ mod tests {
         let settings = dir.join("top.settings.yaml");
         let text = format!("include: common.yaml\n{TOP_TEXT}");
         let named = include_settings(&text, &graph, &settings).unwrap();
-        assert_eq!(named, format!("{text}include: top.settings.yaml\n"));
+        assert_eq!(
+            named,
+            format!("{text}include-settings: top.settings.yaml\n")
+        );
         assert_eq!(
             included_settings(&graph, Some(&named)).unwrap(),
             Some(settings.clone())

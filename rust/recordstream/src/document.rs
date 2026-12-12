@@ -551,7 +551,7 @@ fn nodes_of<'a>(root: &'a Node, stem: &str) -> Vec<(String, Found<'a>)> {
     }
     for (key, value) in root.pairs().unwrap_or_default() {
         let Some(name) = key.scalar() else { continue };
-        if TOP_LEVEL_NOT_NODES.contains(&name) {
+        if crate::settings::not_a_node(name) {
             continue;
         }
         if class_of(value).is_some() {

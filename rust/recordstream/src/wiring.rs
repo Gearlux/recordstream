@@ -29,7 +29,7 @@ use crate::document::{
 use crate::error::{repr, repr_list, Error};
 use crate::model::{accepted_types, choose_output, derive, kind_of, meets, unwired, Model};
 use crate::session::read_text;
-use crate::settings::{spell, INCLUDE_KEY};
+use crate::settings::{is_include_key, spell};
 use crate::value::Value;
 use crate::yamltext::{
     apply, cut_entry_edit, cut_pair_edit, dash_line, drop_item_edit, first_line, flow_style,
@@ -233,8 +233,8 @@ pub(crate) fn add_node(
             Some((key, _)) => top_key_line(&text, root, key.scalar()?, false),
             // above the line naming the settings file, which stays last so each setting wins
             None => match pairs.last() {
-                Some((key, _)) if key.scalar() == Some(INCLUDE_KEY) => {
-                    top_key_line(&text, root, INCLUDE_KEY, true)
+                Some((key, _)) if key.scalar().is_some_and(is_include_key) => {
+                    top_key_line(&text, root, key.scalar()?, true)
                 }
                 _ => None,
             },

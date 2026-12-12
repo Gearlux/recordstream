@@ -104,18 +104,21 @@ def _materialize(node: Any) -> Any:
 
 def named_by(records: Any, *, through_ops: bool = True) -> Any:  # a source, view or stream
     """What names ``records``: the source under a stream's ``ops`` — record ``i`` of a stream read by place is made
-    from record ``i`` of its source — unless an op makes several records of one; else ``records`` itself.
+    from record ``i`` of its source — unless an op makes several records of one, or one of several; else ``records``
+    itself.
 
     Args:
         records: A source, a view or a stream.
         through_ops: Look under a stream's ops at all; ``False`` answers ``records``.
     """
     from recordstream.core.families import _op_expands
+    from recordstream.transform import JoinTransform
 
     ops = getattr(records, "ops", None) if through_ops else None
     under = getattr(records, "source", None)
-    if isinstance(ops, (list, tuple)) and under is not None and not any(_op_expands(op) for op in ops):
-        return under
+    if isinstance(ops, (list, tuple)) and under is not None:
+        if not any(_op_expands(op) or isinstance(op, JoinTransform) for op in ops):
+            return under
     return records
 
 
@@ -455,6 +458,9 @@ def read_record(stream: Any, record_id: str) -> Record:
     (:func:`recordstream.parts.part_records`), one level at a time. The ops and the graphs must name what they make:
     the records carry their ids (read the dataset through :class:`~recordstream.sources.IdentifiedSource`).
 
+    A stream with an op that joins several records into one (a :class:`~recordstream.transform.JoinTransform`) is
+    walked for the record, every record of it made: which source records went into one is known to the op alone.
+
     Args:
         stream: A ``Stream`` over an indexable source.
         record_id: The id of the record wanted.
@@ -475,6 +481,21 @@ def read_record(stream: Any, record_id: str) -> Record:
 
     from recordstream.core.families import _op_expands
     from recordstream.sources.range import RangeSource
+    from recordstream.transform import JoinTransform
+
+    joins = next((type(op).__name__ for op in stream.ops or [] if isinstance(op, JoinTransform)), None)
+    if joins is not None:
+        begun: Dict[str, Record] = {}  # the records the one wanted may be a part of: no other one is kept
+        for record in stream:
+            name = str(record.get(RECORD_ID))
+            if name == record_id:
+                return dict(record)
+            if listed_root([name], record_id) is not None:
+                begun[name] = dict(record)
+        nearest = listed_root(list(begun), record_id)
+        if nearest is None:
+            raise NoSuchRecord(f"read_record: no record {joins} joins is {record_id!r} or begins its id")
+        return _parts_down(begun[nearest], record_id)
 
     source = stream.source
     roots = record_ids(source)

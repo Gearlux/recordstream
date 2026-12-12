@@ -21,7 +21,7 @@ AS-IS; the engine invokes each op family natively (see ``recordstream.core.famil
 There are no wrapper/adapter classes.
 """
 
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from confluid import configurable
 
@@ -32,6 +32,7 @@ __all__ = [
     "Transform",
     "FilterTransform",
     "ExpandTransform",
+    "JoinTransform",
     "Pipeline",
     "FunctionTransform",
     "as_transform",
@@ -139,6 +140,26 @@ class ExpandTransform(Transform):
 
     def __call__(self, record: Record) -> Any:
         return self.expand(record)
+
+
+class JoinTransform(Transform):
+    """An op that makes ONE record of SEVERAL, the reverse of :class:`ExpandTransform`: :meth:`stream` is handed the
+    whole stream's records and answers the ones it makes of them, so a pipeline holding one is iterable-only and its
+    records are not named by its source's. Being one is how an op says it joins; the engine asks ``isinstance``.
+
+    An op that takes the whole stream and hands every record on (it ranks them, or runs them on workers) joins none:
+    it answers ``stream`` too and is no ``JoinTransform``.
+    """
+
+    def stream(self, records: Iterable[Optional[Record]]) -> Iterator[Optional[Record]]:
+        """The records made of ``records``, the stream's in order (``None`` where an op dropped one)."""
+        raise NotImplementedError(f"{type(self).__name__} is a JoinTransform and answers no stream(records)")
+
+    def __call__(self, record: Record) -> Optional[Record]:
+        raise TypeError(
+            f"{type(self).__name__} joins several records of a stream into one: it is handed the whole stream, and one "
+            "record alone has nothing to be joined with"
+        )
 
 
 @configurable(category="op", group="compose")

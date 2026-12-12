@@ -194,7 +194,8 @@ class TestAnEdit:
         graph.set_param("numbers", "stop", 5)
         graph.add_node("recordstream.sources.range.RangeSource", {})
         assert graph.text.startswith("include: base.yaml\n")
-        assert graph.text.endswith("include: numbers.settings.yaml\n")
+        assert graph.text.endswith("include-settings: numbers.settings.yaml\n")
+        assert "RangeSource {}\ninclude-settings:" in graph.text, "the new node stands above the settings line"
 
     def test_a_reset_keeps_the_settings_file_the_graph_names_empty(self, tmp_path: Path) -> None:
         graph = _graph(tmp_path, SETTING_TEXT)

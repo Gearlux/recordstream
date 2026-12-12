@@ -61,6 +61,7 @@ import confluid
 import yaml
 from confluid import marks
 from confluid.fluid import Fluid, Reference, Target
+from confluid.keys import is_include_key
 
 from recordstream.exceptions import RecordstreamError
 from recordstream.flow.classes import resolve_target
@@ -497,16 +498,21 @@ def composed(graph: Path, settings: Path) -> Tuple[Path, str]:
 
 #: confluid's directive naming the files a document includes — how a graph names its settings file.
 INCLUDE_KEY = "include"
+#: The include a graph names its settings file in when it already holds an ``include:``: confluid reads every
+#: ``include-<name>:`` key as an include, pasted where it stands, so no key is written twice.
+SETTINGS_INCLUDE_KEY = "include-settings"
 
 
 def _include_pairs(text: str) -> Tuple[YamlText, Optional[yaml.MappingNode], List[Tuple[yaml.ScalarNode, yaml.Node]]]:
-    """The graph text parsed, its top mapping (``None`` for a text that holds none) and its top ``include:`` pairs in
-    their order — confluid reads a mapping's ``include:`` more than once, each pasted where it stands."""
+    """The graph text parsed, its top mapping (``None`` for a text that holds none) and its top include pairs in their
+    order — ``include:`` and every named ``include-<name>:``, each pasted where it stands (``confluid.keys``)."""
     parsed = YamlText(text)
     root = parsed.root if text.strip() else None
     if not isinstance(root, yaml.MappingNode):
         return parsed, None, []
-    pairs = [(key, value) for key, value in root.value if isinstance(key, yaml.ScalarNode) and key.value == INCLUDE_KEY]
+    pairs = [
+        (key, value) for key, value in root.value if isinstance(key, yaml.ScalarNode) and is_include_key(key.value)
+    ]
     return parsed, root, pairs
 
 
@@ -520,7 +526,7 @@ def _named(value: yaml.Node) -> List[str]:
 
 
 def included_settings(graph: Path, text: Optional[str] = None) -> Optional[Path]:
-    """The settings file ``graph`` names in its own ``include:`` line — the included file whose name ends in
+    """The settings file ``graph`` names in an include line of its own — the included file whose name ends in
     ``.settings.yaml``, resolved against the graph's folder — or ``None`` for a graph that includes none. Nothing is
     found by a naming rule: a settings file the graph does not include is no part of it.
 
@@ -538,12 +544,13 @@ def included_settings(graph: Path, text: Optional[str] = None) -> Optional[Path]
 
 
 def include_settings(text: str, graph: Path, settings: Path) -> str:
-    """The graph ``text`` naming ``settings`` in its ``include:`` line — ``text`` itself when it does already. The line
-    is the graph's LAST top-level pair, so each setting wins over what the graph spells (confluid pastes an include at
-    its line; position is its one precedence). A graph whose last pair is an ``include:`` gets the settings added
-    after the files it names; any other gets an ``include: <name>`` line of its own appended — after an ``include:``
-    of a base written first and overridden below it too, since confluid reads each ``include:`` where it stands. The
-    name is relative to the graph's folder.
+    """The graph ``text`` naming ``settings`` in an include line — ``text`` itself when it does already. The line is
+    the graph's LAST top-level pair, so each setting wins over what the graph spells (confluid pastes an include at
+    its line; position is its one precedence). A graph whose last pair is an include gets the settings added after
+    the files it names; any other gets a line of its own appended: ``include: <name>``, or — for a graph that holds an
+    include already, a base written first and overridden below it — the named ``include-settings: <name>``
+    (:data:`SETTINGS_INCLUDE_KEY`, then ``include-settings-2`` … when that is taken), since a key is written once.
+    The name is relative to the graph's folder.
 
     Raises:
         SettingsError: the text holds no top mapping."""
@@ -563,8 +570,11 @@ def include_settings(text: str, graph: Path, settings: Path) -> str:
     if pairs and root.value[-1][0] is pairs[-1][0]:
         key, value = pairs[-1]
         return parsed.apply([parsed.replace_value_edit(key, value, spell([*_named(value), name]))])
+    taken = {key.value for key, _value in pairs}
+    free = [INCLUDE_KEY, SETTINGS_INCLUDE_KEY, *(f"{SETTINGS_INCLUDE_KEY}-{n}" for n in range(2, len(taken) + 3))]
+    key_name = next(candidate for candidate in free if candidate not in taken)
     lead = "" if text.endswith("\n") or not text else "\n"
-    return f"{text}{lead}{INCLUDE_KEY}: {spell(name)}\n"
+    return f"{text}{lead}{key_name}: {spell(name)}\n"
 
 
 def write_settings(graph: Path, text: str, settings: Optional[Path] = None) -> List[Path]:
@@ -591,6 +601,14 @@ def write_settings(graph: Path, text: str, settings: Optional[Path] = None) -> L
 
 #: Top-level keys that are not nodes: the flow grammar, the loader's directives, a settings form.
 _TOP_LEVEL_NOT_NODES = frozenset({"flow", "outputs", "app", "include", "import", "default_scopes", "scope_aliases"})
+
+
+def _not_a_node(key: object) -> bool:
+    """Whether the top-level ``key`` is one of the document's own words — never a node: the names above, and every
+    named include (``include-<name>:``)."""
+    return str(key) in _TOP_LEVEL_NOT_NODES or is_include_key(str(key))
+
+
 #: Constructor parameters another node is WIRED into, by name — the engine grammar (``Stream.source`` / ``.ops``,
 #: ``JointStream.streams``, ``ConcatSource.sources``, ``DatasetProcessor.stream`` / ``.sink``, ``Pipeline.transforms``,
 #: ``RandomApply.op``). Their annotations are ``Any``-shaped on purpose, so the name is the only honest signal.
@@ -757,7 +775,7 @@ class _Nodes:
             return
         for key, value in doc.items():
             key = str(key)
-            if key in _TOP_LEVEL_NOT_NODES:
+            if _not_a_node(key):
                 continue
             if isinstance(value, Target):
                 self.marker(key, value)
@@ -790,7 +808,7 @@ def setting_nodes(graph: Path, texts: Optional[Mapping[Path, str]] = None) -> Li
     graph = Path(graph)
     doc = confluid.load(graph.resolve(), until="document", texts=dict(texts) if texts else None)
     values = (
-        {str(k): v for k, v in doc.items() if str(k) not in _TOP_LEVEL_NOT_NODES and not _holds_fluid(v)}
+        {str(k): v for k, v in doc.items() if not _not_a_node(k) and not _holds_fluid(v)}
         if isinstance(doc, dict)
         else {}
     )

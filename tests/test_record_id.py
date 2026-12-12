@@ -14,6 +14,7 @@ from recordstream import (
     DatasetSplit,
     ExpandTransform,
     IdentifiedSource,
+    JoinTransform,
     MadeFrom,
     RangeSource,
     Stream,
@@ -366,11 +367,15 @@ class TestADatasetsId:
 
 class TestWhatNamesAStreamsRecords:
     """``named_by``: a stream's records are named by the source under its ops — record ``i`` is made from record
-    ``i`` of the source — unless an op makes several records of one."""
+    ``i`` of the source — unless an op makes several records of one, or one of several."""
 
     class _Twice(ExpandTransform):
         def expand(self, record: Any) -> List[Any]:
             return [dict(record), dict(record)]
+
+    class _AllInOne(JoinTransform):
+        def stream(self, records: Any) -> Iterator[Any]:
+            yield {"values": [record["value"] for record in records]}
 
     def test_a_stream_whose_ops_keep_one_record_each_is_named_by_its_source(self) -> None:
         from recordstream.record_id import named_by
@@ -383,6 +388,15 @@ class TestWhatNamesAStreamsRecords:
 
         stream = Stream(source=_Places(3), ops=[self._Twice()])
         assert named_by(stream) is stream
+
+    def test_a_stream_with_an_op_that_joins_several_is_named_by_itself(self) -> None:
+        """Three records joined into one: it is not the source's first, and has none of its names."""
+        from recordstream.record_id import named_by
+
+        stream = Stream(source=_Places(3), ops=[self._AllInOne()])
+        assert named_by(stream) is stream
+        with pytest.raises(TypeError, match="_AllInOne"):
+            record_ids(stream)
 
     def test_asked_not_to_go_through_the_ops_the_records_name_themselves(self) -> None:
         from recordstream.record_id import named_by

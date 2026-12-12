@@ -237,8 +237,9 @@ builds such a stream in the running process instead):
   worker. A class defined in a function, a lambda or an open file does not, and is refused naming
   it: `DatasetProcessor: workers=2 sends op 0 of the stream (Local) to each worker, and it does
   not pickle (…) — make it a class or a function of a module (…), or set workers: 1`.
-- **No stream-level op**: a `Parallel` in the list starts workers of its own, and a worker cannot
-  start workers — refused, naming the op's position.
+- **No stream-level op**: one takes the whole stream (a `JoinTransform`), and a worker builds one record
+  at a time; a `Parallel` starts workers of its own, and a worker cannot start workers — refused, naming
+  the op, its position and which of the two it is.
 - **No `chunk_size`** on the stream (a stream that hands out lists of records) — refused.
 
 A fixed N is chosen by a record's peak memory, not only by the core count: every worker holds the

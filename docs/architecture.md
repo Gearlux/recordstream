@@ -1843,7 +1843,8 @@ on 64 GB, drove an 18 GB machine past 80 GB).
   the steps are pickled once into each worker by the pool's initializer. The running process yields the results
   in index order to the sink. At most `2 × workers` records are being built or waiting.
 - **Refused before the first record**, each naming the setting that resolves it: a source without `len()` and
-  `[i]`, a stream-level op (a worker cannot start workers), a `chunk_size`. Never a silent fallback to one core.
+  `[i]`, a stream-level op (it takes the whole stream, a worker builds one record; a `Parallel` starts workers, which
+  a worker cannot), a `chunk_size`. Never a silent fallback to one core.
 - **`start` / `stop` build `source[start:stop]`** through a `RangeSource` over a copy of the stream; the
   processor's own stream is untouched. Record `i` is `source[i]` whatever the run, so a resumed run builds the
   same records at those indices, sequential or on workers. `stop: None` is the source's end; a stop at or before
@@ -3963,9 +3964,9 @@ folder, and only a program that knew the rule could run it. The owner ruled it a
 - **The graph names its settings file**, in its own LAST top-level line: confluid's `include: <graph>.settings.yaml`,
   relative to the graph's folder. Last, because confluid pastes an include where it stands: each setting wins over
   what the graph spells, with no rule of ours. `include_settings` adds it (after the files an `include:` written last
-  names; after a graph that includes a base FIRST, as an `include:` line of its own — confluid reads a mapping's
-  `include:` more than once, each where it stands, confluid's record 45 — never by moving the base's line, which
-  would change what wins);
+  names; after a graph that includes a base FIRST, as the named include `include-settings:` in a line of its own —
+  confluid reads every `include-<name>:` key as an include where it stands, confluid's record 45 — never by moving
+  the base's line, which would change what wins);
   `included_settings` reads it; `write_settings` writes the settings file and the line together.
 - **Nothing finds a settings file by its name any more.** `load_graph(graph)` follows the line (checking each line of
   that file first, §52) and then loads the graph file alone; `settings_texts`, `Graph.settings_path` and

@@ -29,6 +29,7 @@ use crate::contract::GraphContract;
 use crate::error::{repr, repr_list, Error};
 use crate::flow::{Entries, Op};
 use crate::graph::{absolute, RESERVED_STEP_KEYS};
+use crate::settings::not_a_node;
 use crate::stream::Source;
 use crate::subgraph::Subgraph;
 use crate::value::item_type_names;
@@ -47,17 +48,6 @@ const LIST_STR: &str = "List[str]";
 const HOST: &str = "<host>";
 /// The class a subgraph node is built from.
 const SUBGRAPH: &str = "recordstream.flow.subgraph.Subgraph";
-
-/// The top-level keys that are never a node (`_TOP_LEVEL_NOT_NODES`).
-const TOP_LEVEL_NOT_NODES: [&str; 7] = [
-    "flow",
-    "outputs",
-    "app",
-    "include",
-    "import",
-    "default_scopes",
-    "scope_aliases",
-];
 
 /// The constructor slots wired by NAME — the engine grammar (`_NAMED_SLOTS`): the type, and
 /// whether the slot takes a list.
@@ -516,14 +506,14 @@ impl Builder {
             confluid::Value::Map(top) => {
                 for (key, value) in top {
                     let key = key.to_key_string();
-                    if !TOP_LEVEL_NOT_NODES.contains(&key.as_str()) && !holds_fluid(value) {
+                    if !not_a_node(key.as_str()) && !holds_fluid(value) {
                         self.values.insert(key, value.clone());
                     }
                 }
                 self.chain_values(top);
                 for (key, value) in top {
                     let key = key.to_key_string();
-                    if TOP_LEVEL_NOT_NODES.contains(&key.as_str()) {
+                    if not_a_node(key.as_str()) {
                         continue;
                     }
                     match value {
@@ -589,7 +579,7 @@ impl Builder {
                 let confluid::Value::Reference(reference) = value else {
                     continue;
                 };
-                if self.values.contains_key(&key) || TOP_LEVEL_NOT_NODES.contains(&key.as_str()) {
+                if self.values.contains_key(&key) || not_a_node(key.as_str()) {
                     continue;
                 }
                 if let Some(found) = self.value_of(&reference.path) {
