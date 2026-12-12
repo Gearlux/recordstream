@@ -1843,7 +1843,8 @@ on 64 GB, drove an 18 GB machine past 80 GB).
   the steps are pickled once into each worker by the pool's initializer. The running process yields the results
   in index order to the sink. At most `2 × workers` records are being built or waiting.
 - **Refused before the first record**, each naming the setting that resolves it: a source without `len()` and
-  `[i]`, a stream-level op (a worker cannot start workers), a `chunk_size`. Never a silent fallback to one core.
+  `[i]`, a stream-level op (it takes the whole stream, a worker builds one record; a `Parallel` starts workers, which
+  a worker cannot), a `chunk_size`. Never a silent fallback to one core.
 - **`start` / `stop` build `source[start:stop]`** through a `RangeSource` over a copy of the stream; the
   processor's own stream is untouched. Record `i` is `source[i]` whatever the run, so a resumed run builds the
   same records at those indices, sequential or on workers. `stop: None` is the source's end; a stop at or before

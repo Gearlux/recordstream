@@ -4,10 +4,11 @@ record: the record the source lists whose id the derived one starts with (then `
 ops, the record of that id kept. The stream asked is left as it was."""
 
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, Iterable, Iterator, List, Optional
 
 import pytest
 
+from recordstream import JoinTransform
 from recordstream.core.stream import Stream
 from recordstream.items import Boxes
 from recordstream.ops.structure import BoxesToRecords
@@ -35,6 +36,24 @@ class _GiveBoxes:
             canvas=(16, 16),
         )
         return {**record, self.entry: found}
+
+
+class _JoinParts(JoinTransform):
+    """Join the records made from one parent into one named by it again, as many boxes as records."""
+
+    def stream(self, records: Iterable[Optional[Dict[str, Any]]]) -> Iterator[Optional[Dict[str, Any]]]:
+        held: List[Dict[str, Any]] = []
+        for record in records:
+            assert record is not None
+            if held and held[-1]["parent_id"] != record["parent_id"]:
+                yield self._joined(held)
+                held = []
+            held.append(record)
+        if held:
+            yield self._joined(held)
+
+    def _joined(self, held: List[Dict[str, Any]]) -> Dict[str, Any]:
+        return {"record_id": held[0]["parent_id"], "joined": [record["record_id"] for record in held]}
 
 
 @pytest.fixture
@@ -94,3 +113,31 @@ class TestAnIdOfNoRecordIsRefused:
         stream = _stream(folder, _GiveBoxes(), BoxesToRecords(boxes="target"))
         with pytest.raises(KeyError, match="nowhere"):
             read_record(stream, "file:///nowhere#c0.txt@target.0")
+
+
+class TestARecordJoinedOfSeveralIsReadFromTheWholeStream:
+    """A step that makes one record of several has no one source record to run alone: the stream is walked."""
+
+    def _parts(self, folder: Path) -> Stream:
+        """Six parts of three pictures, as records of their own, then joined by picture."""
+        parts = list(_stream(folder, _GiveBoxes(), BoxesToRecords(boxes="target")))
+        return Stream(source=parts, ops=[_JoinParts()])
+
+    def test_it_is_the_record_the_step_made_of_all_its_parts(self, folder: Path) -> None:
+        ids = record_ids(_stream(folder).source)
+        found = read_record(self._parts(folder), ids[1])
+        assert found == {"record_id": ids[1], "joined": [f"{ids[1]}@target.0", f"{ids[1]}@target.1"]}
+
+    def test_a_part_that_went_into_one_is_no_record_of_the_stream(self, folder: Path) -> None:
+        """Never the one part joined alone: the stream holds no such record."""
+        stream = _stream(folder, _GiveBoxes(), _KeepParent(), _JoinParts())
+        listed = record_ids(stream.source)[0]
+        with pytest.raises(KeyError, match="no record _JoinParts joins is"):
+            read_record(stream, listed)
+
+
+class _KeepParent:
+    """Name every record by one parent, so a joining step makes one record of them all."""
+
+    def __call__(self, record: Dict[str, Any]) -> Dict[str, Any]:
+        return {**record, "parent_id": "every picture"}

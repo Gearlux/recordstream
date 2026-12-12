@@ -24,6 +24,10 @@ All notable changes to this project are documented here. The format follows
   run` no longer lays `<graph>.settings.yaml` over the graph by its name ([docs/settings.md](docs/settings.md)).
 
 ### Added
+- **`JoinTransform`: an op that makes one record of several.** Its `stream(records)` is handed the whole stream. A
+  `Stream` holding one has no length and no index: `len(stream)` answered the source's count, twelve for twelve records
+  joined into one. Its records are not named by the source's, and `read_record` walks the stream for one
+  ([docs/kinds.md](docs/kinds.md#n1-joining-ops)).
 - **An example record, and a schematic of records.** A source registered `role="example"` holds one small record of
   round numbers that a host runs a step on to show what it does; `ExamplePicture` is the picture with boxes
   ([docs/sources.md](docs/sources.md)). `views.schematic_svg` draws the frames and boxes of records to one scale
@@ -297,6 +301,9 @@ All notable changes to this project are documented here. The format follows
   where it took 245 µs with five. The names kept under are the same. Needs a confluid that has `dump_key`.
 
 ### Fixed
+- **Why `workers` builds in the running process is said as it is**: every op over the whole stream was said to start
+  workers of its own, with the advice to take the `Parallel` out. Only a `Parallel` is told so now; another one is
+  said to take the whole stream, where a worker builds one record at a time.
 - **`SelectedRecordsSource` reads the ids as they were written.** An id naming its root by a variable
   (`$DATA_ROOT#a.txt`) was read back with the variable filled in by confluid, so no record matched it.
 - **A file `replaced` writes keeps the permissions of the one it replaces** — a new one those of any file made in

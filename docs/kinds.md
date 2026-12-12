@@ -149,6 +149,33 @@ Expansion is flattened in every iteration route — sequential, spawn-parallel, 
 
 A pipeline containing an expanding op is **ITERABLE-ONLY**: `len(stream)` / `stream[i]` raise a clear `TypeError` (the expanded length is unknowable up front). Iterate it, wrap it in a torch `IterableDataset`, window at the source for random access, or materialize with `list(stream)`. A `FlowGraph` step expands the same way: the remaining steps run once per child ([graph.md](graph.md#expanding-1n-steps)).
 
+## N→1 joining ops
+
+The reverse, **one** record of several, is a `JoinTransform`. Its `stream` is handed the whole stream's records and yields the ones it makes of them:
+
+```python
+from typing import Iterable, Iterator, List, Optional
+from confluid import configurable
+from recordstream import JoinTransform, Record
+
+@configurable(category="op")
+class Pairs(JoinTransform):
+    """Makes one record of every two."""
+
+    def stream(self, records: Iterable[Optional[Record]]) -> Iterator[Optional[Record]]:
+        held: List[Record] = []
+        for record in records:
+            if record is not None:                     # an op before it dropped one
+                held.append(record)
+            if len(held) == 2:
+                yield {"first": held[0], "second": held[1]}
+                held = []
+```
+
+How many records it makes is known once they are made, so this pipeline is ITERABLE-ONLY too: six records joined by `Pairs` are three, and `len(stream)` raises instead of answering six. `read_record` finds a joined record by walking the stream. It is a step of a `Stream`'s `ops`; handed one record on its own, it raises a `TypeError`.
+
+An op that takes the whole stream and hands every record on — it ranks them, or runs them on workers as `Parallel` does — answers `stream` too, and is no `JoinTransform`: its stream keeps the source's length.
+
 ## The training-side data helpers (`prepare_record_dataset`, `recordstream.loaders`)
 
 Two helpers every training runnable composes, written once here:

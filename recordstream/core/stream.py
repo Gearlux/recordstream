@@ -32,6 +32,7 @@ from recordstream.core.families import _extra_op_families, _op_expands
 from recordstream.core.mapstyle import RecordSource
 from recordstream.core.wrappers import FilterOp, WrappedOp
 from recordstream.items import Record
+from recordstream.transform import JoinTransform
 
 logger = get_logger(__name__)
 
@@ -246,7 +247,15 @@ class Stream:
         """True when any (materialized) op is a 1→N expanding op — the pipeline is then iterable-only."""
         return any(not isinstance(op, _ConfluidFluid) and _op_expands(op) for op in self.ops)
 
-    def _guard_not_expanding(self, operation: str) -> None:
+    def _guard_one_for_one(self, operation: str) -> None:
+        """Refuse ``operation`` where record ``i`` of the pipeline is not made from record ``i`` of its source."""
+        joins = next((type(op).__name__ for op in self.ops if isinstance(op, JoinTransform)), None)
+        if joins is not None:
+            raise TypeError(
+                f"Stream.{operation}: the pipeline's op {joins!r} joins several records into one, so how many it makes "
+                "is known once they are made — the pipeline is ITERABLE-ONLY. Iterate it, or materialize with "
+                "list(stream) first."
+            )
         if self._expands:
             culprit = next(
                 type(op).__name__ for op in self.ops if not isinstance(op, _ConfluidFluid) and _op_expands(op)
@@ -263,7 +272,7 @@ class Stream:
         from collections.abc import Sized
 
         source = self._guard_live_source()
-        self._guard_not_expanding("__len__")
+        self._guard_one_for_one("__len__")
         if isinstance(source, Sized):
             return len(source)
         return 0
@@ -273,7 +282,7 @@ class Stream:
         source = self._guard_live_source()
         if source is None:
             raise TypeError("Stream source is None — cannot index. Pass a DataSource / iterable to Stream(source=...).")
-        self._guard_not_expanding("__getitem__")
+        self._guard_one_for_one("__getitem__")
 
         if hasattr(source, "__getitem__"):
             raw = source[index]
