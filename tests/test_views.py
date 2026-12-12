@@ -5,8 +5,9 @@ renderer draws it" compares byte for byte.
 """
 
 import io
-from dataclasses import replace
-from typing import Any, Dict, Tuple
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any, ClassVar, Dict, Tuple
 
 import confluid
 import numpy as np
@@ -15,13 +16,16 @@ from confluid import configurable
 from confluid.registry import get_registry
 from PIL import Image as PILImage
 
+from recordstream import items as items_module
 from recordstream import views as views_module
 from recordstream.describe import Field, describe_record
 from recordstream.exceptions import RecordstreamError
 from recordstream.items import Boxes, Image, Mask, item_value
 from recordstream.ops.image import Colormap, ConvertToImage, value_to_image
 from recordstream.payloads import Axis, Overlay, Raster
-from recordstream.views import ImageView, View, ViewError, default_view, layer_shown, layers, views_for
+from recordstream.views import ImageView, View, ViewError, default_view, layer_shown, layers, views_for, views_of
+from tests import view_items
+from tests.view_items import Wave, WaveView
 
 RNG = np.random.default_rng(7)
 
@@ -758,6 +762,29 @@ class TestAMaskOnAPicture:
         assert ImageView(entry="mask").render(record).overlays == []
 
 
+class TestARecordRenderedForAReader:
+    """``rendered``: the one size rule readers share — shape kept for one unit, filled for two."""
+
+    def test_a_drawing_in_one_unit_keeps_its_shape_at_the_longest_side(self) -> None:
+        record = {"image": Image(_pixels(20, 40))}
+        raster = views_module.rendered(ImageView(entry="image"), record, (30, 30))
+        assert raster.data.shape[:2] == (15, 30)
+
+    def test_a_drawing_in_two_units_fills_the_size_asked(self) -> None:
+        class Hertz(View):
+            def render(self, record: Any, *, size: Any = None) -> Raster:
+                width, height = size if isinstance(size, tuple) else (size, 1)
+                return Raster(
+                    data=np.zeros((height, width), dtype=np.float32),
+                    kind="values",
+                    x=Axis(label="frequency", unit="Hz"),
+                    y=Axis(label="time", unit="s"),
+                )
+
+        raster = views_module.rendered(Hertz(), {}, (30, 20))
+        assert raster.data.shape == (20, 30)
+
+
 class TestARecordDrawnAsAPng:
     """``drawn_png``: a view's drawing in the steps every reader takes, as a PNG, an overlay left off when not shown."""
 
@@ -966,3 +993,200 @@ class TestTheLayersOfADrawing:
             layers(self._raster(), {"boxes": "yes"})  # type: ignore[dict-item]
         with pytest.raises(ViewError, match="true or false"):
             layers(self._raster(), ["mask"])  # type: ignore[arg-type]
+
+
+#: The folder of the test item types that say how they are drawn: their plot graphs lie in ``plots/`` beside it.
+VIEW_ITEMS = Path(view_items.__file__).resolve().parent
+
+
+def _wave() -> Wave:
+    return Wave(samples=np.linspace(-1.0, 1.0, 32, dtype=np.float32))
+
+
+def _wave_only() -> Dict[str, Any]:
+    """A record holding a wave and no picture, the wave after an entry no type declares anything for."""
+    return {"note": "a quiet start", "wave": _wave()}
+
+
+def _wave_and_picture() -> Dict[str, Any]:
+    """A record holding a wave and, after it, a picture."""
+    return {"wave": _wave(), "image": Image(_pixels(8, 10, 3))}
+
+
+class Ripple(Wave):
+    """A ``Wave`` of ANOTHER module than its parent, declaring nothing of its own: it inherits the parent's drawing and
+    plots, the plots read beside the module of the class that sets them (``tests/view_items``), not beside this one."""
+
+
+class TestWhatDrawsARecord:
+    """``views_of(record, own, inherited).drawing``: the first of the graph's own view (when it draws the record), an
+    ``ImageView`` of the record's picture, the view of the dataset a version reads (when it draws the record), the
+    drawing the record's item types declare, the first view ``views_for`` offers — ``None`` when nothing draws it."""
+
+    def test_the_graphs_own_view_comes_first(self) -> None:
+        own = WaveView(entry="wave", colormap="magma")
+        assert views_of(_wave_and_picture(), own=own).drawing is own
+
+    def test_a_view_that_does_not_draw_the_record_is_passed_over(self) -> None:
+        """A view naming an entry is asked of that entry; a view naming none, of any entry."""
+        drawing = views_of(_wave_only(), own=ImageView(entry="image"), inherited=ImageView()).drawing
+        assert type(drawing) is WaveView and drawing.entry == "wave"
+
+    def test_a_picture_the_record_holds_comes_before_a_declared_drawing(self) -> None:
+        drawing = views_of(_wave_and_picture()).drawing
+        assert isinstance(drawing, ImageView) and drawing.entry == "image"
+
+    def test_a_picture_comes_before_the_view_of_the_dataset_a_version_reads_and_takes_its_colormap(self) -> None:
+        drawing = views_of(_wave_and_picture(), inherited=WaveView(entry="wave", colormap="magma")).drawing
+        assert isinstance(drawing, ImageView) and (drawing.entry, drawing.colormap) == ("image", "magma")
+
+    def test_the_picture_takes_the_colormap_of_a_view_that_draws_the_record_never_of_one_that_does_not(self) -> None:
+        """As a version is drawn today: a view that draws nothing of the record is dropped before its colormap is
+        taken, so the picture is drawn in the colormap of the first of ``own`` and ``inherited`` that draws it."""
+        missing = WaveView(entry="missing", colormap="plasma")  # names an entry the record lacks: it draws nothing
+        drawing = views_of(_wave_and_picture(), own=missing, inherited=WaveView(entry="wave", colormap="magma")).drawing
+        assert isinstance(drawing, ImageView) and (drawing.entry, drawing.colormap) == ("image", "magma")
+
+    def test_a_picture_no_given_view_draws_takes_the_image_views_own_colormap(self) -> None:
+        picture_only = {"image": Image(_pixels(8, 10, 3))}
+        own = WaveView(entry="wave", colormap="plasma")
+        for given, inherited in ((None, None), (own, None), (None, WaveView(colormap="magma")), (own, own)):
+            drawing = views_of(picture_only, own=given, inherited=inherited).drawing
+            assert isinstance(drawing, ImageView) and drawing.colormap == ImageView().colormap, (given, inherited)
+
+    def test_a_datasets_view_draws_its_versions_records_without_a_picture(self) -> None:
+        inherited = WaveView(entry="wave", colormap="magma")
+        assert views_of(_wave_only(), inherited=inherited).drawing is inherited
+
+    def test_a_declared_drawing_draws_a_record_without_a_picture(self) -> None:
+        drawing = views_of(_wave_only()).drawing
+        assert type(drawing) is WaveView and drawing.entry == "wave"
+        assert drawing.colormap == View().colormap  # the view's own default: the type names a class, no settings
+
+    def test_a_subclass_inherits_its_parents_drawing(self) -> None:
+        drawing = views_of({"note": "text", "ripple": Ripple(samples=np.zeros(8))}).drawing
+        assert type(drawing) is WaveView and drawing.entry == "ripple"
+
+    def test_a_declared_drawing_comes_before_the_first_view_offered(self) -> None:
+        """``StripView`` draws the embedding, which comes first; the wave's type names its own drawing."""
+        drawing = views_of({"embedding": _numbers(16), "wave": _wave()}).drawing
+        assert type(drawing) is WaveView and drawing.entry == "wave"
+
+    def test_a_record_no_type_declares_a_drawing_for_is_drawn_by_the_first_view_offered(self) -> None:
+        drawing = views_of({"note": "text", "embedding": _numbers(16)}).drawing
+        assert type(drawing) is StripView and drawing.entry == "embedding"
+
+    def test_the_first_view_offered_answers_only_where_it_is_asked_to(self) -> None:
+        record = {"note": "text", "embedding": _numbers(16)}
+        assert views_of(record, offered=False).drawing is None
+        assert type(views_of(record).drawing) is StripView
+        assert type(views_of(_wave_only(), offered=False).drawing) is WaveView  # a declared drawing needs no offer
+
+    def test_a_record_nothing_draws_has_no_drawing(self) -> None:
+        assert views_of({"note": "text"}).drawing is None
+
+    def test_the_picture_is_looked_for_under_the_entry_named(self) -> None:
+        """A bare array is a picture only where it is named one; otherwise the first view offered draws the first
+        entry it draws."""
+        record = {"heat": _numbers(8, 10), "photo": _pixels(8, 10, 3)}
+        drawing = views_of(record, picture="photo").drawing
+        assert isinstance(drawing, ImageView) and (drawing.entry, drawing.picture) == ("photo", "photo")
+        unnamed = views_of(record).drawing
+        assert unnamed is not None and unnamed.entry == "heat"
+
+    def test_a_drawing_that_cannot_be_imported_is_refused_naming_the_type_and_the_path(self) -> None:
+        class Lost(Wave):
+            drawing: ClassVar[str] = "nowhere.NoSuchView"
+
+        with pytest.raises(ViewError, match=r"Lost .*'nowhere\.NoSuchView'.*cannot be imported"):
+            views_of({"lost": Lost()})
+
+    def test_a_drawing_whose_module_fails_as_it_is_imported_is_refused_naming_the_type_and_why(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def failing(name: str, **_: Any) -> Any:
+            raise RuntimeError(f"{name} broke at import")
+
+        monkeypatch.setattr(confluid.registry, "resolve_class", failing)
+        with pytest.raises(ViewError, match=r"Wave .*'tests\.view_items\.WaveView'.*RuntimeError: .* broke at import"):
+            views_of(_wave_only())
+
+    def test_a_drawing_that_is_no_class_path_is_refused_as_not_one(self) -> None:
+        class Direct(Wave):
+            drawing: ClassVar[str] = WaveView  # type: ignore[assignment]  # the class itself, not its path
+
+        with pytest.raises(ViewError, match=r"Direct .*WaveView.*, which is not a class path"):
+            views_of({"direct": Direct()})
+
+    def test_a_drawing_that_is_no_view_is_refused_naming_the_type_and_the_path(self) -> None:
+        class Odd(Wave):
+            drawing: ClassVar[str] = "pathlib.Path"
+
+        with pytest.raises(ViewError, match=r"Odd .*'pathlib\.Path'.*no View"):
+            views_of({"odd": Odd()})
+
+
+class TestThePlotsOfARecord:
+    """``views_of(record).plots``: the plot graphs the item types of the record's entries declare, in entry order and
+    each type's own order, each kept where its contract reads that entry's type."""
+
+    def test_the_declared_plots_in_their_order_each_naming_the_entry_it_reads(self) -> None:
+        assert [(p.name, p.entry) for p in views_of(_wave_only()).plots] == [("level", "wave"), ("spread", "wave")]
+
+    def test_a_plot_file_is_read_beside_the_module_that_declares_it(self) -> None:
+        plots = views_of(_wave_only()).plots
+        assert [plot.file for plot in plots] == [
+            VIEW_ITEMS / "plots" / "level.yaml",
+            VIEW_ITEMS / "plots" / "spread.yaml",
+        ]
+
+    def test_a_record_of_two_declaring_entries_lists_each_entrys_plots_in_entry_order(self) -> None:
+        plots = views_of({"wave": _wave(), "echo": _wave()}).plots
+        assert [(p.name, p.entry) for p in plots] == [
+            ("level", "wave"),
+            ("spread", "wave"),
+            ("level", "echo"),
+            ("spread", "echo"),
+        ]
+
+    def test_a_subclass_inherits_its_parents_plots_read_beside_its_parents_module(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``Ripple`` lies in this module and ``Wave``, which sets ``plots``, in ``tests/view_items``: read beside
+        ``Ripple``'s own module, the files would not exist."""
+        monkeypatch.setitem(items_module._ITEM_TYPES, "Ripple", Ripple)  # plots_for matches item types by name
+        plots = views_of({"ripple": Ripple(samples=np.zeros(8))}).plots
+        assert [(p.name, p.entry, p.file.parent) for p in plots] == [
+            ("level", "ripple", VIEW_ITEMS / "plots"),
+            ("spread", "ripple", VIEW_ITEMS / "plots"),
+        ]
+
+    def test_a_declared_plot_that_reads_another_type_is_left_out(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        @dataclass
+        class Tone:
+            plots: ClassVar[Tuple[str, ...]] = (str(VIEW_ITEMS / "plots" / "level.yaml"),)  # reads a Wave
+
+        monkeypatch.setitem(items_module._ITEM_TYPES, "Tone", Tone)
+        assert views_of({"tone": Tone()}).plots == []
+
+    def test_a_record_whose_types_declare_none_has_no_plots(self) -> None:
+        assert views_of({"image": Image(_pixels(8, 10, 3)), "note": "text"}).plots == []
+
+    def test_a_declared_plot_file_that_does_not_exist_is_refused_naming_it(self) -> None:
+        class Gone(Wave):  # sets its own plots: read beside THIS module, where there is none
+            plots: ClassVar[Tuple[str, ...]] = ("plots/gone.yaml",)
+
+        with pytest.raises(ViewError, match=r"Gone .*'plots/gone\.yaml'.*does not exist"):
+            views_of({"gone": Gone()})
+
+    def test_a_plot_beside_a_module_with_no_file_is_refused_naming_the_module(self) -> None:
+        class Fileless(Wave):
+            plots: ClassVar[Tuple[str, ...]] = ("plots/level.yaml",)
+
+        Fileless.__module__ = "not_a_module_xyz"
+        with pytest.raises(
+            ViewError,
+            match=r"Fileless declares the plot 'plots/level\.yaml' \(plots\) beside its module 'not_a_module_xyz', "
+            r"which has no file — name the graph by an absolute path$",
+        ):
+            views_of({"fileless": Fileless()})

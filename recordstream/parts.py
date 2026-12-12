@@ -49,9 +49,20 @@ class Parts(NamedTuple):
     failed: Dict[int, str]
 
 
-def _defining(kind: type) -> Optional[type]:
-    """The class of ``kind``'s MRO whose own body sets :data:`PART_GRAPH`."""
-    return next((cls for cls in kind.__mro__ if PART_GRAPH in vars(cls)), None)
+def _defining(kind: type, attribute: str) -> Optional[type]:
+    """The class of ``kind``'s MRO whose own body sets ``attribute`` — ``kind`` itself or the nearest parent that
+    does; ``None`` where none does."""
+    return next((cls for cls in kind.__mro__ if attribute in vars(cls)), None)
+
+
+def _beside(owner: type, named: str) -> Optional[Path]:
+    """The file ``named`` names: as it is when absolute, else beside the module of ``owner`` (the class that sets the
+    attribute naming it, :func:`_defining`) — ``None`` for a relative path of a module that has no file."""
+    path = Path(named)
+    if path.is_absolute():
+        return path
+    where = getattr(sys.modules.get(owner.__module__), "__file__", None)
+    return Path(where).parent / path if where else None
 
 
 def part_graph(value: Any) -> Optional[Path]:
@@ -64,19 +75,11 @@ def part_graph(value: Any) -> Optional[Path]:
     Args:
         value: A set of parts (a ``Boxes``, a domain's own set), as a record holds it: its own type is asked.
     """
-    kind = type(value)
-    owner = _defining(kind)
-    named = getattr(kind, PART_GRAPH, "") if owner is not None else ""
-    if not named:
+    owner = _defining(type(value), PART_GRAPH)
+    named = vars(owner)[PART_GRAPH] if owner is not None else ""
+    if owner is None or not named:
         return None
-    path = Path(str(named))
-    if path.is_absolute():
-        return path
-    module = sys.modules.get(owner.__module__) if owner is not None else None
-    where = getattr(module, "__file__", None)
-    if not where:
-        return None
-    return Path(where).parent / path
+    return _beside(owner, str(named))
 
 
 def _chain(document: Any, graph: str, record: Record) -> List[Any]:

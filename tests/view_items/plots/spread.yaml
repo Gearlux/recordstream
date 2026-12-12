@@ -1,0 +1,11 @@
+# A plot graph a test item type declares (tests/view_items, Wave.plots): its contract reads one Wave entry and
+# delivers the plot `spread`. views_of reads the contract as written; nothing here is built.
+
+stream: !class:recordstream.core.stream.Stream
+  ops: []
+
+contract: !class:recordstream.ops.contract.GraphContract
+  name: spread
+  inputs: {input: Wave}
+  outputs: {}
+  records: {spread: '*'}

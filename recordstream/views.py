@@ -15,6 +15,10 @@ The pixels are the one renderer's. ``render(record).rgb(colormap)`` is byte for 
 * a plane larger than ``size`` is made smaller BEFORE it is coloured — values are averaged as values, and the
   range stays the whole picture's — where the renderer colours first;
 * a value with no raster (text, a vector, complex numbers) is refused, where the renderer draws its ``repr``.
+
+Which view draws a record, and which plot graphs it has, is :func:`views_of`'s one order: the graph's own view, the
+record's picture, the view of the dataset a version reads, the drawing its item types declare
+(:data:`DRAWING_ATTRIBUTE`, :data:`PLOTS_ATTRIBUTE`), the first view :func:`views_for` offers.
 """
 
 import io
@@ -33,8 +37,9 @@ from recordstream._compat import is_torch_tensor
 from recordstream.describe import DEFAULT_PICTURE, Field, default_picture, describe_record, offered, raster_of
 from recordstream.exceptions import RecordstreamError
 from recordstream.frames import IDENTITY, FrameMap
-from recordstream.items import Boxes, Mask, Record, is_class_id
+from recordstream.items import Boxes, Mask, Record, is_class_id, is_item
 from recordstream.ops.image import Colormap
+from recordstream.parts import _beside, _defining
 from recordstream.payloads import Axis, Overlay, Raster, RasterKind
 
 logger = get_logger(__name__)
@@ -434,6 +439,22 @@ class Drawn:
     raster: Raster
 
 
+def rendered(view: View, record: Record, size: Tuple[int, int]) -> Raster:
+    """``record`` rendered by ``view`` for a reader that draws it ``size`` — ``(width, height)`` cells — the one rule
+    every reader shares: a drawing whose two axes share a unit keeps its shape inside ``size`` (rendered again at its
+    longest side); one in two units (hertz across, seconds down) has no shape of its own and fills ``size``.
+
+    Args:
+        view: The drawing view, built with its settings.
+        record: The record; it is left as it is.
+        size: The ``(width, height)`` the drawing may take, in cells.
+    """
+    raster = view.render(record, size=size)
+    if raster.x.unit == raster.y.unit:
+        raster = view.render(record, size=max(size))
+    return raster
+
+
 def drawn_png(
     view: View,
     record: Record,
@@ -459,9 +480,7 @@ def drawn_png(
     """
     from dataclasses import replace
 
-    raster = view.render(record, size=size)
-    if raster.x.unit == raster.y.unit:
-        raster = view.render(record, size=max(size))
+    raster = rendered(view, record, size)
     drawn = replace(raster, overlays=[one for one in raster.overlays if shown is None or shown(one)])
     if not picture:
         black = np.zeros((*raster.data.shape[:2], 3), dtype=np.uint8)
@@ -588,6 +607,15 @@ def plots_for(fields: Mapping[str, Field], graphs: Mapping[str, Union[str, Path]
     return allowed
 
 
+def _first_offered(fields: Mapping[str, Field]) -> Optional[View]:
+    """The first view :func:`views_for` offers for the first entry a view draws, built naming that entry — ``None``
+    when no view draws any."""
+    for entry, views in views_for(fields).items():
+        built: View = views[0](entry=entry)
+        return built
+    return None
+
+
 def default_view(record: Record) -> Optional[View]:
     """The view ``record`` is drawn by when no one names one, built: an :class:`ImageView` of its default picture
     when it holds one (:func:`~recordstream.describe.default_picture`), else the first view :func:`views_for` offers
@@ -597,10 +625,197 @@ def default_view(record: Record) -> Optional[View]:
     """
     if default_picture(record) is not None:
         return ImageView()
-    for entry, views in views_for(describe_record(record)).items():
-        built: View = views[0](entry=entry)
+    return _first_offered(describe_record(record))
+
+
+#: The class attribute of an item type naming the view that draws it where nothing else says: a :class:`View`'s
+#: class path (``"mydomain.views.WaveView"``), built naming the entry that holds the item.
+DRAWING_ATTRIBUTE = "drawing"
+#: The class attribute of an item type naming its plot graphs, in order (``("plots/level.yaml", …)``): each a path
+#: read beside the module of the class that sets the attribute, as a part graph is
+#: (:func:`~recordstream.parts.part_graph`), or an absolute one.
+PLOTS_ATTRIBUTE = "plots"
+
+
+@dataclass(frozen=True)
+class Plot:
+    """A plot graph of a record: one its item types declare (:data:`PLOTS_ATTRIBUTE`) that reads one of its entries.
+
+    Attributes:
+        name: The graph file's stem (``level``): the name a program lists and switches the plot by.
+        file: The graph's file, resolved.
+        entry: The record entry it reads (:func:`plots_for`).
+    """
+
+    name: str
+    file: Path
+    entry: str
+
+
+@dataclass(frozen=True)
+class Views:
+    """What draws a record, and its plots: what :func:`views_of` answers.
+
+    Attributes:
+        drawing: The first view, built; ``None`` where nothing draws the record.
+        plots: Its plots, in entry order, each type's in its declared order.
+    """
+
+    drawing: Optional[View]
+    plots: List[Plot]
+
+
+def _draws(view: View, fields: Mapping[str, Field]) -> bool:
+    """Whether ``view`` draws the record described by ``fields``: its class's ``draws`` asked of the entry it names —
+    of any entry, for a view naming none."""
+    asked = [fields[view.entry]] if view.entry in fields else [] if view.entry else list(fields.values())
+    return any(type(view).draws(field) for field in asked)
+
+
+def _declared(value: Any, attribute: str) -> Tuple[Optional[type], Any]:  # any record value
+    """What the item type of ``value`` — or the nearest parent type that sets it — declares under ``attribute``, and
+    the class that sets it; ``(None, None)`` for a value that is no item, or a type declaring nothing."""
+    owner = _defining(type(value), attribute) if is_item(value) else None
+    return (owner, vars(owner)[attribute]) if owner is not None else (None, None)
+
+
+def _declared_drawing(record: Record) -> Optional[View]:
+    """The drawing the type of the record's first entry declaring one names (:data:`DRAWING_ATTRIBUTE`), built naming
+    that entry — ``None`` where no entry's type declares one. A drawing that cannot be imported, or is no
+    :class:`View`, is refused in words naming the type and the path."""
+    from confluid.registry import resolve_class
+
+    for entry, value in record.items():
+        _, named = _declared(value, DRAWING_ATTRIBUTE)
+        if not named:
+            continue
+        said = f"{type(value).__name__} declares its drawing ({DRAWING_ATTRIBUTE}) as {named!r}"
+        if not isinstance(named, str):
+            raise ViewError(f'{said}, which is not a class path — name the View as text ("package.module.SomeView")')
+        try:
+            found = resolve_class(named)
+        except Exception as exc:  # noqa: BLE001 - a module that fails as it is imported: refused naming the type
+            raise ViewError(f"{said}, which cannot be imported: {type(exc).__name__}: {exc}") from exc
+        if found is None:
+            raise ViewError(f"{said}, which cannot be imported — it names a View's class path")
+        if not (isinstance(found, type) and issubclass(found, View)):
+            raise ViewError(f"{said}, which is no View — a drawing is a View's class path")
+        built: View = found(entry=entry)
         return built
     return None
+
+
+def _plot_files(value: Any) -> List[Path]:  # any record value
+    """The plot graphs the item type of ``value`` declares (:data:`PLOTS_ATTRIBUTE`), in order, each resolved beside
+    the module of the class that sets the attribute — refused in words naming it where one does not exist."""
+    owner, named = _declared(value, PLOTS_ATTRIBUTE)
+    if owner is None or not named:
+        return []
+    kind = type(value).__name__
+    if not isinstance(named, (tuple, list)) or not all(isinstance(one, str) for one in named):
+        raise ViewError(f"{kind} declares its plots ({PLOTS_ATTRIBUTE}) as {named!r} — a tuple of graph paths")
+    files: List[Path] = []
+    for one in named:
+        file = _beside(owner, one)
+        if file is None:
+            raise ViewError(
+                f"{kind} declares the plot {one!r} ({PLOTS_ATTRIBUTE}) beside its module {owner.__module__!r}, which "
+                "has no file — name the graph by an absolute path"
+            )
+        if not file.is_file():
+            raise ViewError(f"{kind} declares the plot {one!r} ({PLOTS_ATTRIBUTE}), and {file} does not exist")
+        files.append(file.resolve())
+    return files
+
+
+def views_of(
+    record: Record,
+    own: Optional[View] = None,
+    inherited: Optional[View] = None,
+    *,
+    picture: str = DEFAULT_PICTURE,
+    offered: bool = True,
+) -> Views:
+    """The record's views: its drawing, then its plots, in order — the one answer every program asks.
+
+    The drawing is the first of:
+
+    1. ``own``, when it draws the record (its class's ``draws`` asked of the entry it names, of any entry for a view
+       naming none);
+    2. an :class:`ImageView` of the record's default picture (:func:`~recordstream.describe.default_picture` under
+       ``picture``), when it holds one — in the colormap of the first of ``own`` and ``inherited`` that draws the
+       record, else its own default;
+    3. ``inherited``, when it draws the record (a version is drawn as its dataset is);
+    4. the drawing the type of the first entry, in record order, declares — or a parent type
+       (:data:`DRAWING_ATTRIBUTE`) — built naming that entry;
+    5. the first view :func:`views_for` offers, naming the first entry it draws.
+
+    The plots are the plot graphs each entry's item type declares (:data:`PLOTS_ATTRIBUTE`), in entry order and each
+    type's in its own, kept where :func:`plots_for` says the graph reads that entry — a graph that cannot be read, or
+    reads more than one entry, is left out (the log says why).
+
+    The views offered are those registered so far: importing every package's views first is the caller's — or, with
+    ``offered`` false, step 5 is left out, so a record the first four do not draw has no drawing.
+
+    Args:
+        record: The record; it is left as it is.
+        own: The view the dataset's graph states (its contract's ``view``).
+        inherited: The view of the dataset a version reads, for a version's record.
+        picture: The entry a record's default picture is expected under.
+        offered: Whether step 5, the first view :func:`views_for` offers, may answer.
+
+    Raises:
+        ViewError: A type declares a drawing that is no class path, cannot be imported or is no ``View``, or a plot
+            file that does not exist.
+
+    Example::
+
+        views_of({"wave": wave}).drawing                          # WaveView(entry="wave"): what Wave declares
+        [plot.name for plot in views_of({"wave": wave}).plots]    # ['level', 'spread']
+    """
+    fields = describe_record(record, picture=picture)
+    return Views(drawing=_drawing(record, fields, own, inherited, picture, offered), plots=_plots(record, fields))
+
+
+def _drawing(
+    record: Record,
+    fields: Mapping[str, Field],
+    own: Optional[View],
+    inherited: Optional[View],
+    picture: str,
+    offered: bool,
+) -> Optional[View]:
+    """The drawing :func:`views_of` answers, in its order."""
+    if own is not None and _draws(own, fields):
+        return own
+    # Past step 1 ``own`` draws nothing of the record; a view that draws nothing states no colormap for it either.
+    dataset = inherited if inherited is not None and _draws(inherited, fields) else None
+    shown = default_picture(record, picture)
+    if shown is not None:
+        if dataset is None:
+            return ImageView(entry=shown, picture=picture)
+        return ImageView(entry=shown, picture=picture, colormap=dataset.colormap)
+    if dataset is not None:
+        return dataset
+    declared = _declared_drawing(record)
+    if declared is not None or not offered:
+        return declared
+    return _first_offered(fields)
+
+
+def _plots(record: Record, fields: Mapping[str, Field]) -> List[Plot]:
+    """The plots :func:`views_of` answers: each graph read once, whichever entries declare it."""
+    declared = {entry: files for entry, files in ((key, _plot_files(value)) for key, value in record.items()) if files}
+    if not declared:
+        return []
+    graphs = {str(file): file for files in declared.values() for file in files}
+    reads = plots_for({entry: fields[entry] for entry in declared}, graphs)
+    return [
+        Plot(name=file.stem, file=file, entry=entry)
+        for entry, files in declared.items()
+        for file in files
+        if str(file) in reads.get(entry, [])
+    ]
 
 
 def layer_shown(overlay: Overlay, switched: Mapping[str, bool]) -> bool:
@@ -643,19 +858,25 @@ def layers(raster: Raster, switched: Optional[Mapping[str, bool]] = None) -> Lis
 
 
 __all__ = [
+    "DRAWING_ATTRIBUTE",
     "PICTURE_KIND",
     "PICTURE_LAYER",
+    "PLOTS_ATTRIBUTE",
     "VIEW_CATEGORY",
     "Drawn",
     "HeldPicture",
     "ImageView",
+    "Plot",
     "View",
     "ViewError",
+    "Views",
     "default_view",
     "describe_views",
     "drawn_png",
     "layer_shown",
     "layers",
     "plots_for",
+    "rendered",
     "views_for",
+    "views_of",
 ]

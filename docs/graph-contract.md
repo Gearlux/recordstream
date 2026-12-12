@@ -119,8 +119,10 @@ named like a constructor parameter of a delivered object (the broadcast rule bel
 ## The view a graph's records are drawn by (`View`)
 
 A graph may state the [drawing view](views.md) its records are drawn by, with the view's settings, as a slot of
-kind `View`. It is declared under `optional`: a host that draws records has its own answer when the graph wires
-none — the views [`views_for`](views.md#which-views-a-dataset-allows-views_for) offers for a record's entries.
+kind `View`. It is declared under `optional`: a host that draws records hands the wired view to
+[`views_of`](views.md#what-draws-a-record-and-its-plots-views_of) as `own`, and draws a record by it when it draws the
+record; when the graph wires none, or the view draws no entry of a record, the rest of `views_of`'s order answers —
+the record's picture, the drawing its item types declare, the first view `views_for` offers.
 
 ```yaml
 drawn_by: !class:recordstream.views.ImageView
@@ -131,7 +133,7 @@ contract: !class:recordstream.ops.contract.GraphContract
   optional: {view: View}
   delivered:
     stream: !ref:stream
-    view: !ref:drawn_by             # leave this line out and the host picks a view itself
+    view: !ref:drawn_by             # leave this line out and the host draws by views_of's order
 ```
 
 The host reads the built view from `contract.delivered["view"]`, calls its `render(record, size=…)` and colours

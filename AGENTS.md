@@ -342,8 +342,9 @@ Each is a record of `docs/architecture.md`, by number.
   read from (§26). `outputs` stay REQUIRED; a slot the host has its own answer for goes under `optional`, a record
   entry it can do without under `optional_records` (§27) — each checked like its required kind when wired, an entry
   in both refused. Declare nothing optional without naming the host's answer. `RecordContract` gets no `optional`.
-  The view a graph's records are drawn by is a slot of kind `View`, declared `optional` (§63): the host's answer is
-  `views_for`. A drawing view's card offers a `View` (`View.sockets`); the contract takes no view setting of its own.
+  The view a graph's records are drawn by is a slot of kind `View`, declared `optional` (§63): the host hands it to
+  `views_of` as `own`, whose order is the host's answer where it wires none or it draws no record. A drawing view's
+  card offers a `View` (`View.sockets`); the contract takes no view setting of its own.
 - Fork safety: `ensure_materialized` reads one whole record in the parent (`len()` is not enough);
   `prepare_record_dataset` composes it with `ensure_record_dataset` (`tests/test_record_source.py`).
 
@@ -497,6 +498,11 @@ Usage: [`docs/views.md`](docs/views.md). Say which "view" is meant: a view SOURC
   and leaves out a record without it: only an entry NO record holds is refused
   (`::TestARecordWithoutTheEntryIsLeftOut`) — unless the graph's contract declares it, which is then counted as
   none, a row of zeros per class the dataset names (`::TestAnEntryTheGraphsContractDeclares`).
+- **What draws a record is `views_of`'s order (`tests/test_views.py::TestWhatDrawsARecord`,
+  `::TestThePlotsOfARecord`):** the graph's own view when it draws the record, the record's picture, the view of the
+  dataset a version reads when it draws the record, the `drawing` its item types declare, the first view offered. An
+  item type declares its drawing and plots on itself (`drawing`, `plots`; a plot read beside the module that sets it,
+  through `parts._defining` as `part_graph`); a program asks `views_of`, never an order or a plot list of its own.
 - **What is no picture says what it is (§46):** `Series`, `Scatter` and `Table` are checked where they are built
   (`PayloadError`) and written by `payload_json` as ONE JSON form each. Never hand a reader bare arrays to tell
   apart by shape, never a second JSON form; a `Raster` has none.

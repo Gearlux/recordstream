@@ -3662,7 +3662,10 @@ says what it delivers through its contract.
 - `View` is a graph slot kind (`GRAPH_SLOT_KINDS`). A contract declares `optional: {view: View}` and the graph
   wires a drawing view into it — a node like any other, its settings written on it and offered through the
   graph's `app:` inputs.
-- The slot is optional (§27): the host's answer for a graph that wires none is the lookup it had, `views_for`.
+- The slot is optional (§27): the host hands the wired view to `views_of` as `own`, which draws a record by it when it
+  draws the record; for a graph that wires none, or a record it does not draw, the rest of `views_of`'s order answers
+  — the record's picture, the view of the dataset a version reads, the drawing the record's item types declare, the
+  first view `views_for` offers ([views.md](views.md#what-draws-a-record-and-its-plots-views_of)).
 - `check()` refuses a wired value that is no `recordstream.views.View`.
 - `View` declares `sockets = {"object": "View"}` (§57), so every drawing view's card offers a `View` in a graph's
   drawing and only a view meets the slot.

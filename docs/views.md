@@ -425,6 +425,39 @@ plots_for(describe_record(record), {"psd": "signal/psd.yaml", "time": "signal/ti
 
 A graph that reads more than one entry, holds no contract or cannot be read draws none (the log says why).
 
+### What draws a record, and its plots (`views_of`)
+
+An item type says how it is drawn where nothing else says: `drawing`, a `View`'s class path, and `plots`, its plot
+graphs in order — paths read beside the module of the class that sets the attribute, as a part graph is
+([parts.md](parts.md)). A subclass inherits both.
+
+```python
+@register_item
+@dataclass
+class Wave:                                     # an item type of a domain package, mydomain/items.py
+    drawing: ClassVar[str] = "mydomain.views.WaveView"
+    plots: ClassVar[Tuple[str, ...]] = ("plots/level.yaml", "plots/spread.yaml")   # mydomain/plots/
+    samples: Any = None
+```
+
+`views_of(record, own=None, inherited=None, *, picture="image")` is the one answer every program asks. Its `drawing`
+is the first of:
+
+1. `own`, the view the dataset's graph states, when it draws the record (its `draws` asked of the entry it names, of
+   any entry for a view naming none);
+2. an `ImageView` of the record's default picture under `picture`, in the colormap of `inherited` when it draws the
+   record, else its own (a view that draws nothing of the record states no colormap for it);
+3. `inherited`, the view of the dataset a version reads, when it draws the record;
+4. the `drawing` the type of the first entry declaring one names, built naming that entry;
+5. the first view `views_for` offers (left out where `offered=False` is passed, for a caller that has not yet imported
+   every package's views) — `None` when nothing draws the record.
+
+`default_view(record)` answers (2), then (5), and reads no declaration. The `plots` are each entry's type's `plots`,
+in entry order, kept where `plots_for` says the graph reads that entry, each a `Plot(name, file, entry)` named by its
+file's stem; a declared graph that cannot be read, or reads more than one entry, is left out (the log says why, at
+debug level). A drawing that is no class path, cannot be imported or is no `View`, and a plot file that does not
+exist, are refused in words naming the type.
+
 ### A view of your own
 
 A view is a class that says which entries it draws and draws one:
@@ -461,7 +494,8 @@ discovery service finds them without importing the package by hand.
 
 `draws` is asked of an entry's `Field`, never of the record: it reads a shape, a type, the classes — no pixel.
 
-`drawn_png(view, record, size=(width, height), shown=None, picture=True)` draws a record by a view as a PNG in the reader's steps —
+`rendered(view, record, size=(width, height))` is the size rule every reader shares: a drawing whose two axes share a unit
+keeps its shape inside `size`, one in two units (hertz across, seconds down) fills it. `drawn_png(view, record, size=(width, height), shown=None, picture=True)` draws a record by a view as a PNG in the reader's steps —
 `render`, `rgb(view.colormap)`, `tinted`, `outlined` — and answers it with the payload (`Drawn.png`, `Drawn.raster`:
 its axes, its range, every overlay). A drawing whose two axes share a unit keeps its shape inside `size`; one in two
 units fills it. `shown` asks each overlay whether it is drawn; the raster still lists them all. `picture=False`
