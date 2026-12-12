@@ -5,6 +5,7 @@ renderer draws it" compares byte for byte.
 """
 
 import io
+from dataclasses import replace
 from typing import Any, Dict, Tuple
 
 import confluid
@@ -19,8 +20,8 @@ from recordstream.describe import Field, describe_record
 from recordstream.exceptions import RecordstreamError
 from recordstream.items import Boxes, Image, Mask, item_value
 from recordstream.ops.image import Colormap, ConvertToImage, value_to_image
-from recordstream.payloads import Axis, Raster
-from recordstream.views import ImageView, View, ViewError, default_view, layer_shown, views_for
+from recordstream.payloads import Axis, Overlay, Raster
+from recordstream.views import ImageView, View, ViewError, default_view, layer_shown, layers, views_for
 
 RNG = np.random.default_rng(7)
 
@@ -921,3 +922,47 @@ class TestAPictureStatesTheRangeItIsReadOver:
         image = Image(self._plane(), low=-70.0, high=-20.0)
         cut = image[2:10]
         assert (cut.low, cut.high) == (-70.0, -20.0)
+
+
+class TestTheLayersOfADrawing:
+    """``layers``: what a page lists beside a drawing — the drawing itself first, then each thing lying on it, each
+    with whether it is shown and the colours its types are drawn in."""
+
+    @staticmethod
+    def _raster() -> Raster:
+        boxes = Overlay(name="boxes", boxes=np.array([[1.0, 1.0, 5.0, 5.0]]), canvas=(8, 8))
+        cells = np.full((8, 8), -1)
+        cells[6:, 6:] = 1
+        mask = Overlay(name="mask", boxes=np.zeros((0, 4)), canvas=(8, 8), kind="mask", cells=cells)
+        axis = Axis(label="", unit="px", start=0.0, step=1.0)
+        return Raster(data=np.zeros((8, 8), dtype=np.float32), kind="values", x=axis, y=axis, overlays=[boxes, mask])
+
+    def test_the_drawing_is_listed_first_then_each_overlay_by_its_entry(self) -> None:
+        assert [(one["name"], one["kind"]) for one in layers(self._raster())] == [
+            ("picture", "base"),
+            ("boxes", "boxes"),
+            ("mask", "mask"),
+        ]
+
+    def test_unswitched_boxes_are_shown_and_masks_are_not(self) -> None:
+        assert [one["shown"] for one in layers(self._raster())] == [True, True, False]
+
+    def test_a_switched_layer_is_listed_as_switched(self) -> None:
+        switched = {"mask": True, "boxes": False, "picture": False}
+        assert [one["shown"] for one in layers(self._raster(), switched)] == [False, False, True]
+
+    def test_each_layer_carries_the_colours_its_types_are_drawn_in(self) -> None:
+        raster = self._raster()
+        listed = layers(raster)
+        assert listed[0]["colours"] == []
+        assert listed[1]["colours"] == raster.legend()["boxes"] != []
+        assert listed[2]["colours"] == raster.legend()["mask"]
+
+    def test_a_drawing_with_nothing_on_it_has_no_layers(self) -> None:
+        assert layers(replace(self._raster(), overlays=[])) == []
+
+    def test_switched_layers_are_names_to_truth_values(self) -> None:
+        with pytest.raises(ViewError, match="true or false"):
+            layers(self._raster(), {"boxes": "yes"})  # type: ignore[dict-item]
+        with pytest.raises(ViewError, match="true or false"):
+            layers(self._raster(), ["mask"])  # type: ignore[arg-type]

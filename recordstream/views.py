@@ -45,6 +45,10 @@ _ONE_BOX = {"labels": "label", "scores": "score"}
 _NOT_A_COLUMN = ("boxes", "canvas", "extras", "classes")
 
 
+#: The name of the layer that is the drawing itself, and its kind, in a drawing's :func:`layers`.
+PICTURE_LAYER = "picture"
+PICTURE_KIND = "base"
+
 #: A part of a picture: ``(x0, y0, x1, y1)`` in the stored picture's pixels, x rightward, y downward.
 Extent = Tuple[float, float, float, float]
 #: How large a raster may be: its longest side (a number), or exactly ``(width, height)`` cells.
@@ -605,7 +609,42 @@ def layer_shown(overlay: Overlay, switched: Mapping[str, bool]) -> bool:
     return bool(switched.get(overlay.name, overlay.kind == "boxes"))
 
 
+def layers(raster: Raster, switched: Optional[Mapping[str, bool]] = None) -> List[Dict[str, Any]]:
+    """The layers of a drawing, as a page lists them: ``[{name, kind, shown, colours}]``. First the drawing itself
+    (:data:`PICTURE_LAYER`, of kind :data:`PICTURE_KIND`, no colours), then each overlay of ``raster`` in its order,
+    named by its record entry, with whether it is drawn (:func:`layer_shown`) and the colours its types are drawn in
+    (:meth:`~recordstream.payloads.Raster.legend`). ``switched`` is what a person switched on or off, by layer name.
+    A drawing with nothing lying on it has no layers: ``[]``.
+
+    Raises:
+        ViewError: ``switched`` is not a mapping of names to truth values.
+    """
+    if switched is None:
+        switched = {}
+    if not isinstance(switched, Mapping) or not all(
+        isinstance(name, str) and isinstance(shown, bool) for name, shown in switched.items()
+    ):
+        raise ViewError(f"the layers switched are {{layer: true or false}}, not {switched!r}")
+    if not raster.overlays:
+        return []
+    legend = raster.legend()
+    return [
+        {"name": PICTURE_LAYER, "kind": PICTURE_KIND, "shown": switched.get(PICTURE_LAYER, True), "colours": []},
+        *(
+            {
+                "name": one.name,
+                "kind": one.kind,
+                "shown": layer_shown(one, switched),
+                "colours": legend.get(one.name, []),
+            }
+            for one in raster.overlays
+        ),
+    ]
+
+
 __all__ = [
+    "PICTURE_KIND",
+    "PICTURE_LAYER",
     "VIEW_CATEGORY",
     "Drawn",
     "HeldPicture",
@@ -616,6 +655,7 @@ __all__ = [
     "describe_views",
     "drawn_png",
     "layer_shown",
+    "layers",
     "plots_for",
     "views_for",
 ]
