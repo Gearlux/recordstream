@@ -91,10 +91,10 @@
       }
     },
     "recordstream/src/document.rs": {
-      "commit": "a952212cd483f8bd2dd7da9bd0d0e62dc324d76b",
+      "commit": "8bff468e71d22aca6a030ec2fc514a07010ed2a0",
       "python": {
         "recordstream.flow.document:Graph": {
-          "code": "02cdebcc9acb982b",
+          "code": "a83d2a8ba55e5d5a",
           "file": "recordstream/flow/document.py",
           "surface": {
             "recordstream.flow.document:Graph": "class Graph",
@@ -137,7 +137,7 @@
         }
       },
       "rust": {
-        "recordstream/src/document.rs": "70bb2a95eb493071"
+        "recordstream/src/document.rs": "c6e6daf23d033f46"
       }
     },
     "recordstream/src/error.rs": {
@@ -258,10 +258,10 @@
       }
     },
     "recordstream/src/model.rs": {
-      "commit": "a952212cd483f8bd2dd7da9bd0d0e62dc324d76b",
+      "commit": "8bff468e71d22aca6a030ec2fc514a07010ed2a0",
       "python": {
         "recordstream.flow.document:_Builder": {
-          "code": "719dc13cecbb898e",
+          "code": "78ae15e0ba3c7289",
           "file": "recordstream/flow/document.py",
           "surface": {
             "recordstream.flow.document:_Builder": "class _Builder",
@@ -315,14 +315,14 @@
         }
       },
       "rust": {
-        "recordstream/src/model.rs": "156cb36001456bf0"
+        "recordstream/src/model.rs": "cc03ffd2dcf7e47e"
       }
     },
     "recordstream/src/settings.rs": {
-      "commit": "6a2af92552f7ce5e330c8d66065fedc605cddae8",
+      "commit": "8bff468e71d22aca6a030ec2fc514a07010ed2a0",
       "python": {
         "recordstream.flow.settings": {
-          "code": "67f0943263fceef4",
+          "code": "f4e7a29a816a2df0",
           "file": "recordstream/flow/settings.py",
           "surface": {
             "recordstream.flow.settings:Declared": "class Declared(NamedTuple)",
@@ -362,7 +362,7 @@
         }
       },
       "rust": {
-        "recordstream/src/settings.rs": "4a6138ef0a2993a2"
+        "recordstream/src/settings.rs": "9d3ca53f280dc47d"
       }
     },
     "recordstream/src/stream.rs": {
@@ -458,10 +458,10 @@
       }
     },
     "recordstream/src/wiring.rs": {
-      "commit": "a952212cd483f8bd2dd7da9bd0d0e62dc324d76b",
+      "commit": "8bff468e71d22aca6a030ec2fc514a07010ed2a0",
       "python": {
         "recordstream.flow.document:Graph": {
-          "code": "02cdebcc9acb982b",
+          "code": "a83d2a8ba55e5d5a",
           "file": "recordstream/flow/document.py",
           "surface": {
             "recordstream.flow.document:Graph": "class Graph",
@@ -504,7 +504,7 @@
         }
       },
       "rust": {
-        "recordstream/src/wiring.rs": "537f9e3452551aca"
+        "recordstream/src/wiring.rs": "dd2f2ae72890ae31"
       }
     },
     "recordstream/src/yamltext.rs": {
