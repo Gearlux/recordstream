@@ -235,7 +235,10 @@ from recordstream.formats import WritesFiles, file_formats
 writers = [fmt.name for fmt in file_formats() if isinstance(fmt, WritesFiles)]
 ```
 
-One format object carries every part it has, and leaves out a part it cannot do.
+One format object carries every part it has, and leaves out a part it cannot do. A format that writes files can be
+converted into: [`ConvertFiles`](runnable.md#converting-files-convertfiles) reads every file under a folder with
+whichever format claims it and writes it through the one you name. An entry your `read` adds for a viewer, and that the
+file should not hold a second time, is your `write`'s to leave out.
 
 ### A chain that reads files can answer cheaply too
 
@@ -735,6 +738,44 @@ lte_or_bte: !class:recordstream.sources.where.WhereSource
 - It is a view: record ids, `produces` and a key-restricted walk pass through to `source`. `FilterSource` is its
   one-entry case and stays.
 
+## Classes taking turns (`InterleavedSource`)
+
+`InterleavedSource(source, key, per_class)` lists every record of `source` with its classes taking turns:
+`per_class` records of the first class, then as many of the second, and so on, round after round. Annotate the first
+rows and every class has been seen — what a dataset is annotated through when its first annotations must cover every
+class.
+
+```yaml
+by_class: !class:recordstream.sources.interleaved.InterleavedSource
+  source: !ref:animals
+  key: class        # the entry holding a record's class; `boxes` for pictures with boxes
+  per_class: 3      # records of one class before the next class's turn
+```
+
+`per_class: 2` over seven records whose `class` is `cat dog cat bird cat dog cat` (places 0 to 6):
+
+| turn | bird | cat | dog |
+|---|---|---|---|
+| 1 | 3 | 0, 2 | 1, 5 |
+| 2 | — | 4, 6 | — |
+
+The records are listed `3 0 2 1 5 4 6`.
+
+- The classes take turns in order: class ids ascending (a numpy or torch id is the same class as the plain number),
+  then class names alphabetically.
+- A record holding several classes (a set of boxes, a multi-label) is listed once, at the first turn that reaches it;
+  a later turn takes its class's next record instead.
+- A record holding no class — no `key` entry, `None`, an empty set of boxes — comes after every class's records, in
+  the source's order.
+- Every record is listed once; none is dropped. Only `key` is read to decide, through the source's projection, once,
+  on first use; the order is then kept, so an annotation made later never reshuffles the list.
+- It is a view: record ids, `produces` and a key-restricted walk pass through to `source`. A row keeps its record's
+  id, so an annotation app that keeps its edits by record id writes them on the dataset's own record.
+- Refused: a `key` no record holds a class in (`InterleavedSource: no record's 'clas' holds a class — check the key
+  (every record would keep its place)`), so a typo never leaves the order as it was; a `per_class` below 1
+  (`InterleavedSource: per_class must be a whole number of at least 1, got 0`); a class value that is not hashable
+  (a list); boxes carrying no labels.
+
 ## Reading a source several times (`RepeatSource`)
 
 `RepeatSource` hands on every record of an indexable source, the whole of it `times` times, one time after the
@@ -766,6 +807,43 @@ stream: !class:recordstream.core.stream.Stream
 - Nothing is copied: a record is read from the source each time it is asked for.
 - `times: 1` is the source as it is. A `times` below 1, or a source that cannot be indexed, is refused at first
   use.
+
+## An example record (`role="example"`)
+
+An example is a source that holds ONE small record of round numbers, so a host can run a step on it and show what the
+step does. A host lists the examples from the registry and picks the one whose entries fit the dataset in front of it.
+
+```python
+from confluid import get_registry
+
+registry = get_registry()
+examples = [registry.get_class(key) for key in registry.list_classes(category="source", role="example")]
+```
+
+A package registers its own the same way, with `@configurable(category="source", role="example")`:
+
+- It holds one record: `len(source) == 1`, and any other index raises `IndexError`.
+- It builds the record anew on each read, so a step that changes the arrays in place leaves the next read as shipped.
+- It declares its entries with `produces`, as any source does.
+- Its first item is what it is an example of (the picture, then its boxes): a host may leave a later one out for a
+  dataset whose records hold none, never the first.
+- The values are round, so a result can be read off a picture.
+
+`ExamplePicture` is the one here. Its record is a 640 × 480 mid-grey picture under `image` and three boxes under
+`target`, `a`, `b` and `c` (classes 0, 1 and 2), each filled one flat colour in the picture:
+
+| box | `[x0, y0, x1, y1]` |
+|---|---|
+| a | `[64, 48, 224, 208]` |
+| b | `[320, 96, 448, 160]` |
+| c | `[480, 288, 608, 432]` |
+
+```python
+from recordstream.sources import ExamplePicture
+
+record = ExamplePicture()[0]
+record["target"].canvas  # (480, 640)
+```
 
 ## Drawing a generator's settings (`DrawSource`)
 

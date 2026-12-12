@@ -313,7 +313,7 @@ class TestSetRange:
         from recordstream.ops.structure import SetRange
 
         plane = np.zeros((4, 4), dtype=np.float32)
-        record = {"image": Image(plane, layout="HWC"), "picture_floor": -71.5}
+        record: Record = {"image": Image(plane, layout="HWC"), "picture_floor": -71.5}
         out = SetRange(field="image", low="picture_floor", high=-10)(record)
         assert (out["image"].low, out["image"].high) == (-71.5, -10.0)
         assert out["image"].layout == "HWC" and np.shares_memory(np.asarray(out["image"]), plane)

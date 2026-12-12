@@ -22,12 +22,12 @@ A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record m
 | data model | `items.py`, `io.py` (the codec), `dispatch.py`, `transform.py` (`Transform`, `Pipeline`), `algorithm.py`, `frames.py`, `quantity.py`, `exceptions.py`, `_compat.py` |
 | engine | `core/` (`families` → `mapstyle` → `wrappers` → `stream`), `flow/` (`steps` → `parse` → `execute` → `graph`; `subgraph`, `trace`, `picture`; a graph's settings file: `settings`, `yamltext`, `classes`; its model and edits: `document`; a graph on one record: `session`), `compute.py` (kernels, backends, tracks) |
 | ops | `ops/`: `numpy`, `image`, `torch`, `target`, `structure`, `formula`, `formats` (`ReadFile`), `contract`, `predict`, `sink`, `debug`, `crop` (`RandomCropDetection`), `flip` (`FlipDetection`), `augmentations` (the albumentations transforms registered as augmentation steps); composing: `configure`, `enable`, `random_apply`, `parallel`, `derive` |
-| sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `where`, `repeat`, `identified`, `picked`, `piece` (`PieceSource`), `selected`, `tagged`; `draws.py`; `formats.py` (the file-format registry) |
+| sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `where`, `interleaved`, `repeat`, `identified`, `picked`, `piece` (`PieceSource`), `selected`, `tagged`, `example` (`ExamplePicture`); `draws.py`; `formats.py` (the file-format registry) |
 | storage | `storage/`: `base`, `hdf5`, `zarr`, `directory`, `selected`, `grouped_files`, `query`, `cache`, `derived`, `tags` |
 | batching | `collate.py`, `batch.py` (read-back), `keras.py`, `loaders.py` |
 | boundaries | `projection.py`, `uri.py`, `record_id.py`, `parts.py` (+ `graphs/box.yaml`), `labels.py`, `outputs.py`, `predictions.py` |
-| drawing | `describe.py`, `payloads.py` (`Raster`, `Overlay`, `Series`, `Scatter`, `Table`), `views.py` (`ImageView`), `summaries.py` |
-| runnables | `runnable.py`, `workflow.py`, `processing.py`, `resources.py`, `cli.py`; `discovery.py`; `mcp_server.py` (`recordstream-mcp`, needs the `mcp` extra) |
+| drawing | `describe.py`, `payloads.py` (`Raster`, `Overlay`, `Series`, `Scatter`, `Table`), `views.py` (`ImageView`, `schematic_svg`), `summaries.py` |
+| runnables | `runnable.py`, `workflow.py`, `processing.py`, `convert.py` (`ConvertFiles`), `resources.py`, `cli.py`; `discovery.py`; `mcp_server.py` (`recordstream-mcp`, needs the `mcp` extra) |
 
 `examples/*.py` are executed examples; `notebooks/01 - cat_exploration.ipynb` is the notebook. Docs pages (`docs/`),
 by topic: the record — `record-model`, `algorithm`, `kinds`, `image`, `augmentation`, `configure`; graphs — `graph`,
@@ -52,13 +52,13 @@ Each is a record of `docs/architecture.md`, by number.
 - Batching and models: §2 the collate registry · §10 `recordstream.keras` · §9 torch is an extra · §8b the model
   boundary · §30 a missing device falls back · §39 the score cut is its own step · §51 raw output, taps, `forward`.
 - Sources: §13 dataset identity · §17 a format answers from metadata · §74 a format's optional parts are protocols ·
-  §18 view sources forward a key-restricted walk · §19 cheap chains and twins · §61 `FilterSource`, a walk over a twin · §68 `WhereSource`, conditions combined · §24 draws · §29 `Quantity` · §31
+  §18 view sources forward a key-restricted walk · §19 cheap chains and twins · §61 `FilterSource`, a walk over a twin · §68 `WhereSource`, conditions combined · §75 `InterleavedSource`, classes taking turns · §24 draws · §29 `Quantity` · §31
   `DifferenceSource` · §33 `FileSelection` · §34 grouped files · §26, §27, §63 a graph root's record entries, optional
   slots and view.
 - Ids, parts, stores: §35 record ids · §41 a file under a named root · §40 a box's id · §47 `box_of` · §48 parts
   · §36 `DerivedStore` · §69 `SelectedRecordsSink`, a run that keeps records writes their ids · §43 a kept value is on disk when put · §45 `MadeFrom` · §49 tags.
 - Runnables: §7 `@entrypoint` is the dispatch table · §8a the autograd flag · §28 a dataset run on workers · §32
-  a workflow is planned before it runs · §70 a run writes a dataset in place · §64 a run keeps its own status, a graph runs with its settings · §65 `RepeatSource`,
+  a workflow is planned before it runs · §70 a run writes a dataset in place · §76 a converter that mirrors folders · §64 a run keeps its own status, a graph runs with its settings · §65 `RepeatSource`,
   an op's `role` · §66 library transforms registered as steps · §67 `PipelineFile`: a flow document on disk as one
   op, a setting read only by `!ref:`; a graph DRAWS its file's steps inside the step with the use's settings
   (`Model.read_only`: that file) and refuses every edit there — the pipeline is changed where it is kept
@@ -328,6 +328,11 @@ Each is a record of `docs/architecture.md`, by number.
   `FilterSource` refuses (a value no record holds, a pattern none matches, conditions keeping none) and where a
   condition is written wrong (`where.all[1]: …`; `check()` with no record read). A selection of several entries is
   this tree, never filters stacked; `FilterSource` stays the one-entry case.
+- **`InterleavedSource` (§75, `tests/test_interleaved_source.py`)** lists EVERY record of a source, its classes taking
+  turns `per_class` records at a time (class ids ascending, told by `is_class_id`, then names by text; a record of
+  several classes once, at its first turn; one of none last), decided once from the projection of `key` and then
+  kept. A row keeps its source's id, so what is kept by id is the source record's; a key no record holds a class in
+  is refused.
 - **`DifferenceSource` (§31, `tests/test_difference_source.py`)** compares ONE entry by a closed `compare`; a
   domain's notion of "the same record" is an entry a domain source writes, never a new `compare` spelling.
 - **Draws (§24, `tests/test_draws.py`, `tests/test_draw_source.py`, `tests/test_remembered.py`):** the generator is
@@ -336,6 +341,9 @@ Each is a record of `docs/architecture.md`, by number.
   elements. A rebuilt object is checked once (`checked_on_construction` only where the constructor runs `check()`).
   A `Choice` asks only about the value it picks. `remembered` goes only on a method reading nothing but the
   object's fields and its arguments. `DrawSource`'s settings file is `confluid.dump(settings, qualified=True)`.
+- **An EXAMPLE is a source registered `@configurable(category="source", role="example")`** (`sources/example.py`,
+  `tests/test_example_picture.py`): ONE small record of round numbers, built anew on each read, that a host runs a
+  step on to show what it does. Here `ExamplePicture` (a picture and its boxes); a domain package ships its own kind.
 - **A number with its unit:** a `Grid`'s numbers carry the unit IN the value (`low: 1MHz`), read by
   `parse_quantity`; the units are a closed `Unit` Literal. A graph setting takes one through a `Quantity` node
   (§29, `tests/test_quantity.py`) — never a unit reading inside a step, a confluid spelling or a builder function.
@@ -423,6 +431,10 @@ Each is a record of `docs/architecture.md`, by number.
   `recordstream run` in a terminal is one such caller (`recordstream/terminal.py`: Enter halves the reserve of a
   paused run; only a terminal's input is read; the pause carries `resume`, the `how` of `set_reserve_request` —
   `tests/test_terminal_resume.py`).
+- **`ConvertFiles` owns only the folder layout and which files a re-run converts (§76, `tests/test_convert.py`):** the
+  registry reads, the format named `to` writes (a `WritesFiles`; no default). A re-run skips by the time of the writer's
+  `written_last(stem)` against the LISTED file's. Never a case for one format or one domain's entry here: what a format's
+  `read` adds and its file must not hold is left out by that format's `write`.
 - **A workflow is planned before it runs (§32, `tests/test_workflow_steps.py`, `tests/test_cli_dry_run.py`):**
   `plan() -> Plan` is JSON-safe; every step's checks are made before the first step runs (except
   `checked_first: false`); a dry run changes nothing and exits 1 exactly when a real run would stop. `RunConfig`
@@ -481,6 +493,10 @@ Usage: [`docs/views.md`](docs/views.md). Say which "view" is meant: a view SOURC
   outlined (`Raster.outlined`). A view's `render` never applies a colormap or a range: the view STATES the colormap its planes are
   meant for (`View.colormap`) and the reader colours with it (`rgb(view.colormap)`); a reader that tints or outlines
   calls these — never a palette, a blend or a box-to-cell reading of its own.
+- **A schematic is drawn from the payload, never from the record (`views.schematic_svg`, `tests/test_schematic.py`):**
+  a frame is what the view's `Raster` spans (`Raster.extent`), a box is where its `Overlay.placed()` puts it, coloured
+  by `Raster.box_colours`; frames share one scale per unit and say their spans (`span_text`). A host draws no frame
+  or box of its own.
 - **The pixels are the one renderer's:** `render(record).rgb(colormap)` is byte for byte `value_to_image(...)`,
   but for the three differences §38 names. Which way an array's planes run is asked in `describe.py` alone
   (`raster_size`, `raster_of`); a change to `ops.image._render_rgb`'s reading is a change to both

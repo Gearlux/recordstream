@@ -24,6 +24,19 @@ All notable changes to this project are documented here. The format follows
   run` no longer lays `<graph>.settings.yaml` over the graph by its name ([docs/settings.md](docs/settings.md)).
 
 ### Added
+- **An example record, and a schematic of records.** A source registered `role="example"` holds one small record of
+  round numbers that a host runs a step on to show what it does; `ExamplePicture` is the picture with boxes
+  ([docs/sources.md](docs/sources.md)). `views.schematic_svg` draws the frames and boxes of records to one scale
+  with their spans written under them, and `views.same_frame_and_boxes` says whether a step changed either
+  ([docs/views.md](docs/views.md)).
+- **`InterleavedSource`: every record, its classes taking turns.** `per_class` records of each class, round after
+  round, so the first rows an annotator sees cover every class; a record of several classes is listed once, one of
+  none last. A row keeps its source's record id, so what is kept by id — an annotation, a tag — is the source
+  record's ([docs/sources.md](docs/sources.md)).
+- **`ConvertFiles`: every readable file under one or more folders, written in another format.** Each input folder becomes
+  a folder of the same name, every file at its own depth under its own name; the file is read by whichever installed
+  format claims it and written by the one named `to` (a `WritesFiles`). A re-run converts only what changed
+  ([docs/runnable.md](docs/runnable.md#converting-files-convertfiles)).
 - **A format's optional parts are declared protocols.** `ScansFiles` (`scan`), `WritesFiles` (`write`,
   `written_last`) and `WritesAnnotations` (`write_annotations`) beside `FileFormat` in `recordstream.formats`, also
   exported at the package root; `scan_file` and `scan_answered` ask `isinstance(fmt, ScansFiles)`

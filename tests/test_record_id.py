@@ -1,7 +1,7 @@
 """Record identity — ``recordstream.record_id`` and ``IdentifiedSource``."""
 
 from pathlib import Path
-from typing import Any, List
+from typing import Any, Iterator, List
 
 import pytest
 from confluid import load
@@ -50,6 +50,9 @@ class _Places:
             raise IndexError(index)
         self.reads.append(index)
         return {"value": index}
+
+    def __iter__(self) -> Iterator[Any]:
+        return (self[index] for index in range(len(self)))
 
 
 class _Keyed(_Places):

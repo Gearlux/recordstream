@@ -7,10 +7,16 @@ watch = ["recordstream.flow"]
 [[pair]]
 rust = "recordstream/src/contract.rs"
 python = ["recordstream.ops.contract"]
+differs = [
+    "RecordContract as an op, ClassNamesOutput, ClassNamesScan, WiredEntries, flag_producers, GraphContract.records_contract and wired_entries are not there: a contract is read and checked, never built or run",
+]
 
 [[pair]]
 rust = "recordstream/src/document.rs"
 python = ["recordstream.flow.document:Graph"]
+differs = [
+    "convert_to_subgraph, copy_text, paste_text, template_text, extract_steps, include_steps, insert_steps, move_members, remove_steps, replace_text, reset_settings, set_map, map_entries, set_slot and declared_scopes are not there: the crate holds the eight edits the graph tools serve",
+]
 
 [[pair]]
 rust = "recordstream/src/wiring.rs"
@@ -45,6 +51,9 @@ differs = ["over_box, growths, Pane and flow_nodes are not there: no Rust caller
 [[pair]]
 rust = "recordstream/src/stream.rs"
 python = ["recordstream.core.stream:Stream"]
+differs = [
+    "batch, joint, project, parallel, to_sink, from_source and from_ops_yaml are not there: a Stream is a graph file's ops and source, run one record at a time",
+]
 
 [[pair]]
 rust = "recordstream/src/subgraph.rs"
@@ -53,6 +62,9 @@ python = ["recordstream.flow.subgraph"]
 [[pair]]
 rust = "recordstream/src/trace.rs"
 python = ["recordstream.flow.trace"]
+differs = [
+    "Tracer.report and Tracer.snapshot are not there: a run is read as to_json",
+]
 
 [[pair]]
 rust = "recordstream/src/yamltext.rs"

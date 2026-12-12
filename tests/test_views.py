@@ -960,6 +960,7 @@ class TestAPictureStatesTheRangeItIsReadOver:
 
         image = Image(self._plane(), low=-70.0, high=-20.0)
         cut = image[2:10]
+        assert isinstance(cut, Image)
         assert (cut.low, cut.high) == (-70.0, -20.0)
 
 

@@ -225,6 +225,36 @@ Values are made smaller as values, and coloured afterwards — so a thumbnail, a
 record share one colour scale, and another range still applies to each. A cell that is not finite is read as the
 nearest end of the range before the picture is made smaller.
 
+### A schematic of records (`schematic_svg`)
+
+A schematic draws what a step did to the frame and the boxes of a record, never its values: frames and boxes to one
+scale, as one SVG, made from the `Raster`s of the views alone. A label is the same colour in every frame of one schematic.
+
+```python
+from recordstream.views import same_frame_and_boxes, schematic_svg
+
+svg = schematic_svg(before, [after_one, after_two], more=3)   # a str: one SVG document
+same_frame_and_boxes(before, after_one)                      # False: the step changed the frame or a box
+```
+
+- A frame is what the raster spans (`Raster.extent()`: `(x_low, y_low, x_high, y_high)` in its axes' units). A box is
+  where its `Overlay.placed()` puts it, in its `Raster.box_colours()` colour; a mask is not drawn.
+- Frames are laid left to right, top-aligned: `before`, an arrow, then each of `after`. Where every raster shares one
+  x unit and one y unit, they share one scale per axis, so sizes can be compared. Where the two axes are the same
+  unit (`px`), one scale serves both and a frame keeps its shape. Rasters in other units each take a scale of their
+  own, and the drawing says `other units` under the arrow.
+- A frame is never drawn thinner or shorter than `MIN_FRAME_PX`.
+- Under each frame stands what it spans, on two lines, across first (`span_text`: `640 px` over `480 px`, `20 MHz`
+  over `9.98 ms`). The text is centred under its frame where it fits. Where frames are too narrow for their texts,
+  the texts move apart just enough, and none leaves the drawing. With `more`, `and 3 more` follows the last frame and
+  the last text.
+
+A 640 x 480 picture resized to 320 x 320 is drawn as a frame twice as wide and one and a half times as high as the
+one after it, each with the spans written under it.
+
+`same_frame_and_boxes(one, other)` is true when both span the same extent and every set of boxes is placed alike,
+whatever the values.
+
 ### A part of a picture (`extent`)
 
 A viewer that pans and zooms asks for a part of the picture at the size of its window:

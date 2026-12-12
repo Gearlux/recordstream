@@ -195,6 +195,8 @@ recordstream-summaries = "recordstream.summaries"
 # Discovered as @configurable runnables; run via `recordstream run`.
 recordstream-processing = "recordstream.processing"
 recordstream-workflow = "recordstream.workflow"
+# ConvertFiles: every file under one or more folders -> another format, the folder layout mirrored.
+recordstream-convert = "recordstream.convert"
 
 # The `recordstream` console script — `recordstream run <config.yaml>` runs any Confluid-wired
 # runnable (a trainer, an evaluator, a DatasetProcessor, a workflow).
