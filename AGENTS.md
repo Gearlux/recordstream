@@ -22,7 +22,7 @@ A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record m
 | data model | `items.py`, `io.py` (the codec), `dispatch.py`, `transform.py` (`Transform`, `Pipeline`), `algorithm.py`, `frames.py`, `quantity.py`, `exceptions.py`, `_compat.py` |
 | engine | `core/` (`families` → `mapstyle` → `wrappers` → `stream`), `flow/` (`steps` → `parse` → `execute` → `graph`; `subgraph`, `trace`, `picture`; a graph's settings file: `settings`, `yamltext`, `classes`; its model and edits: `document`; a graph on one record: `session`), `compute.py` (kernels, backends, tracks) |
 | ops | `ops/`: `numpy`, `image`, `torch`, `target`, `structure`, `formula`, `formats` (`ReadFile`), `contract`, `predict`, `sink`, `debug`, `crop` (`RandomCropDetection`), `flip` (`FlipDetection`), `augmentations` (the albumentations transforms registered as augmentation steps); composing: `configure`, `enable`, `random_apply`, `parallel`, `derive` |
-| sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `where`, `repeat`, `identified`, `picked`, `piece` (`PieceSource`), `selected`, `tagged`; `draws.py`; `formats.py` (the file-format registry) |
+| sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `where`, `interleaved`, `repeat`, `identified`, `picked`, `piece` (`PieceSource`), `selected`, `tagged`; `draws.py`; `formats.py` (the file-format registry) |
 | storage | `storage/`: `base`, `hdf5`, `zarr`, `directory`, `selected`, `grouped_files`, `query`, `cache`, `derived`, `tags` |
 | batching | `collate.py`, `batch.py` (read-back), `keras.py`, `loaders.py` |
 | boundaries | `projection.py`, `uri.py`, `record_id.py`, `parts.py` (+ `graphs/box.yaml`), `labels.py`, `outputs.py`, `predictions.py` |
@@ -52,7 +52,7 @@ Each is a record of `docs/architecture.md`, by number.
 - Batching and models: §2 the collate registry · §10 `recordstream.keras` · §9 torch is an extra · §8b the model
   boundary · §30 a missing device falls back · §39 the score cut is its own step · §51 raw output, taps, `forward`.
 - Sources: §13 dataset identity · §17 a format answers from metadata · §74 a format's optional parts are protocols ·
-  §18 view sources forward a key-restricted walk · §19 cheap chains and twins · §61 `FilterSource`, a walk over a twin · §68 `WhereSource`, conditions combined · §24 draws · §29 `Quantity` · §31
+  §18 view sources forward a key-restricted walk · §19 cheap chains and twins · §61 `FilterSource`, a walk over a twin · §68 `WhereSource`, conditions combined · §75 `InterleavedSource`, classes taking turns · §24 draws · §29 `Quantity` · §31
   `DifferenceSource` · §33 `FileSelection` · §34 grouped files · §26, §27, §63 a graph root's record entries, optional
   slots and view.
 - Ids, parts, stores: §35 record ids · §41 a file under a named root · §40 a box's id · §47 `box_of` · §48 parts
@@ -328,6 +328,11 @@ Each is a record of `docs/architecture.md`, by number.
   `FilterSource` refuses (a value no record holds, a pattern none matches, conditions keeping none) and where a
   condition is written wrong (`where.all[1]: …`; `check()` with no record read). A selection of several entries is
   this tree, never filters stacked; `FilterSource` stays the one-entry case.
+- **`InterleavedSource` (§75, `tests/test_interleaved_source.py`)** lists EVERY record of a source, its classes taking
+  turns `per_class` records at a time (class ids ascending, told by `is_class_id`, then names by text; a record of
+  several classes once, at its first turn; one of none last), decided once from the projection of `key` and then
+  kept. A row keeps its source's id, so what is kept by id is the source record's; a key no record holds a class in
+  is refused.
 - **`DifferenceSource` (§31, `tests/test_difference_source.py`)** compares ONE entry by a closed `compare`; a
   domain's notion of "the same record" is an entry a domain source writes, never a new `compare` spelling.
 - **Draws (§24, `tests/test_draws.py`, `tests/test_draw_source.py`, `tests/test_remembered.py`):** the generator is

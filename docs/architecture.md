@@ -4099,3 +4099,46 @@ writers = [fmt.name for fmt in file_formats() if isinstance(fmt, WritesFiles)]
 **What you may change.** A new optional part is one more protocol here, asked with `isinstance`. Not: a part found by
 name with `getattr`, a part declared only in a comment, or a second format object per direction. Pins:
 `tests/test_formats.py::TestTheOptionalPartsAreDeclared`.
+
+## 75. Every record, its classes taking turns (`InterleavedSource`)
+
+**Context.** A dataset is annotated from the top of its list. In the source's order the first rows are often all one
+class — a folder per class, a dataset sorted by label — so the first hundred annotations teach nothing of the other
+classes. Annotating a few records of each class first needs the records in another order, and the annotations made on
+them must still be the dataset's own records', wherever the order puts them.
+
+**Decision.**
+
+- **`InterleavedSource(source, key, per_class)`: a view whose `indices` are a permutation of the source's places.**
+  The classes take turns, `per_class` records each, round after round, until every record is listed; none is dropped.
+- **The classes take turns in one fixed order:** class ids ascending, told by `is_class_id` (a numpy or torch id is
+  the same class as the plain number), then class names alphabetically. A record holding several classes is listed
+  once, at the first turn that reaches it; a record holding none comes last, in the source's order.
+- **Decided once, from the projection of `key`** (§61, as `FilterSource` decides): a source whose twin knows each
+  record's class decides with no record read whole. The order is then kept.
+- **A row keeps its source's id**, through `indices` (§35): whatever is kept by record id — an annotation app's edits,
+  tags, a sink fed by id — is the source record's.
+- **A key no record holds a class in is refused**, so a typo never hands back the source's order as if reordered.
+
+**Consequences.**
+- A walk of some entries through it (`project`) holds each record's projected entries until its turn comes
+  (`project_indices`). Over a source sorted by class that is nearly every record's entries at once: a walk asking
+  for a payload entry holds nearly every payload. A stream with ops reads each record by its place and holds none.
+- An annotation app's list shows the new order and keeps each annotation under the record's own id; a reorder changes
+  nothing the app stores.
+- The view forwards no class vocabulary (`class_names()` reads the object it is given), as `FilterSource` and
+  `WhereSource` forward none; `PieceSource` does. A graph over it declares its classes where its host reads them.
+
+**Example.**
+
+```yaml
+by_class: !class:recordstream.sources.interleaved.InterleavedSource
+  source: !ref:animals
+  key: class
+  per_class: 3
+```
+
+**What you may change.** An explicit class order beside the fixed one. Not: dropping records or a cap on them (a
+`RangeSource` over the view takes the first rows), turns decided by reading records whole, an order that moves after it
+was decided, or ids of its own. Pins: `tests/test_interleaved_source.py`. Usage:
+[sources.md](sources.md#classes-taking-turns-interleavedsource).

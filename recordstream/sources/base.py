@@ -59,8 +59,8 @@ def entry_values(record: Record, entry: str, index: int, owner: str) -> Optional
 
 
 class KeptSource:
-    """The records of ``source`` at :attr:`indices`, read on demand in its order — the body of a source that keeps
-    records by a condition. A subclass decides :attr:`indices`. Not a node."""
+    """The records of ``source`` at :attr:`indices`, read on demand in that order — the body of a source that keeps
+    records by a condition, or lists them in another order. A subclass decides :attr:`indices`. Not a node."""
 
     source: Any
 
