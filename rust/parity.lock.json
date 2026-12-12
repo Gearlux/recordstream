@@ -319,10 +319,10 @@
       }
     },
     "recordstream/src/settings.rs": {
-      "commit": "8bff468e71d22aca6a030ec2fc514a07010ed2a0",
+      "commit": "a7d15808610c16be7dee01fdf00afe0cf28fe098",
       "python": {
         "recordstream.flow.settings": {
-          "code": "f4e7a29a816a2df0",
+          "code": "2dec920c1ca212ba",
           "file": "recordstream/flow/settings.py",
           "surface": {
             "recordstream.flow.settings:Declared": "class Declared(NamedTuple)",
@@ -350,6 +350,7 @@
             "recordstream.flow.settings:graph_mode": "(text: str, file: Path) -> Tuple[GraphMode, Optional[Tuple[str, str]]]",
             "recordstream.flow.settings:graph_name": "(settings: Path) -> str",
             "recordstream.flow.settings:include_settings": "(text: str, graph: Path, settings: Path) -> str",
+            "recordstream.flow.settings:included_renamed": "(text: str, graph: Path, old: Path, new: Path) -> str",
             "recordstream.flow.settings:included_settings": "(graph: Path, text: Optional[str]=None) -> Optional[Path]",
             "recordstream.flow.settings:is_settings_file": "(path: Path) -> bool",
             "recordstream.flow.settings:load_graph": "(graph: Path, settings: Optional[Path]=None, *, until: Literal['raw', 'document', 'settled', 'objects']='objects', solidify: bool=True, text: Optional[str]=None) -> Any",
