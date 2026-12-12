@@ -820,6 +820,18 @@ class TestARecordDrawnAsAPng:
         assert outlined.any() and not outlined.all()  # the box's outline, and black everywhere else
         assert drawn.raster.low == raster.low  # the drawing's own range and axes are still answered
 
+    def test_the_picture_cannot_be_switched_off_where_nothing_lies_on_it(self) -> None:
+        view = ImageView(entry="image")
+        bare = {"image": Image(_pixels(20, 30))}
+        off = views_module.drawn_png(view, bare, size=(30, 20), picture=False)
+        on = views_module.drawn_png(view, bare, size=(30, 20), picture=True)
+        assert off.png == on.png
+        assert np.asarray(PILImage.open(io.BytesIO(off.png))).any()
+        # with overlays, switching it off still blacks the picture
+        record = self._record()
+        blacked = views_module.drawn_png(view, record, size=(30, 20), picture=False)
+        assert blacked.png != views_module.drawn_png(view, record, size=(30, 20)).png
+
 
 class TestWhichPlotGraphsDrawAnEntry:
     """``plots_for(fields, graphs)``: a plot graph draws an entry whose type is its contract's one input type — read

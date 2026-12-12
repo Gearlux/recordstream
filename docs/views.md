@@ -502,12 +502,14 @@ discovery service finds them without importing the package by hand.
 
 `draws` is asked of an entry's `Field`, never of the record: it reads a shape, a type, the classes — no pixel.
 
-`rendered(view, record, size=(width, height))` is the size rule every reader shares: a drawing whose two axes share a unit
-keeps its shape inside `size`, one in two units (hertz across, seconds down) fills it. `drawn_png(view, record, size=(width, height), shown=None, picture=True)` draws a record by a view as a PNG in the reader's steps —
-`render`, `rgb(view.colormap)`, `tinted`, `outlined` — and answers it with the payload (`Drawn.png`, `Drawn.raster`:
-its axes, its range, every overlay). A drawing whose two axes share a unit keeps its shape inside `size`; one in two
-units fills it. `shown` asks each overlay whether it is drawn; the raster still lists them all. `picture=False`
+`rendered(view, record, size=(width, height))` is the size rule every reader shares: a drawing whose two axes share a
+unit keeps its shape inside `size`, one in two units (hertz across, seconds down) fills it.
+`drawn_png(view, record, size=(width, height), shown=None, picture=True)` draws a record by a view as a PNG in the
+reader's steps — `render`, `rgb(view.colormap)`, `tinted`, `outlined` — and answers it with the payload (`Drawn.png`,
+`Drawn.raster`: its axes, its range, every overlay), at the size `rendered` gives. `shown` asks each overlay whether it
+is drawn; the raster still lists them all. `picture=False`
 draws the overlays shown on black, a picture of the same size: what lies on a spectrogram, without the spectrogram.
+A drawing with no overlay on it is always drawn with its picture: it lists no layer, so nothing could switch it back.
 
 ## What cannot be drawn or described
 

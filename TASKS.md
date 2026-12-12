@@ -124,6 +124,13 @@ Completed items are not archived here — git history is the record.
 - [ ] **Not drawn on a picture: a mask of several planes, uneven mask rows, cells centred on their positions**
   @low — `ImageView` (§44) draws a mask of one plane, its rows even, its cells starting at their positions. Add one
   to the view when a second consumer needs it.
+- [ ] **`views_of` works out the plots on every call** @small @perf — a plot file read costs about 1.8 ms a plot, paid
+  by a reader that wants only the drawing; and a missing plot file raises `ViewError`, which costs the record its
+  drawing. Make the plots lazy or optional, and cache the plot reads by (path, mtime). Done: `views_of(...).drawing`
+  reads no plot file, and a missing plot file leaves the drawing.
+- [ ] **`DrawView` at a recording's own size peaks at about 1.62 GB** @low @perf — at 1e7 samples (the picture itself
+  30 MB) on the embedding fallback path. Add a cap or a refusal if a long-recording source lands there. Done: a
+  recording of 1e7 samples is drawn within a stated bound, or refused in words.
 
 ## Tests
 

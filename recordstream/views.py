@@ -476,13 +476,15 @@ def drawn_png(
             Each box is drawn in its type's colour among ALL the record's sets (``Raster.box_colours``), so a set
             left out changes no other's colours.
         picture: Whether the drawing itself lies under them; ``False`` draws the overlays shown on black, a picture
-            of the same size — what lies on a spectrogram, without the spectrogram.
+            of the same size — what lies on a spectrogram, without the spectrogram. A drawing with no overlay lying
+            on it is always drawn with its picture (it is the one layer, and :func:`layers` lists no tick to switch
+            it back).
     """
     from dataclasses import replace
 
     raster = rendered(view, record, size)
     drawn = replace(raster, overlays=[one for one in raster.overlays if shown is None or shown(one)])
-    if not picture:
+    if not picture and raster.overlays:
         black = np.zeros((*raster.data.shape[:2], 3), dtype=np.uint8)
         drawn = replace(drawn, data=black, kind="picture", low=None, high=None)
     out = io.BytesIO()
