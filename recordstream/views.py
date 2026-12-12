@@ -22,7 +22,8 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from dataclasses import fields as dataclass_fields
 from pathlib import Path
-from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Tuple, Union
+from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from xml.sax.saxutils import escape
 
 import numpy as np
 from confluid import configurable
@@ -35,7 +36,7 @@ from recordstream.exceptions import RecordstreamError
 from recordstream.frames import IDENTITY, FrameMap
 from recordstream.items import Boxes, Mask, Record, is_class_id
 from recordstream.ops.image import Colormap
-from recordstream.payloads import Axis, Overlay, Raster, RasterKind
+from recordstream.payloads import Axis, Overlay, Raster, RasterKind, label_key
 
 logger = get_logger(__name__)
 
@@ -469,6 +470,203 @@ def drawn_png(
     return Drawn(png=out.getvalue(), raster=raster)
 
 
+#: The least a frame of a schematic is drawn wide or high, in drawing units: a hair, never nothing.
+MIN_FRAME_PX: float = 2.0
+
+_SI_PREFIXES = ((1e9, "G"), (1e6, "M"), (1e3, "k"), (1.0, ""), (1e-3, "m"), (1e-6, "µ"), (1e-9, "n"))
+_GREY = "#888888"
+#: How wide a character of a schematic's text is taken to be, a share of its font size: a little wider than a
+#: sans-serif digit, so a text laid out by it never needs more room than it is given.
+_CHAR_EM = 0.6
+
+
+def _text_width(text: str, font: float) -> float:
+    """How wide ``text`` is taken to be at ``font`` (:data:`_CHAR_EM` a character)."""
+    return len(text) * _CHAR_EM * font
+
+
+def _label_lefts(
+    centres: Sequence[float], widths: Sequence[float], low: float, high: float, space: float
+) -> List[float]:
+    """Where each label of a row begins: centred where asked, else moved just far enough that none comes nearer the
+    next than ``space`` and all lie between ``low`` and ``high``."""
+    lefts: List[float] = []
+    edge = low
+    for centre, width in zip(centres, widths):
+        lefts.append(max(centre - width / 2, edge))
+        edge = lefts[-1] + width + space
+    edge = high
+    for at in reversed(range(len(lefts))):
+        lefts[at] = min(lefts[at], edge - widths[at])
+        edge = lefts[at] - space
+    return lefts
+
+
+def span_text(value: float, unit: str) -> str:
+    """A length as text: at most three significant digits, no trailing zeros.
+
+    Any unit but ``px`` and none takes an SI prefix (``2.5 MHz``, ``3 ms``); ``px`` never does (``640 px``), and a
+    value with no unit has no prefix and no space (``0.333``).
+    """
+    rounded = float(f"{value:.3g}")
+    if unit == "":
+        return f"{rounded:g}"
+    if unit == "px" or rounded == 0:
+        return f"{rounded:g} {unit}"
+    factor, prefix = next(((f, p) for f, p in _SI_PREFIXES if abs(rounded) >= f), _SI_PREFIXES[-1])
+    return f"{float(f'{rounded / factor:.3g}'):g} {prefix}{unit}"
+
+
+def _box_places(raster: Raster) -> List[Any]:
+    """Each set of boxes of ``raster`` as ``(name, placed, labels)``, ``placed`` in the raster's axes."""
+    sets = []
+    for overlay in raster.overlays:
+        if overlay.kind != "boxes":
+            continue
+        placed = np.asarray(overlay.placed(), dtype=np.float64).reshape(-1, 4)
+        column = overlay.columns.get("label")
+        labels = [label_key(one) for one in column] if column is not None and len(column) == len(placed) else None
+        sets.append((overlay.name, placed, labels or [None] * len(placed)))
+    return sets
+
+
+def same_frame_and_boxes(one: Raster, other: Raster) -> bool:
+    """Whether two rasters have the same frame and the same boxes in it, whatever their values.
+
+    True when both span the same extent and every set of boxes is placed alike (``np.allclose``).
+    """
+    if not np.allclose(one.extent(), other.extent()):
+        return False
+    sets, others = _box_places(one), _box_places(other)
+    return len(sets) == len(others) and all(
+        a[1].shape == b[1].shape and np.allclose(a[1], b[1]) for a, b in zip(sets, others)
+    )
+
+
+def _frame_sizes(
+    rasters: Sequence[Raster], room: Tuple[float, float], gaps: float
+) -> List[Tuple[float, float, float, float]]:
+    """``(width, height, x scale, y scale)`` of each frame, in drawing units.
+
+    Where every raster shares one x unit and one y unit, the frames share one scale per axis, chosen so the row fits
+    ``room`` less ``gaps``; one scale serves both axes where they are the same unit. Rasters in other units each
+    take a share of the room and a scale of their own.
+    """
+    spans = [(one.extent()[2] - one.extent()[0], one.extent()[3] - one.extent()[1]) for one in rasters]
+    spans = [(x if x > 0 else 1.0, y if y > 0 else 1.0) for x, y in spans]
+    units = {(one.x.unit, one.y.unit) for one in rasters}
+
+    def fit(width: float, height: float, span: Tuple[float, float], square: bool) -> Tuple[float, float]:
+        scales = (width / span[0], height / span[1])
+        return (min(scales), min(scales)) if square else scales
+
+    if len(units) == 1:
+        x_unit, y_unit = next(iter(units))
+        sx, sy = fit(
+            max(room[0] - gaps, 1.0), room[1], (sum(x for x, _ in spans), max(y for _, y in spans)), x_unit == y_unit
+        )
+        scales = [(sx, sy)] * len(rasters)
+    else:
+        each = max(room[0] - gaps, 1.0) / len(rasters)
+        scales = [fit(each, room[1], span, one.x.unit == one.y.unit) for one, span in zip(rasters, spans)]
+    return [(max(x * sx, MIN_FRAME_PX), max(y * sy, MIN_FRAME_PX), sx, sy) for (x, y), (sx, sy) in zip(spans, scales)]
+
+
+def schematic_svg(before: Raster, after: Sequence[Raster], *, more: int = 0, size: Tuple[int, int] = (360, 200)) -> str:
+    """A schematic of rasters as one SVG document: the frames and boxes of ``before`` and of what came ``after`` it,
+    to one scale. Nothing of the values is drawn.
+
+    Frames are laid left to right (``before``, an arrow, then each of ``after``), top-aligned, each as large as its
+    raster's :meth:`Raster.extent`. Where every raster shares one x unit and one y unit the frames share one scale per
+    axis — one for both where the axes are the same unit, so a frame keeps its shape; rasters in other units each
+    take a scale of their own, and the drawing says ``other units`` under the arrow. A frame is never drawn thinner or
+    shorter than :data:`MIN_FRAME_PX`. Each set of boxes is drawn where :meth:`Overlay.placed` puts it, in its
+    :meth:`Raster.box_colours` colour at 0.3 opacity; a mask is not drawn. Under each frame its spans on two lines,
+    across first. A span's text is centred under its frame where it fits; where frames are too narrow for them, the
+    texts move apart just enough, and none leaves the drawing. With ``more``, ``and {more} more`` follows the last
+    frame and the last text under it.
+
+    Args:
+        before: The raster before the step.
+        after: The rasters after it.
+        more: How many records further on are not drawn.
+        size: The ``(width, height)`` of the drawing.
+    """
+    pad, line_h, arrow_w, gap, space, font = 4.0, 11.0, 36.0, 8.0, 4.0, 10.0
+    rasters = [before, *after]
+    said_more = f"and {more} more"
+    tail = gap + _text_width(said_more, font) if more else 0.0
+    gaps = (arrow_w if after else 0.0) + gap * max(len(after) - 1, 0) + tail
+    room = (size[0] - 2 * pad, size[1] - 3 * pad - 2 * line_h)  # two lines of spans under the frames
+    sizes = _frame_sizes(rasters, room, gaps)
+    shared = len({(one.x.unit, one.y.unit) for one in rasters}) == 1
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{size[0]}" height="{size[1]}" '
+        f'viewBox="0 0 {size[0]} {size[1]}" font-family="sans-serif" font-size="{font:g}">'
+    ]
+    spans: List[Tuple[str, str]] = []
+    centres: List[float] = []
+    left = pad
+    for place, (one, (width, height, sx, sy)) in enumerate(zip(rasters, sizes)):
+        if place == 1:
+            middle, top = left + arrow_w / 2, pad + sizes[0][1] / 2
+            parts.append(
+                f'<line x1="{left + 4:.5f}" y1="{top:.5f}" x2="{left + arrow_w - 8:.5f}" y2="{top:.5f}" '
+                f'stroke="{_GREY}" stroke-width="1.5"/>'
+                f'<polygon points="{left + arrow_w - 8:.5f},{top - 4:.5f} {left + arrow_w - 2:.5f},{top:.5f} '
+                f'{left + arrow_w - 8:.5f},{top + 4:.5f}" fill="{_GREY}"/>'
+            )
+            if not shared:  # two lines, so it is no wider than the arrow
+                parts.append(
+                    f'<text text-anchor="middle" fill="{_GREY}" font-size="8">'
+                    f'<tspan x="{middle:.5f}" y="{top + 13:.5f}">other</tspan>'
+                    f'<tspan x="{middle:.5f}" y="{top + 22:.5f}">units</tspan></text>'
+                )
+            left += arrow_w
+        elif place > 1:
+            left += gap
+        parts.append(
+            f'<rect class="frame" x="{left:.5f}" y="{pad:.5f}" width="{width:.5f}" height="{height:.5f}" '
+            f'fill="none" stroke="{_GREY}" stroke-width="1"/>'
+        )
+        colours = one.box_colours([other for other in rasters if other is not one])
+        for name, placed, labels in _box_places(one):
+            for row, label in zip(placed, labels):
+                if not np.all(np.isfinite(row)):
+                    continue
+                xs = np.sort(np.asarray(one.x.cell(row[[0, 2]]))) * abs(one.x.step) * sx
+                ys = np.sort(np.asarray(one.y.cell(row[[1, 3]]))) * abs(one.y.step) * sy
+                red, green, blue = colours[name][label]
+                parts.append(
+                    f'<rect class="box" x="{left + xs[0]:.5f}" y="{pad + ys[0]:.5f}" '
+                    f'width="{xs[1] - xs[0]:.5f}" height="{ys[1] - ys[0]:.5f}" '
+                    f'fill="rgb({red},{green},{blue})" fill-opacity="0.3" stroke="rgb({red},{green},{blue})" '
+                    'stroke-width="0.5"/>'
+                )
+        x_low, y_low, x_high, y_high = one.extent()
+        spans.append((span_text(x_high - x_low, one.x.unit), span_text(y_high - y_low, one.y.unit)))
+        centres.append(left + width / 2)
+        left += width
+    widths = [_text_width(max(lines, key=len), font) for lines in spans]
+    lefts = _label_lefts(centres, widths, pad, size[0] - pad - tail, space)
+    first = pad + max(s[1] for s in sizes) + line_h  # the baseline of the first line
+    for (across, down), start, width in zip(spans, lefts, widths):
+        centre = start + width / 2
+        parts.append(
+            f'<text text-anchor="middle" fill="{_GREY}">'
+            f'<tspan x="{centre:.5f}" y="{first:.5f}">{escape(across)}</tspan>'
+            f'<tspan x="{centre:.5f}" y="{first + line_h:.5f}">{escape(down)}</tspan></text>'
+        )
+    if more:
+        after_all = max(left, lefts[-1] + widths[-1]) + gap
+        parts.append(
+            f'<text x="{after_all:.5f}" y="{max(pad + sizes[0][1] / 2, pad + font):.5f}" text-anchor="start" '
+            f'fill="{_GREY}">{said_more}</text>'
+        )
+    parts.append("</svg>")
+    return "".join(parts)
+
+
 def views_for(fields: Mapping[str, Field]) -> Dict[str, List[type]]:
     """The drawing views each entry allows: ``{entry: [view class, …]}``, entries no view draws left out.
 
@@ -606,6 +804,7 @@ def layer_shown(overlay: Overlay, switched: Mapping[str, bool]) -> bool:
 
 
 __all__ = [
+    "MIN_FRAME_PX",
     "VIEW_CATEGORY",
     "Drawn",
     "HeldPicture",
@@ -616,6 +815,9 @@ __all__ = [
     "describe_views",
     "drawn_png",
     "layer_shown",
+    "same_frame_and_boxes",
+    "schematic_svg",
+    "span_text",
     "plots_for",
     "views_for",
 ]

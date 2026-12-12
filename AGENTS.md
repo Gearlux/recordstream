@@ -22,11 +22,11 @@ A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record m
 | data model | `items.py`, `io.py` (the codec), `dispatch.py`, `transform.py` (`Transform`, `Pipeline`), `algorithm.py`, `frames.py`, `quantity.py`, `exceptions.py`, `_compat.py` |
 | engine | `core/` (`families` → `mapstyle` → `wrappers` → `stream`), `flow/` (`steps` → `parse` → `execute` → `graph`; `subgraph`, `trace`, `picture`; a graph's settings file: `settings`, `yamltext`, `classes`; its model and edits: `document`; a graph on one record: `session`), `compute.py` (kernels, backends, tracks) |
 | ops | `ops/`: `numpy`, `image`, `torch`, `target`, `structure`, `formula`, `formats` (`ReadFile`), `contract`, `predict`, `sink`, `debug`, `crop` (`RandomCropDetection`), `flip` (`FlipDetection`), `augmentations` (the albumentations transforms registered as augmentation steps); composing: `configure`, `enable`, `random_apply`, `parallel`, `derive` |
-| sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `where`, `interleaved`, `repeat`, `identified`, `picked`, `piece` (`PieceSource`), `selected`, `tagged`; `draws.py`; `formats.py` (the file-format registry) |
+| sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `where`, `interleaved`, `repeat`, `identified`, `picked`, `piece` (`PieceSource`), `selected`, `tagged`, `example` (`ExamplePicture`); `draws.py`; `formats.py` (the file-format registry) |
 | storage | `storage/`: `base`, `hdf5`, `zarr`, `directory`, `selected`, `grouped_files`, `query`, `cache`, `derived`, `tags` |
 | batching | `collate.py`, `batch.py` (read-back), `keras.py`, `loaders.py` |
 | boundaries | `projection.py`, `uri.py`, `record_id.py`, `parts.py` (+ `graphs/box.yaml`), `labels.py`, `outputs.py`, `predictions.py` |
-| drawing | `describe.py`, `payloads.py` (`Raster`, `Overlay`, `Series`, `Scatter`, `Table`), `views.py` (`ImageView`), `summaries.py` |
+| drawing | `describe.py`, `payloads.py` (`Raster`, `Overlay`, `Series`, `Scatter`, `Table`), `views.py` (`ImageView`, `schematic_svg`), `summaries.py` |
 | runnables | `runnable.py`, `workflow.py`, `processing.py`, `resources.py`, `cli.py`; `discovery.py`; `mcp_server.py` (`recordstream-mcp`, needs the `mcp` extra) |
 
 `examples/*.py` are executed examples; `notebooks/01 - cat_exploration.ipynb` is the notebook. Docs pages (`docs/`),
@@ -341,6 +341,9 @@ Each is a record of `docs/architecture.md`, by number.
   elements. A rebuilt object is checked once (`checked_on_construction` only where the constructor runs `check()`).
   A `Choice` asks only about the value it picks. `remembered` goes only on a method reading nothing but the
   object's fields and its arguments. `DrawSource`'s settings file is `confluid.dump(settings, qualified=True)`.
+- **An EXAMPLE is a source registered `@configurable(category="source", role="example")`** (`sources/example.py`,
+  `tests/test_example_picture.py`): ONE small record of round numbers, built anew on each read, that a host runs a
+  step on to show what it does. Here `ExamplePicture` (a picture and its boxes); a domain package ships its own kind.
 - **A number with its unit:** a `Grid`'s numbers carry the unit IN the value (`low: 1MHz`), read by
   `parse_quantity`; the units are a closed `Unit` Literal. A graph setting takes one through a `Quantity` node
   (§29, `tests/test_quantity.py`) — never a unit reading inside a step, a confluid spelling or a builder function.
@@ -485,6 +488,10 @@ Usage: [`docs/views.md`](docs/views.md). Say which "view" is meant: a view SOURC
   outlined (`Raster.outlined`). A view's `render` never applies a colormap or a range: the view STATES the colormap its planes are
   meant for (`View.colormap`) and the reader colours with it (`rgb(view.colormap)`); a reader that tints or outlines
   calls these — never a palette, a blend or a box-to-cell reading of its own.
+- **A schematic is drawn from the payload, never from the record (`views.schematic_svg`, `tests/test_schematic.py`):**
+  a frame is what the view's `Raster` spans (`Raster.extent`), a box is where its `Overlay.placed()` puts it, coloured
+  by `Raster.box_colours`; frames share one scale per unit and say their spans (`span_text`). A host draws no frame
+  or box of its own.
 - **The pixels are the one renderer's:** `render(record).rgb(colormap)` is byte for byte `value_to_image(...)`,
   but for the three differences §38 names. Which way an array's planes run is asked in `describe.py` alone
   (`raster_size`, `raster_of`); a change to `ops.image._render_rgb`'s reading is a change to both

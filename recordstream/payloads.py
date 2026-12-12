@@ -28,7 +28,7 @@ agree byte for byte.
 import math
 import zlib
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Literal, Mapping, Optional, Tuple, Union, overload
+from typing import Any, Dict, List, Literal, Mapping, Optional, Sequence, Tuple, Union, overload
 
 import numpy as np
 
@@ -216,7 +216,17 @@ class Raster:
         top = self.high if high is None else float(high)
         return np.array(_apply_colormap(normalize_to_uint8(self.data, bottom, top), colormap))
 
-    def box_colours(self) -> Dict[str, Dict[Any, Tuple[int, int, int]]]:
+    def extent(self) -> Tuple[float, float, float, float]:
+        """What the raster spans in its axes' units: ``(x_low, y_low, x_high, y_high)``.
+
+        Each axis runs from ``start`` to ``start + step * cells``, ordered low to high — an axis that falls spans from
+        its low end too."""
+        height, width = self.data.shape[:2]
+        x_ends = sorted((self.x.start, self.x.start + self.x.step * width))
+        y_ends = sorted((self.y.start, self.y.start + self.y.step * height))
+        return (x_ends[0], y_ends[0], x_ends[1], y_ends[1])
+
+    def box_colours(self, beside: Sequence["Raster"] = ()) -> Dict[str, Dict[Any, Tuple[int, int, int]]]:
         """The colour :meth:`outlined` draws each box in, by its set's name and its label — ONE COLOUR PER TYPE: every
         label a set's boxes hold (:func:`label_key`, in the order first held), a box without one under ``None``.
 
@@ -227,13 +237,19 @@ class Raster:
         - A box without a label is its set's colour, by the set's place among the raster's sets
           (:data:`BOX_COLOURS`).
 
-        A label two sets hold is the same colour in both. A mask has none (:meth:`mask_colours`)."""
+        A label two sets hold is the same colour in both. A mask has none (:meth:`mask_colours`).
+
+        Args:
+            beside: Other rasters drawn together with this one: their names count in the hash collisions, so a name
+                is the same colour in every one of them. Empty, only this raster's names count."""
         sets = [overlay for overlay in self.overlays if overlay.kind == "boxes"]
         held = {overlay.name: _labels_held(overlay) for overlay in sets}
         names = {
             key
-            for overlay in sets
-            for key in held[overlay.name]
+            for one in (self, *beside)
+            for overlay in one.overlays
+            if overlay.kind == "boxes"
+            for key in _labels_held(overlay)
             if isinstance(key, str) and key not in (overlay.classes or [])
         }
         named = _name_colours(names)

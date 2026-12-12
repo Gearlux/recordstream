@@ -805,6 +805,43 @@ stream: !class:recordstream.core.stream.Stream
 - `times: 1` is the source as it is. A `times` below 1, or a source that cannot be indexed, is refused at first
   use.
 
+## An example record (`role="example"`)
+
+An example is a source that holds ONE small record of round numbers, so a host can run a step on it and show what the
+step does. A host lists the examples from the registry and picks the one whose entries fit the dataset in front of it.
+
+```python
+from confluid import get_registry
+
+registry = get_registry()
+examples = [registry.get_class(key) for key in registry.list_classes(category="source", role="example")]
+```
+
+A package registers its own the same way, with `@configurable(category="source", role="example")`:
+
+- It holds one record: `len(source) == 1`, and any other index raises `IndexError`.
+- It builds the record anew on each read, so a step that changes the arrays in place leaves the next read as shipped.
+- It declares its entries with `produces`, as any source does.
+- Its first item is what it is an example of (the picture, then its boxes): a host may leave a later one out for a
+  dataset whose records hold none, never the first.
+- The values are round, so a result can be read off a picture.
+
+`ExamplePicture` is the one here. Its record is a 640 × 480 mid-grey picture under `image` and three boxes under
+`target`, `a`, `b` and `c` (classes 0, 1 and 2), each filled one flat colour in the picture:
+
+| box | `[x0, y0, x1, y1]` |
+|---|---|
+| a | `[64, 48, 224, 208]` |
+| b | `[320, 96, 448, 160]` |
+| c | `[480, 288, 608, 432]` |
+
+```python
+from recordstream.sources import ExamplePicture
+
+record = ExamplePicture()[0]
+record["target"].canvas  # (480, 640)
+```
+
 ## Drawing a generator's settings (`DrawSource`)
 
 A generator — an `Algorithm` with no record inputs whose settings describe one example — gives the

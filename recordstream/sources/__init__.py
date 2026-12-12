@@ -28,6 +28,7 @@ Submodules:
     - recordstream.sources.interleaved: InterleavedSource (every record, its classes taking turns a few at a time)
     - recordstream.sources.draw: DrawSource (a generator's settings drawn anew per record)
     - recordstream.sources.piece: PieceSource (every piece of every picture of a source, side by side, with its boxes)
+    - recordstream.sources.example: ExamplePicture (an example record a host shows a step on)
     - recordstream.sources.selection: FileSelection (the files of several folders, limited the same way everywhere)
 
 ``__all__`` below is load-bearing, not decoration: a visual editor's node bridge scans this
@@ -40,6 +41,7 @@ from recordstream.sources.concat import ConcatSource
 from recordstream.sources.config import ConfigStreamSource
 from recordstream.sources.difference import CompareBy, DifferenceSource
 from recordstream.sources.draw import DrawSource
+from recordstream.sources.example import ExamplePicture
 from recordstream.sources.files import FilesSource
 from recordstream.sources.filter import FilterSource
 from recordstream.sources.grouped import GroupedFilesSource, GroupedSource
@@ -63,6 +65,7 @@ __all__ = [
     "DatasetSplit",
     "DifferenceSource",
     "DrawSource",
+    "ExamplePicture",
     "FileSelection",
     "FilterSource",
     "GroupedFilesSource",
