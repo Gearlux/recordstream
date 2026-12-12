@@ -27,7 +27,7 @@ A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record m
 | batching | `collate.py`, `batch.py` (read-back), `keras.py`, `loaders.py` |
 | boundaries | `projection.py`, `uri.py`, `record_id.py`, `parts.py` (+ `graphs/box.yaml`), `labels.py`, `outputs.py`, `predictions.py` |
 | drawing | `describe.py`, `payloads.py` (`Raster`, `Overlay`, `Series`, `Scatter`, `Table`), `views.py` (`ImageView`, `schematic_svg`), `summaries.py` |
-| runnables | `runnable.py`, `workflow.py`, `processing.py`, `convert.py` (`ConvertFiles`), `resources.py`, `cli.py`; `discovery.py`; `mcp_server.py` (`recordstream-mcp`, needs the `mcp` extra) |
+| runnables | `runnable.py`, `workflow.py`, `processing.py`, `left_out.py` (the records a run leaves out), `convert.py` (`ConvertFiles`), `resources.py`, `cli.py`; `discovery.py`; `mcp_server.py` (`recordstream-mcp`, needs the `mcp` extra) |
 
 `examples/*.py` are executed examples; `notebooks/01 - cat_exploration.ipynb` is the notebook. Docs pages (`docs/`),
 by topic: the record — `record-model`, `algorithm`, `kinds`, `image`, `augmentation`, `configure`; graphs — `graph`,
@@ -58,7 +58,7 @@ Each is a record of `docs/architecture.md`, by number.
 - Ids, parts, stores: §35 record ids · §41 a file under a named root · §40 a box's id · §47 `box_of` · §48 parts
   · §36 `DerivedStore` · §69 `SelectedRecordsSink`, a run that keeps records writes their ids · §43 a kept value is on disk when put · §45 `MadeFrom` · §49 tags.
 - Runnables: §7 `@entrypoint` is the dispatch table · §8a the autograd flag · §28 a dataset run on workers · §32
-  a workflow is planned before it runs · §70 a run writes a dataset in place · §76 a converter that mirrors folders · §64 a run keeps its own status, a graph runs with its settings · §65 `RepeatSource`,
+  a workflow is planned before it runs · §70 a run writes a dataset in place · §76 a converter that mirrors folders · §78 a run leaves out what a step does not fit · §64 a run keeps its own status, a graph runs with its settings · §65 `RepeatSource`,
   an op's `role` · §66 library transforms registered as steps · §67 `PipelineFile`: a flow document on disk as one
   op, a setting read only by `!ref:`; a graph DRAWS its file's steps inside the step with the use's settings
   (`Model.read_only`: that file) and refuses every edit there — the pipeline is changed where it is kept
@@ -438,6 +438,12 @@ Each is a record of `docs/architecture.md`, by number.
   `recordstream run` in a terminal is one such caller (`recordstream/terminal.py`: Enter halves the reserve of a
   paused run; only a terminal's input is read; the pause carries `resume`, the `how` of `set_reserve_request` —
   `tests/test_terminal_resume.py`).
+- **A run leaves out what a step does not fit, and says so (§78, `left_out.py`):** a step that raises `ValueError` or
+  `KeyError`, or makes nothing of a record no filter dropped, ends that branch alone; any other error stops the run,
+  and so does a run nothing fits (`NothingFits`). Only `DatasetProcessor` hands the kernel an `Account`, as an
+  argument — never a global: an op that runs a graph of its own catches its refusals itself. An op never gets a
+  setting that skips a refused record. `RunStatus` keeps the list beside its status file
+  (`tests/test_left_out.py`, `tests/test_processing_left_out.py`, `tests/test_run_status_left_out.py`).
 - **`ConvertFiles` owns only the folder layout and which files a re-run converts (§76, `tests/test_convert.py`):** the
   registry reads, the format named `to` writes (a `WritesFiles`; no default). A re-run skips by the time of the writer's
   `written_last(stem)` against the LISTED file's. Never a case for one format or one domain's entry here: what a format's

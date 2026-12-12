@@ -21,6 +21,11 @@ With ``start`` the run builds only ``source[start:]`` (a :class:`~recordstream.s
 source): a run resumed where its sink stopped, the records before ``start`` never built again. ``start: resume``
 asks the sink where it stopped — its ``resume_index()`` — so the config resumes on its own, whoever runs it.
 
+A record a step does not fit — or one part of it — is left out and the run carries on (:mod:`recordstream.left_out`):
+the listener hears of each one (:meth:`~recordstream.runnable.ProgressReporting.set_left_out_listener`), the log of the
+first ones and of how many. An error of the source or of the sink, and any error that is no refusal, stops the run; so
+does a run nothing fits.
+
 :meth:`DatasetProcessor.plan` says what a run would do without building a record (``recordstream run --dry-run``);
 a source that would have to fetch before it can be counted (:class:`~recordstream.workflow.FetchNeeded`) is not
 fetched, and the plan says what a run would fetch.
@@ -33,6 +38,7 @@ import time
 from collections import deque
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from contextlib import nullcontext
+from dataclasses import replace
 from multiprocessing.reduction import ForkingPickler
 from typing import (
     Any,
@@ -59,16 +65,18 @@ from typing_extensions import Annotated
 
 from recordstream.core import Stream
 from recordstream.core.families import OpInvoker, OpMatcher, _extra_op_families
-from recordstream.core.stream import linear_steps
+from recordstream.core.stream import Noted, linear_steps
 from recordstream.flow import _run_on_graph_worker, _start_graph_worker
 from recordstream.items import Record
+from recordstream.left_out import NOTHING_FITS_AFTER, Account, LeftOut, NothingFits, _with_held, record_said
 from recordstream.ops.parallel import Parallel
 from recordstream.projection import project
-from recordstream.record_id import RECORD_ID, record_ids
+from recordstream.record_id import MAX_WRAPPER_DEPTH, RECORD_ID, record_ids
 from recordstream.resources import RecordCost, WorkerGovernor, gigabytes, measure, read_memory, reserve_for
 from recordstream.runnable import ProgressReporting
 from recordstream.sources.range import RangeSource
 from recordstream.storage.base import Storage
+from recordstream.transform import FilterTransform
 from recordstream.workflow import Check, FetchNeeded, Plan, planning
 
 logger = get_logger(__name__)
@@ -88,6 +96,9 @@ _MONITOR_SECONDS = 0.5
 #: How often a paused run says again that it is paused.
 _PAUSE_WARNING_SECONDS = 60.0
 
+#: How many rows of what a run leaves out the log says as a warning; the others are debug, their number is always said.
+_LEFT_OUT_SAID = 20
+
 #: What a worker process holds besides its ops, set once when it starts (:func:`_start_worker`): the stream's source.
 #: A module global because a process pool's initializer can only leave state behind this way.
 _WORKER: Dict[str, Any] = {}
@@ -102,10 +113,112 @@ def _start_worker(
     _WORKER.update(source=source)
 
 
-def _build(index: int) -> Tuple[List[Record], RecordCost]:
+def _build(index: int) -> Tuple[Tuple[List[Record], Account], RecordCost]:
     """Record ``index`` of the worker's source through its ops — a list, since a 1 -> N op gives several records and a
-    filter none, exactly what the sequential run gives for that record — and what building it took."""
-    return measure(lambda: _run_on_graph_worker(_WORKER["source"][index]))
+    filter none, exactly what the sequential run gives for that record — with the account of what was left out of it,
+    and what building it took. The record is READ outside the account: an error of the source is the run's."""
+
+    def build() -> Tuple[List[Record], Account]:
+        account = Account()
+        return _run_on_graph_worker(_WORKER["source"][index], account), account
+
+    return measure(build)
+
+
+class _StopAsked(Exception):
+    """The run was asked to stop while a record made none: ends the walk, and never leaves this module."""
+
+
+def _hands_on_fewer(source: Any, depth: int = 0) -> bool:
+    """Whether a walk of ``source`` may hand on fewer records than it names: a stream under it holds a filter, so the
+    places the walk counts are not the places of its ids. A view reads its records by place."""
+    if source is None or depth > MAX_WRAPPER_DEPTH or hasattr(type(source), "indices"):
+        return False
+    ops = getattr(source, "ops", None)
+    held = [one for op in ops for one in _with_held(op)] if isinstance(ops, (list, tuple)) else []
+    if any(isinstance(one, FilterTransform) for one in held):
+        return True
+    under = [getattr(source, "source", None), *(getattr(source, "sources", None) or [])]
+    return any(_hands_on_fewer(one, depth + 1) for one in under)
+
+
+class _Tally:
+    """What a run leaves out, record by record as the steps ran them (:data:`~recordstream.core.stream.Noted`): each
+    row named by its record and told to the run's listener, and the run stopped where nothing fits."""
+
+    def __init__(self, host: ProgressReporting, source: Any, start: int) -> None:
+        self._host = host
+        self._source = source  # the run's WHOLE source: a run from a later record names the records of all of it
+        self._start = start
+        self._ids: Optional[List[str]] = None
+        self._first: Optional[LeftOut] = None
+        self._rows = 0
+        self._records = 0  # the records with a row
+        self._made = 0
+        self._written_already = 0
+        self._placed = not _hands_on_fewer(source)
+        self.stopped = False
+
+    def noted(self, place: Optional[int], record: Any, account: Account, made: int) -> None:
+        """Take one record's account in, before the records made of it are written. A record that made none is where
+        the run asks whether to stop: one that made some is asked about once it is written."""
+        self._made += made
+        self._written_already += account.already_written
+        if account.rows:
+            self._left_out(place, record, account)
+        if not made and self._host._stop_requested():
+            self.stopped = True
+            raise _StopAsked
+        none_fits = self._records >= NOTHING_FITS_AFTER and not (self._made or self._written_already)
+        if account.rows and none_fits and not self._host._run_written():
+            raise self._nothing_fits(f"none of the first {self._records} records fits")
+
+    def until_stopped(self, records: Iterable[Any]) -> Iterator[Any]:
+        """``records``, ended where a stop was asked between them."""
+        try:
+            yield from records
+        except _StopAsked:
+            return
+
+    def _left_out(self, place: Optional[int], record: Any, account: Account) -> None:
+        self._records += 1
+        place = None if place is None or not self._placed else self._start + place
+        name = self._name(place, record)
+        for row in account.rows:
+            row = replace(row, record=name, place=place)
+            self._first = self._first or row
+            self._rows += 1
+            line = f"left out: {record_said(row)} — {row.step}: {row.why}"
+            (logger.warning if self._rows <= _LEFT_OUT_SAID else logger.debug)(line)
+            self._host._report_left_out(row, self._source)
+
+    def ended(self, written: int, stopped: bool) -> None:
+        """Say what the run left out; a run that wrote nothing for it fails — one a person ``stopped`` never does, nor
+        a step of a workflow whose steps before it wrote some."""
+        wrote = self._host._run_written(written + self._written_already)
+        if not self._rows:
+            return
+        logger.warning(f"Left out {self._rows} (of {self._records} record(s)); {written} written.")
+        if not (wrote or stopped):
+            count = f"none of the {self._records} records fits" if self._records > 1 else "the one record does not fit"
+            raise self._nothing_fits(count)
+
+    def _nothing_fits(self, count: str) -> NothingFits:
+        first = cast(LeftOut, self._first)
+        return NothingFits(f"{count}, so nothing is written — {record_said(first)}: {first.step}: {first.why}")
+
+    def _name(self, place: Optional[int], record: Any) -> str:
+        """The record's id: the one the source gives the record at ``place``, else the one the record carries."""
+        if place is None:
+            carried = record.get(RECORD_ID) if isinstance(record, dict) else None
+            return carried if isinstance(carried, str) else ""
+        if self._ids is None:
+            try:
+                self._ids = record_ids(self._source)
+            except Exception as unnamed:  # noqa: BLE001 - a source that names no record is named by places alone
+                logger.debug(f"{type(self._source).__name__} names none of its records ({unnamed})")
+                self._ids = []
+        return self._ids[place] if place < len(self._ids) else ""
 
 
 def _stream_total(stream: Stream) -> Optional[int]:
@@ -181,7 +294,9 @@ class DatasetProcessor(ProgressReporting):
 
         # Drive an executor's progress bar (a GUI canvas) per item — independent of the console
         # ``show_progress`` rich bar; a no-op when no progress callback was injected.
-        stream = _within(stream, _start_index(self.start, sink), self.stop)
+        start = _start_index(self.start, sink)
+        tally = _Tally(self, stream.source, start)
+        stream = _within(stream, start, self.stop)
         total = _stream_total(stream)
         desc = self.progress_desc or "DatasetProcessor"
         unfit = ""
@@ -214,17 +329,21 @@ class DatasetProcessor(ProgressReporting):
         records: Iterable[Any] = (
             _walked(stream, reads)
             if reads
-            else stream if workers == 1 else _records_from_workers(stream, workers, self)
+            else (
+                stream.iter_noting(tally.noted)
+                if workers == 1
+                else _records_from_workers(stream, workers, self, tally.noted)
+            )
         )
-        iterator = self._wrap_progress(records, total)
+        iterator = self._wrap_progress(tally.until_stopped(records), total)
         stopped = False  # a caller's stop request, read after each record (ProgressReporting.set_stop_request)
+        count = 0  # the records made
 
         if sink:
             logger.info(f"Streaming data to sink: {sink.__class__.__name__}")
             # Replicates recordstream.core.stream.Stream.to_sink so we can iterate through
             # our progress wrapper while preserving the Storage context + flush.
             sink_ctx: Any = sink if isinstance(sink, Storage) else nullcontext()
-            count = 0
             with sink_ctx:
                 for record in iterator:
                     sink.write(record)
@@ -249,7 +368,9 @@ class DatasetProcessor(ProgressReporting):
             logger.info(f"Processed {len(results)} records.")
 
         self._report_workers(None)  # its last record built: no process builds one any more
-        stopped = stopped or self._stop_requested()  # a stop asked while the run was paused ends the records
+        # a stop asked while the run was paused, or while its records were only left out, ended the records
+        stopped = stopped or tally.stopped or self._stop_requested()
+        tally.ended(count, stopped)
         logger.info("Stopped as asked: what was written is kept." if stopped else "Processing complete.")
 
     def plan(self) -> Plan:
@@ -455,7 +576,7 @@ def _unfit_for_workers(stream: Stream, workers: Union[int, Literal["auto"]]) -> 
 
 
 def _records_from_workers(
-    stream: Stream, workers: Union[int, Literal["auto"]], host: Optional[ProgressReporting] = None
+    stream: Stream, workers: Union[int, Literal["auto"]], host: Optional[ProgressReporting], noted: Noted
 ) -> Iterator[Record]:
     """The stream's records, record ``i`` built as ``source[i]`` through the ops in a spawn worker, yielded in index
     order — what iterating the stream gives, record for record.
@@ -474,6 +595,10 @@ def _records_from_workers(
     (:meth:`~recordstream.runnable.ProgressReporting.set_pause_listener`), asked which reserve to keep
     (:meth:`~recordstream.runnable.ProgressReporting.set_reserve_request` — a lower one lets a paused run go on),
     and asked while paused whether to stop: a paused run that is told to stop ends its records there.
+
+    ``noted`` is told of every record as it is handed on, in index order, with the account its worker kept
+    (:meth:`~recordstream.core.stream.Stream.iter_noting` tells it of the same, the record itself left in the worker).
+    A record left out whole is no measure of what one takes: the next one is measured.
     """
     source = stream.source
     unfit = _unfit_for_workers(stream, workers)
@@ -493,8 +618,9 @@ def _records_from_workers(
         initializer=_start_worker,
         initargs=(source, steps, outputs, _extra_op_families()),
     )
-    waiting: Deque[Tuple[int, "Future[Tuple[List[Record], RecordCost]]"]] = deque()  # handed out, not yet yielded
-    built: Dict[int, List[Record]] = {}  # finished records waiting for the ones before them
+    # handed out, not yet yielded
+    waiting: Deque[Tuple[int, "Future[Tuple[Tuple[List[Record], Account], RecordCost]]"]] = deque()
+    built: Dict[int, Tuple[List[Record], Account]] = {}  # finished records waiting for the ones before them
     told: Optional[int] = None if auto else governor.ceiling  # the count last logged
     logged = False  # whether a measured plan was logged: the first one is news, later moves follow the memory
     holding = False
@@ -508,7 +634,7 @@ def _records_from_workers(
             for index, future in waiting:  # every finished record's cost, as soon as it is known
                 if index not in built and future.done() and future.exception() is None:
                     built[index], cost = future.result()
-                    governor.observe(cost)
+                    _observed(governor, *built[index], cost)
             reading = read_memory(_worker_pids(pool))
             running = sum(not future.done() for _, future in waiting)
             own_reserve = reserve_for(reading.total)
@@ -600,10 +726,11 @@ def _records_from_workers(
             while waiting and waiting[0][1].done():
                 index, future = waiting.popleft()
                 if index in built:
-                    records = built.pop(index)
+                    records, account = built.pop(index)
                 else:  # finished since the costs were read — or failed, and result() raises its error
-                    records, cost = future.result()
-                    governor.observe(cost)
+                    (records, account), cost = future.result()
+                    _observed(governor, records, account, cost)
+                noted(index, None, account, len(records))
                 yield from records
             if waiting and not waiting[0][1].done():
                 # Only the records still building: a wait returns at once when any record it is handed is done, and
@@ -618,6 +745,12 @@ def _records_from_workers(
                 time.sleep(_MONITOR_SECONDS)
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
+
+
+def _observed(governor: WorkerGovernor, records: List[Record], account: Account, cost: RecordCost) -> None:
+    """Let the governor plan by what a record took — not by one left out whole, which ended at the step refusing it."""
+    if records or not account.rows:
+        governor.observe(cost)
 
 
 def _duration(seconds: float) -> str:

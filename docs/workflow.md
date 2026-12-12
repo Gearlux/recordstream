@@ -116,6 +116,7 @@ runnable: !class:recordstream.workflow.RunStatus
 | while it goes, about once a second | `running` | `records` done, `total` |
 | the step waits for the machine (free memory) | `running` | `paused`: the free bytes, the reserve, the record not started, the seconds so far; gone once it goes on |
 | while the step builds records | `running` | `workers`: how many may build at once, how many do, what decided it, the processes started and the machine's cores; at once when the count changes, gone once the last record is built |
+| a record is left out because a step does not fit it | `running` | `left_out`: how many were, here and once the run ended |
 | the step returns | `success` | `records`, `ended` |
 | the step raises | `failed` | `reason`; the error is raised again |
 | the run is asked to stop, or interrupted from the keyboard | `stopped` | `records` so far |
@@ -127,6 +128,44 @@ sink may empty its folder when it opens.
 A run that is killed cannot write, so its file still says `running`. Read the file with `run_status(path)`: it
 answers `interrupted`, with a `reason`, when the process that wrote `running` no longer runs on this machine (`{}`
 for no file). A second run on the same file is refused while the first one's process lives.
+
+### The list of what a run left out
+
+A `DatasetProcessor` carries on past a record a step does not fit
+([runnable.md](runnable.md#what-a-run-leaves-out)). `RunStatus` keeps which ones, beside its file:
+
+```
+/data/derived/drones-v1.run.json                    the status: "left_out": 2
+/data/derived/drones-v1.left-out/left_out.jsonl     a line per record, or part of one
+/data/derived/drones-v1.left-out/1/selected.yaml    those records, as a dataset
+```
+
+```
+{"step": "AtMostFour", "why": "the part lasts 5 s", "part": [2], "record": "$DATA_ROOT#day1/b.wav", "place": 1}
+{"step": "CutInThree", "why": "it makes no record of this one", "part": [], "record": "$DATA_ROOT#day1/c.wav", "place": 2}
+```
+
+```python
+from recordstream.left_out import left_out_folder, read_left_out, record_said
+from recordstream.sources import SelectedRecordsSource
+
+folder = left_out_folder("/data/derived/drones-v1.run.json")
+[record_said(row) for row in read_left_out(folder)]         # ['day1/b.wav, part 2', 'day1/c.wav']
+len(SelectedRecordsSource(folder=str(folder)))              # 2: b.wav and c.wav, whole, read from the run's source
+```
+
+- A line is on disk as soon as the record is left out, so a run that fails, is stopped or is killed leaves its list.
+  The `selected.yaml` files are written when the run ends, failed and stopped runs included.
+- A record is in the dataset once, however many of its parts, or copies of it, were left out.
+- `selected.yaml` names the dataset itself, not the split or the selection the run read it through: labelling a record
+  may move it out of those, never out of the list.
+- A run that reads several sources (a `Sequence` writing the parts of a split) writes a folder per source, `1`, `2`, …;
+  `SelectedRecordsSource` reads them end to end.
+- The next run on the same status file replaces the list, and removes it when it leaves nothing out. Any other file
+  in the folder stays. `forget_left_out(folder)` deletes the list the same way.
+- A list that cannot be written is one warning; the run goes on.
+
+Pins: `tests/test_run_status_left_out.py`.
 
 The conditions say what they check: `EnvSet(name)` (an environment variable is set), `FreeSpace(path, gigabytes)`
 (measured on the nearest folder that exists, so `path` may be the folder a run will make), `HasFiles(path,

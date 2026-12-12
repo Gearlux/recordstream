@@ -200,6 +200,9 @@ Orthogonal to entry points, a runnable may inherit two stateless mixins:
   `reason` for a run built in its own process), `processes` (the worker processes started), `cores` (the
   machine's) and, once a record was measured, `record_cores` — whenever one of them changes, and with `None` once
   the last record is built. The workflow classes hand it to the step they run too.
+  A run that leaves records out because a step does not fit them says which: `set_left_out_listener(told)` is called
+  with a `LeftOut` per record, or per part of one, and the source the record is of
+  ([What a run leaves out](#what-a-run-leaves-out)). The workflow classes hand it to the step they run too.
 
 Pins: `tests/test_runnable.py` / `tests/test_entrypoint.py` / `tests/test_stop_request.py`.
 
@@ -393,6 +396,65 @@ runnable: !class:recordstream.processing.DatasetProcessor
 one past the end builds to the end. `null` (the default) builds to the source's end. The source must be indexable, as
 for `start`. The plan says it: `stop` beside `start`, and `to_build` counts only the records before it. Pins:
 `tests/test_processing_stop.py`.
+
+### What a run leaves out
+
+A step that cannot handle a record refuses it, by raising `ValueError` or `KeyError` with the reason. Iterating a
+`Stream`, `stream[i]`, a training and a preview stop there. A `DatasetProcessor` carries on: it leaves that record
+out, writes the others and says what it left out.
+
+```python
+from recordstream import ExpandTransform, Stream
+from recordstream.processing import DatasetProcessor
+
+class CutInThree(ExpandTransform):                  # one recording -> its parts
+    def expand(self, record):
+        return [{"seconds": seconds} for seconds in record["parts"]]
+
+class AtMostFour:
+    def __call__(self, record):
+        if record["seconds"] > 4:
+            raise ValueError(f"AtMostFour: the part lasts {record['seconds']} s")
+        return record
+
+recordings = [{"parts": [1]}, {"parts": [1, 5, 2]}, {"parts": []}]
+run = DatasetProcessor(stream=Stream(source=recordings, ops=[CutInThree(), AtMostFour()]), sink=sink)
+run.set_left_out_listener(lambda row, source: print(row))
+run.run()
+# written: 1 s, 1 s, 2 s
+# LeftOut(step='AtMostFour', why='the part lasts 5 s', part=(2,), record='#1', place=1)
+# LeftOut(step='CutInThree', why='it makes no record of this one', part=(), record='#2', place=2)
+```
+
+- **Only the part that does not fit is left out.** Part 2 of the second recording is missing; its parts 1 and 3 are
+  written. `part` counts from 1, a number per step that made several.
+- **A step that makes nothing of a record is listed too** — unless a filter dropped it. `FilterOp`, or any
+  `FilterTransform`, keeps or drops on purpose: what it drops is no row.
+- `record` is the record's id in the source of the run (its place, where the source names none), `place` where it
+  lies in it, from 0. Both are empty where they cannot be told: a source whose own stream filters its records hands on
+  fewer than it names. `recordstream.left_out.record_said(row)` is the record as a person reads it:
+  `captures/a.png, part 2`.
+- The log says the first 20 rows as warnings, and at the end how many there were:
+  `Left out 2 (of 2 record(s)); 3 written.`
+- With workers the rows are the same, in the same order.
+- The stop question is asked after a record that made nothing too, so a run that only leaves records out can be stopped.
+
+**The run still stops** for anything that is no refusal:
+
+| What happens | The run |
+|---|---|
+| a step raises another error (`TypeError`, `OSError`, `MemoryError`, …) | stops with that error |
+| the source cannot read a record, the sink cannot write one | stops with that error |
+| an op that sees the whole stream (`Parallel`) raises | stops: its own loop over the records has ended |
+| the first 100 records are all left out and none was made | `NothingFits: none of the first 100 records fits …` |
+| the run ends, left records out and wrote nothing | `NothingFits` — not when `SkipDone` skipped some as written already, nor when a person stopped the run, nor in a `Sequence` whose steps before it wrote records |
+
+`NothingFits` names the first record left out, its step and its words: a setting is wrong then, not a record.
+
+No step needs a setting for this, and none should get one: a step says what it cannot do, the run decides what that
+means. A run under a `RunStatus` keeps the list in files
+([workflow.md](workflow.md#the-list-of-what-a-run-left-out)). Pins: `tests/test_left_out.py`,
+`tests/test_processing_left_out.py`. Rationale: [architecture.md](architecture.md) §78.
 
 ### What a run would do: `plan()`
 

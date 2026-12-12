@@ -88,6 +88,7 @@ from loggair import get_logger
 from typing_extensions import Annotated
 
 from recordstream.exceptions import RecordstreamError
+from recordstream.left_out import LeftOut, LeftOutList, forget_left_out, left_out_folder
 from recordstream.runnable import ProgressReporting, TorchRunner
 
 logger = get_logger(__name__)
@@ -346,6 +347,8 @@ def _run(
     host: Any = None,
     pause_listener: Any = None,
     workers_listener: Any = None,
+    left_out_listener: Any = None,
+    written_request: Any = None,
 ) -> None:
     """Flow ``runnable`` (if deferred) and call its ``run()``; ``None`` is a no-op.
 
@@ -354,10 +357,13 @@ def _run(
     first, so a canvas progress bar tracks whichever runnable is executing inside the workflow
     (the combinator itself has no loop to report from). ``stop_request`` — the question the combinator was handed
     (:meth:`ProgressReporting.set_stop_request`) — is forwarded the same way, so the step that is running is the one
-    asked to stop. ``host`` is the combinator itself: who it tells of a pause, the reserve it is asked and who it
-    tells of its workers (:meth:`ProgressReporting.set_pause_listener`, :meth:`ProgressReporting.set_reserve_request`,
-    :meth:`ProgressReporting.set_workers_listener`) are forwarded too; ``pause_listener`` and ``workers_listener`` are
-    told in place of the host's (a combinator that listens itself, then tells its own).
+    asked to stop. ``host`` is the combinator itself: who it tells of a pause, the reserve it is asked, who it
+    tells of its workers and of a record left out (:meth:`ProgressReporting.set_pause_listener`,
+    :meth:`ProgressReporting.set_reserve_request`, :meth:`ProgressReporting.set_workers_listener`,
+    :meth:`ProgressReporting.set_left_out_listener`), and how many records the run wrote
+    (:meth:`ProgressReporting.set_written_request`), are forwarded too; ``pause_listener``, ``workers_listener``,
+    ``left_out_listener`` and ``written_request`` take the place of the host's (a combinator that listens itself, then
+    tells its own).
     """
     runnable = _resolve(runnable)
     if runnable is None:
@@ -373,11 +379,18 @@ def _run(
         asker = getattr(runnable, "set_stop_request", None)
         if callable(asker):
             asker(stop_request)
-    own = {"set_pause_listener": pause_listener, "set_workers_listener": workers_listener}
+    own = {
+        "set_pause_listener": pause_listener,
+        "set_workers_listener": workers_listener,
+        "set_left_out_listener": left_out_listener,
+        "set_written_request": written_request,
+    }
     for hook, held in (
         ("set_pause_listener", "_pause_listener"),
         ("set_reserve_request", "_reserve_request"),
         ("set_workers_listener", "_workers_listener"),
+        ("set_left_out_listener", "_left_out_listener"),
+        ("set_written_request", "_written_request"),
     ):
         value = getattr(host, held, None)
         if own.get(hook) is not None:
@@ -429,11 +442,18 @@ class Sequence(TorchRunner, ProgressReporting):
         for index, plan in enumerate(plans, start=1):
             if plan.checked_first and plan.would_stop:
                 raise RequirementNotMet(f"[{index}/{total}] {plan.title}: {plan.first_failure}")
+        steps_wrote = 0
+
+        def written(count: int) -> int:
+            nonlocal steps_wrote
+            steps_wrote += count
+            return steps_wrote if self._written_request is None else self._written_request(count)
+
         for index, step in enumerate(selected, start=1):
             logger.info(f"Sequence step {index}/{total}: {plans[index - 1].title}")
             if self._step_listener is not None:
                 self._step_listener(index, total, plans[index - 1].title)
-            _run(step, self._progress_callback, self._stop_request, self)
+            _run(step, self._progress_callback, self._stop_request, self, written_request=written)
             if self._stop_requested():
                 logger.info(f"Sequence stopped as asked after step {index}/{total}.")
                 break
@@ -1242,7 +1262,9 @@ class RunStatus(TorchRunner, ProgressReporting):
     bytes, the reserve, the record not started and the seconds so far), gone once it goes on; while its step builds
     records, ``workers`` — what the step told of the processes it builds them in
     (:data:`~recordstream.runnable.WorkersListener`: how many may build at once, how many do, what decided it), gone
-    once it built its last record. It is written when the run
+    once it built its last record; and, once a record is left out because a step does not fit it, ``left_out``, how
+    many were. WHICH ones are kept beside the file, in ``<name>.left-out`` for ``<name>.run.json``
+    (:class:`~recordstream.left_out.LeftOutList`): a run replaces the list of the run before. It is written when the run
     starts, about once a second while it goes, and when it ends; a step that raises is ``failed`` and its error is
     raised again. A run that is killed leaves ``running``: :func:`run_status` reads that as ``interrupted``. A second
     run on the same file is refused while the first one's process lives. Keep the file beside the folder the run
@@ -1351,13 +1373,28 @@ class RunStatus(TorchRunner, ProgressReporting):
                     logger.debug(f"RunStatus: {file} could not be written", exc_info=True)
             self._report_workers(workers)
 
+        def left_out(row: LeftOut, source: Any) -> None:
+            listed.add(row, source)
+            said["left_out"] = said.get("left_out", 0) + 1
+            if said["left_out"] == 1 or time.monotonic() - written[0] >= _STATUS_EVERY:
+                try:
+                    keep()
+                except OSError:
+                    logger.debug(f"RunStatus: {file} could not be written", exc_info=True)
+            self._report_left_out(row, source)
+
         self.step = _resolve(self.step)
         listened = getattr(self.step, "set_step_listener", None)
         if callable(listened):  # a Sequence: each of its steps is counted on its own
             listened(lambda index, total, title: counts.append(0))
+        listed = LeftOutList(left_out_folder(file))
+        forget_left_out(listed.folder)
         keep()
         try:
-            _run(self.step, report, self._stop_request, self, paused, workers_told)
+            try:
+                _run(self.step, report, self._stop_request, self, paused, workers_told, left_out)
+            finally:
+                listed.close()  # before the file says the run ended: a reader told so finds the list whole
         except KeyboardInterrupt:
             said.pop("paused", None)
             said.pop("workers", None)

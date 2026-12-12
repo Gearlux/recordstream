@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- **A dataset run carries on past a record a step does not fit.** `DatasetProcessor` leaves out the record, or the
+  part of one, a step refuses (`ValueError`, `KeyError`) or makes nothing of, and writes the others; it stopped
+  before. The log says what was left out; it stops when nothing fits (`NothingFits`). Iterating a `Stream`,
+  `stream[i]` and a training raise as before ([docs/runnable.md](docs/runnable.md#what-a-run-leaves-out)).
 - **A pipeline file means as a step what it means alone.** `PipelineFile` hands the whole file, with the use's
   settings in place of its values, to confluid: a setting now reaches every step with a parameter of its name, as
   under `recordstream run`, not only the steps that read it by `!ref:` ([docs/graph.md](docs/graph.md)).
@@ -32,6 +36,10 @@ All notable changes to this project are documented here. The format follows
   `Stream` holding one has no length and no index: `len(stream)` answered the source's count, twelve for twelve records
   joined into one. Its records are not named by the source's, and `read_record` walks the stream for one
   ([docs/kinds.md](docs/kinds.md#n1-joining-ops)).
+- **The list of what a run left out.** `recordstream.left_out`: a `LeftOut` per record or part of one — its id, the
+  step and the step's words. `ProgressReporting.set_left_out_listener` tells who listens; a `RunStatus` keeps the list
+  beside its status file, in `<name>.left-out/`, where `SelectedRecordsSource` reads those records as a dataset
+  ([docs/workflow.md](docs/workflow.md#the-list-of-what-a-run-left-out)).
 - **An example record, and a schematic of records.** A source registered `role="example"` holds one small record of
   round numbers that a host runs a step on to show what it does; `ExamplePicture` is the picture with boxes
   ([docs/sources.md](docs/sources.md)). `views.schematic_svg` draws the frames and boxes of records to one scale

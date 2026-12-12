@@ -250,6 +250,7 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 |---|---|---|
 | a `bind` to a parameter the op does not have | sets the attribute | refused, naming the step and the bind |
 | a `bind` to an entry the step's record lacks | a bare `KeyError` | refused, naming the step and the record's keys |
+| a step refusing a record of a dataset run | the run's account of the record notes it, and that branch alone ends ([runnable.md](runnable.md#what-a-run-leaves-out)) | none: the crate runs one record, and the refusal is its answer |
 | a branch reading a step a second time | a deep copy of the record | a copy that shares the arrays and the items |
 | a graph file | a `flow:` document, a `Stream`, subgraphs, `compute:` tracks | a `flow:` document or a `Stream`, subgraphs in either; a `compute:` key is refused |
 | a pipeline file used as one op (`PipelineFile`) | read on first use, its settings put where a `!ref:` names them | none: the crate registers no `PipelineFile` |

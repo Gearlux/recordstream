@@ -326,6 +326,12 @@ runs once per child over its own shallow copy of the step environment, depth-fir
 order matches the nested-loop intuition. Such a pipeline is ITERABLE-ONLY: `__len__`/`__getitem__`
 raise, because the expanded index map is unknowable up front.
 
+A step that refuses one of the children raises, and iterating stops there. A run that writes
+(`DatasetProcessor`) leaves out that child alone and runs its siblings
+([runnable.md](runnable.md#what-a-run-leaves-out)). A subgraph or a pipeline file used as a step
+runs its inner steps under the same rule: a child one of THEM refuses is left out alone, and the
+row names the inner step.
+
 ## Reattach an ops-only YAML (`Stream.from_ops_yaml`)
 
 A `{ops: [!class:…()]}` document — e.g. one exported by a visual editor — can be attached to any

@@ -4244,3 +4244,64 @@ by_class: !class:recordstream.sources.interleaved.InterleavedSource
 `tests/test_ordered_source.py`, `tests/test_picked_source.py`,
 `tests/test_selected_records.py::TestTheOrderARunWroteItsRecordsIn`. Usage:
 [sources.md](sources.md#a-random-order-randomordersource).
+
+## 78. A run leaves out what a step does not fit (`recordstream.left_out`)
+
+**Context.** Two steps that cannot handle a record ended a run in two ways, and neither said which record. A step that
+raises stopped the whole run at that record: four good records of five were not written. A step that makes several
+records and made none of it dropped the record in silence: the run ended as a success with four of five. A setting per
+step (*refuse or skip*) had begun to appear on single ops, each wording it its own way, and it made the first case as
+silent as the second.
+
+**Decision.**
+
+- A step refuses a record by raising `ValueError` or `KeyError` — what every op here already raises for a record it
+  cannot handle — or by making nothing of it. What that MEANS is decided by who runs the steps, never by the step.
+- The kernel takes an optional `Account` of ONE source record (`run_steps_multi(..., account=)`). Without one it
+  raises, as before. With one it notes a `LeftOut` (step, words, which part) and ends that branch alone. The account is
+  an ARGUMENT on both routes of the kernel and into a subgraph's inside, so it reaches exactly the steps of the run.
+- `DatasetProcessor` alone hands one in, per record, in its own process and on workers; the rows are named by the
+  processor's WHOLE source, so a run that starts at record 300 names the same record a whole run names.
+- A record is read, and written, outside the account: an error there is the machine's or the dataset's, not a record a
+  step does not fit. An op that sees the whole stream is outside it too: the generator that raised has ended, and the
+  records after it would be lost unsaid.
+- What a `FilterTransform` drops is no row: dropping is its work. A wrapper holding a filter counts as one.
+- A run stops where nothing fits: after 100 records left out with none made, or at its end with nothing written. The
+  list would be the whole dataset, and the cause is a setting. In a `Sequence` what the steps before it wrote counts
+  (`set_written_request`): a held-out part of one record that does not fit fails no run whose train part is written.
+- The list lies beside the status file, not in the folder the run writes: a sink may empty that folder, and a reader of
+  the records would find files that are none. It is written by `RunStatus`, which already says how the run went.
+- The records are kept as ids and the source they name, in the form `SelectedRecordsSink` writes: what was left out is
+  itself a dataset, read by the class that reads any other choice of records. The source is the one UNDER the views
+  that only keep, order or repeat records: a selection by class goes by what labelling the record changes.
+
+Rejected: a *skip* setting on each op — one more setting per op, forgotten on the next op, and silent. Rejected: trying
+every record before a run — it builds each one twice, or asks every op for a second method. Rejected: a context variable
+holding the account — an op running a graph of its own (a mixture retrying a draw) catches its refusals itself, and
+would find them taken away. Rejected: catching every `Exception` — a full disk or a typing mistake in an op is not a
+record that does not fit.
+
+**Consequences.**
+
+- An op keeps one duty: raise `ValueError` or `KeyError`, with words a person can act on. The words are shown as they
+  are, without the op's name in front.
+- An op that raises one of the two for something else — a setting that is wrong for every record — has its records left
+  out, and the run stops after 100 of them instead of one.
+- The cost is one `try` per step: a chain of 23 steps that do nothing takes 37.9 µs a record with an account and
+  36.4 µs without one.
+- A source that cannot name its records gives places, which hold only while its records and their order stay.
+
+**Example.** Three recordings, cut into parts of which one is too long:
+
+```
+source      b.wav          -> part 1 (1 s)   part 2 (5 s)   part 3 (2 s)
+AtMostFour                    kept           refused        kept
+written     2 records
+the list    {"step": "AtMostFour", "why": "the part lasts 5 s", "part": [2], "record": "$DATA_ROOT#b.wav", "place": 1}
+```
+
+**What you may change.** The number 100, the words, what a row holds beside its five fields. What must hold: no account
+means the kernel raises; a branch ends alone; the rows of a run are the same with any number of workers; an op gets no
+setting about it; the two refusals stay the only ones. Pins: `tests/test_left_out.py`,
+`tests/test_processing_left_out.py`, `tests/test_run_status_left_out.py`. Usage:
+[runnable.md](runnable.md#what-a-run-leaves-out), [workflow.md](workflow.md#the-list-of-what-a-run-left-out).

@@ -37,9 +37,12 @@ table rather than a description of one kept in sync by hand. Straightforward wor
 example (the class + the exact introspector outputs): ``docs/runnable.md``.
 """
 
-from typing import Any, Callable, Dict, List, Literal, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Literal, Mapping, Optional
 
 from loggair import get_logger
+
+if TYPE_CHECKING:
+    from recordstream.left_out import LeftOut
 
 logger = get_logger(__name__)
 
@@ -71,6 +74,14 @@ PauseListener = Callable[[Optional[Mapping[str, Any]]], None]
 #: ``record_cores`` (the most cores one record kept busy) — told again whenever one of them changes, and ``None``
 #: once the run built its last record.
 WorkersListener = Callable[[Optional[Mapping[str, Any]]], None]
+
+#: What a caller is told of each record, or part of one, a run leaves out because a step does not fit it: the row
+#: (:class:`~recordstream.left_out.LeftOut`) and the source its record is of.
+LeftOutListener = Callable[["LeftOut", Any], None]
+
+#: The question a workflow hands each of its steps: told how many more records the step wrote, it answers how many the
+#: whole run has written — so a step whose records all were left out fails only where nothing was written before it.
+WrittenRequest = Callable[[int], int]
 
 #: The question a caller hands a run whose memory reserve it may lower: ``() -> Optional[int]``, the free bytes the
 #: run must leave the machine, ``None`` for the run's own reserve.
@@ -205,6 +216,40 @@ class ProgressReporting:
         except Exception:  # noqa: BLE001 - telling of the workers must never break the run
             logger.debug("workers listener raised; ignoring", exc_info=True)
 
+    #: Set by the executor via :meth:`set_left_out_listener`; ``None`` ⇒ nobody is told of a record left out (the log
+    #: says the first ones, and how many).
+    _left_out_listener: Optional[LeftOutListener] = None
+
+    def set_left_out_listener(self, listener: Optional[LeftOutListener]) -> None:
+        """Hand the run (or clear, with ``None``) who it tells of each record a step does not fit, as it leaves it
+        out, in the order of the source (:data:`LeftOutListener`). Idempotent."""
+        self._left_out_listener = listener
+
+    def _report_left_out(self, row: "LeftOut", source: Any) -> None:
+        """Tell the injected listener of a record of ``source`` left out; no-op when unset.
+
+        Never raises — a broken listener must never break the run."""
+        listener = self._left_out_listener
+        if listener is None:
+            return
+        try:
+            listener(row, source)
+        except Exception:  # noqa: BLE001 - telling of a record left out must never break the run
+            logger.debug("left-out listener raised; ignoring", exc_info=True)
+
+    #: Set by a workflow via :meth:`set_written_request`; ``None`` ⇒ the run is no step of one.
+    _written_request: Optional[WrittenRequest] = None
+
+    def set_written_request(self, request: Optional[WrittenRequest]) -> None:
+        """Hand the run (or clear, with ``None``) the question a workflow's step asks at its end: "how many records
+        has the whole run written?", told how many this step wrote (:data:`WrittenRequest`). Idempotent."""
+        self._written_request = request
+
+    def _run_written(self, written: int = 0) -> int:
+        """How many records the whole run has written, these ``written`` among them; on its own, ``written``."""
+        request = self._written_request
+        return written if request is None else request(written)
+
     #: Set by the executor via :meth:`set_reserve_request`; ``None`` ⇒ the run keeps its own memory reserve.
     _reserve_request: Optional[ReserveRequest] = None
     #: How the one who answers the reserve question resumes a paused run, as handed in with it; ``None`` ⇒ unsaid.
@@ -334,6 +379,7 @@ def run_entrypoint(runnable: object, task: str) -> Any:
 
 
 __all__ = [
+    "LeftOutListener",
     "PauseListener",
     "ProgressCallback",
     "ProgressReporting",
@@ -341,6 +387,7 @@ __all__ = [
     "RunnableTask",
     "TorchRunner",
     "WorkersListener",
+    "WrittenRequest",
     "entrypoint",
     "entrypoint_tasks",
     "run_entrypoint",

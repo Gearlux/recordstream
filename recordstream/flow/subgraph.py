@@ -51,6 +51,7 @@ from recordstream.flow.execute import _result_readers, run_steps, run_steps_mult
 from recordstream.flow.parse import parse_flow
 from recordstream.flow.steps import RESERVED_STEP_KEYS, FlowStep, StepReferenceError, _declaration
 from recordstream.items import Record
+from recordstream.left_out import Account
 from recordstream.transform import ExpandTransform
 
 #: The reader accounting the kernel takes (see :func:`recordstream.flow.execute._result_readers`).
@@ -205,6 +206,15 @@ class Subgraph(ExpandTransform):
         dropped it) — what a subclass running its inside once per channel calls; an expanding inner op raises here."""
         steps, output = self._ensure()
         return run_steps(record, steps, output, self.readers)
+
+    def _run_noting(self, record: Record, account: Account) -> Optional[List[Record]]:
+        """Run the inner steps on ``record`` under the ``account`` of the run around it, so a part an inner step does
+        not fit is left out alone, by that step's name. ``None`` for a class with a call of its own (it runs the inside
+        its own way, and is one step to the run): nothing was run, the caller calls it as any op."""
+        if type(self).__call__ is not Subgraph.__call__ or type(self).expand is not Subgraph.expand:
+            return None
+        steps, output = self._ensure()
+        return run_steps_multi(record, steps, output, self.readers, account)
 
     # -- what the inside declares, read off the inner ops (never written twice) --------------------
 

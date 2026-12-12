@@ -21,7 +21,21 @@ import concurrent.futures
 import multiprocessing
 from collections import deque
 from contextlib import nullcontext
-from typing import Any, Callable, Collection, Iterable, Iterator, List, Optional, Sequence, Set, Tuple, Union, cast
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    List,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+    Union,
+    cast,
+)
 
 from confluid import configurable
 from confluid import load as _confluid_load
@@ -34,7 +48,31 @@ from recordstream.core.wrappers import FilterOp, WrappedOp
 from recordstream.items import Record
 from recordstream.transform import JoinTransform
 
+if TYPE_CHECKING:
+    from recordstream.left_out import Account
+
 logger = get_logger(__name__)
+
+#: Who :meth:`Stream.iter_noting` tells of each record it ran: the record's place in the source (``None`` after an op
+#: that sees the whole stream: what it hands on has no place there), the record given to the steps, its account, and
+#: how many records the steps made of it.
+Noted = Callable[[Optional[int], Any, "Account", int], None]
+
+
+def _run_noted(
+    record: Any, steps: List[Any], outputs: str, readers: Any, noted: Optional[Noted], place: Optional[int]
+) -> List[Record]:
+    """The records ``steps`` make of ``record`` — under an account of its own, told to ``noted``, where one listens."""
+    from recordstream.flow import run_steps_multi
+
+    if noted is None:
+        return run_steps_multi(record, steps, outputs, readers)
+    from recordstream.left_out import Account
+
+    account = Account()
+    made = run_steps_multi(record, steps, outputs, readers, account)
+    noted(place, record, account, len(made))
+    return made
 
 
 def _describe_deferred_source(source: Any) -> str:
@@ -380,7 +418,22 @@ class Stream:
         else:
             yield from it
 
-    def _iter_streamed(self) -> Iterator[Record]:
+    def iter_noting(self, noted: Noted) -> Iterator[Record]:
+        """The records iterating gives, but a step that does not fit a record — it raises a refusal, or makes nothing
+        of it — ends that record, or that part of one, alone: ``noted`` is told of EVERY record run, with its
+        :class:`~recordstream.left_out.Account`, before the records made of it are handed on. An error ``noted``
+        raises ends the iteration.
+
+        An op that sees the whole stream is not under an account: one that raises has ended. Nor is a stream that
+        batches its records or runs workers of its own: it iterates as it always does, and ``noted`` hears nothing."""
+        if self._chunk_size > 0 or self._workers > 1:
+            yield from self
+        elif any(hasattr(op, "stream") and callable(op.stream) for op in self.ops):
+            yield from self._iter_streamed(noted)
+        else:
+            yield from self._iter_sequential(noted)
+
+    def _iter_streamed(self, noted: Optional[Noted] = None) -> Iterator[Record]:
         """Mixed per-record / stream-level op chain (a stream-level op exposes ``.stream``).
 
         A stream-level op (``Parallel``) sees the WHOLE stream rather than one record, so it
@@ -389,42 +442,47 @@ class Stream:
         records: the per-record Context they used to be paired with is gone, and with it the
         "cells cannot cross a stream-op boundary" restriction that pairing imposed.
         """
-        from recordstream.flow import run_steps_multi
-
         source = self._guard_live_source()
         if source is None:
             return
         _check_ops_materialized(self.ops)
-        # Compile every per-record member NOW, each under its own index in `ops` — a subgraph member is
-        # opened here, so a mistake in it is refused before the first record and names the right member.
-        compiled = {
-            i: linear_steps([op], offset=i)
-            for i, op in enumerate(self.ops)
-            if not (hasattr(op, "stream") and callable(op.stream))
-        }
+        # Compile every run of per-record members NOW, under the index its first one has in `ops` — a subgraph member
+        # is opened here, so a mistake in it is refused before the first record and names the right member.
+        chain: List[Any] = []  # in order: an op that sees the whole stream, or the (steps, outputs) of a run between
+        start = 0
+        for i, op in enumerate([*self.ops, None]):
+            whole = op is not None and hasattr(op, "stream") and callable(op.stream)
+            if op is not None and not whole:
+                continue
+            if i > start:
+                chain.append(linear_steps(self.ops[start:i], offset=start))
+            if whole:
+                chain.append(op)
+            start = i + 1
 
         def per_record(
-            stream: Iterator[Optional[Record]], steps: List[Any], outputs: str
+            stream: Iterator[Optional[Record]], steps: List[Any], outputs: str, placed: bool
         ) -> Iterator[Optional[Record]]:
-            for record in stream:
+            for place, record in enumerate(stream):
                 if record is None:
                     continue
-                yield from run_steps_multi(record, steps, outputs)
+                yield from _run_noted(record, steps, outputs, None, noted, place if placed else None)
 
         carried: Iterator[Optional[Record]] = iter(source)
-        for i, op in enumerate(self.ops):
-            if i in compiled:
-                carried = per_record(carried, *compiled[i])
+        for i, link in enumerate(chain):
+            if isinstance(link, tuple):
+                steps, outputs = link
+                carried = per_record(carried, steps, outputs, placed=i == 0)
             else:
-                carried = op.stream(carried)
+                carried = link.stream(carried)
 
         for record in carried:
             if record is not None:
                 yield record
 
-    def _iter_sequential(self) -> Iterator[Record]:
+    def _iter_sequential(self, noted: Optional[Noted] = None) -> Iterator[Record]:
         """Standard single-threaded execution — the flat op list run as a linear step graph."""
-        from recordstream.flow import _result_readers, run_steps_multi
+        from recordstream.flow import _result_readers
 
         source = self._guard_live_source()
         if source is None:
@@ -433,8 +491,8 @@ class Stream:
         # Compile + analyse ONCE per iteration, never per record (see run_steps_multi).
         steps, outputs = linear_steps(self.ops)
         readers = _result_readers(steps, outputs)
-        for item in source:
-            yield from run_steps_multi(item, steps, outputs, readers)
+        for place, item in enumerate(source):
+            yield from _run_noted(item, steps, outputs, readers, noted, place)
 
     def _iter_parallel(self) -> Iterator[Record]:
         """Multiprocess execution engine — at most ``window × workers`` records in flight, yielded in source order.

@@ -8,27 +8,68 @@ merges or binds. :func:`is_linear` is the gate between them.
 
 Result lifetimes are automatic: :func:`_result_readers` counts each step's readers
 slot-granularly and the kernel drops a result after its last one.
+
+A step that refuses its record raises out of the kernel — unless the caller hands in an
+:class:`~recordstream.left_out.Account`: the refusal is then noted there and that branch alone
+ends (``docs/architecture.md`` §78). Both routes take it, and again agree.
 """
 
 from copy import deepcopy
-from typing import Any, Dict, List, Optional, Sequence, Tuple, cast
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, cast
 
 from loggair import get_logger
 
 from recordstream.compute import use_track
 from recordstream.core.families import OpInvoker, OpMatcher, _apply_op, _expand, _op_expands, _sync_op_families
-from recordstream.flow.steps import _MISSING, FlowStep, _read_output, _split_bind_ref
+from recordstream.flow.steps import _MISSING, FlowStep, _is_subgraph, _read_output, _split_bind_ref
 from recordstream.items import Record
+from recordstream.left_out import REFUSALS, Account
 
 logger = get_logger(__name__)
 
 
-def _apply_step(step: FlowStep, record: Any) -> Any:
+def _apply_step(step: FlowStep, record: Any, account: Optional[Account] = None) -> Any:
     """Apply a step's op, on the compute track the step or its graph names (none named: the one around)."""
     if step.compute:
         with use_track(step.compute, step.compute_from):
-            return _apply_op(record, step.op)
-    return _apply_op(record, step.op)
+            return _apply_op(record, step.op) if account is None else _applied(step.op, record, account)
+    return _apply_op(record, step.op) if account is None else _applied(step.op, record, account)
+
+
+def _applied(op: Any, record: Any, account: Account) -> Any:
+    """What ``op`` makes of ``record``, ``None`` where the branch ends — why is then noted in ``account``, unless a
+    filter dropped it. A pipeline notes what its own steps leave out, so nothing is added for it here."""
+    inside = op._run_noting(record, account) if _is_subgraph(op) else None
+    if inside is not None:
+        return inside[0] if inside else None
+    try:
+        result = _apply_op(record, op)
+    except REFUSALS as refusal:
+        account.refused(op, refusal)
+        return None
+    if result is None:
+        account.made_none(op)
+    return result
+
+
+def _branches(op: Any, record: Any, account: Optional[Account]) -> Iterator[Any]:
+    """The records a 1→N op makes of ``record``, one at a time — each a branch the steps after it run through before
+    the next one is handed on, so what is noted meanwhile is of THAT part of the record."""
+    if account is None:
+        yield from _expand(op, record)
+        return
+    children = op._run_noting(record, account) if _is_subgraph(op) else None
+    if children is None:
+        try:
+            children = _expand(op, record)
+        except REFUSALS as refusal:
+            account.refused(op, refusal)
+            return
+        if not children:
+            account.made_none(op)
+    for number, child in enumerate(children, start=1):
+        with account.part(number):
+            yield child
 
 
 def _result_readers(steps: Sequence[FlowStep], outputs: str) -> Dict[str, List[Tuple[int, str]]]:
@@ -66,6 +107,7 @@ def run_steps_multi(
     steps: Sequence[FlowStep],
     outputs: str,
     readers: Optional[Dict[str, List[Tuple[int, str]]]] = None,
+    account: Optional[Account] = None,
 ) -> List[Record]:
     """Run ONE source record through the parsed steps, returning EVERY resulting record.
 
@@ -85,6 +127,10 @@ def run_steps_multi(
     Traversal is DEPTH-FIRST, so sibling order matches the nested-loop intuition and the flat
     engine's documented order. An empty expansion or a ``None`` child just drops that branch.
 
+    ``account`` is the record's :class:`~recordstream.left_out.Account`: with one, a step that raises a
+    refusal, or makes nothing, ends its own branch and is noted there; without one (the default) a
+    refusal raises. Any other error raises either way.
+
     NO steps is the IDENTITY graph — the seed comes straight back. That is what makes a bare
     ``Stream(source=..., ops=[])`` yield its source unchanged once the flat engine routes
     through this kernel.
@@ -93,12 +139,12 @@ def run_steps_multi(
         return [] if seed is None else [cast(Record, seed)]
     out: List[Record] = []
     if is_linear(steps, outputs):
-        _run_linear(seed, steps, 0, out)
+        _run_linear(seed, steps, 0, out, account)
         return out
     if readers is None:
         readers = _result_readers(steps, outputs)
     base_remaining = {name: len(idx) for name, idx in readers.items()}
-    _run_from(0, seed, steps, outputs, {}, base_remaining, None, out)
+    _run_from(0, seed, steps, outputs, {}, base_remaining, None, out, account)
     return out
 
 
@@ -121,6 +167,7 @@ def _run_linear(
     steps: Sequence[FlowStep],
     index: int,
     out: List[Record],
+    account: Optional[Account] = None,
 ) -> None:
     """Run a straight chain from ``steps[index:]`` — the env-free path (see :func:`is_linear`).
 
@@ -132,10 +179,10 @@ def _run_linear(
         if op is None:
             continue
         if _op_expands(op):
-            for child in _expand(op, record):
-                _run_linear(child, steps, i + 1, out)
+            for child in _branches(op, record, account):
+                _run_linear(child, steps, i + 1, out, account)
             return
-        result = _apply_step(steps[i], record)
+        result = _apply_step(steps[i], record, account)
         if result is None:
             return
         record = result
@@ -151,6 +198,7 @@ def _run_from(
     remaining: Dict[str, int],
     prev: Optional[str],
     out: List[Record],
+    account: Optional[Account] = None,
 ) -> None:
     """Run ``steps[index:]`` over ``env``, appending every surviving result to ``out``.
 
@@ -214,20 +262,26 @@ def _run_from(
                         )
                 else:
                     value = read_result(parsed.step, copy=False)
-                    if isinstance(value, dict) and parsed.key:
+                try:
+                    if parsed.attr is None and isinstance(value, dict) and parsed.key:
                         # "step[key]" = the named entry; bare "step" = the whole record.
                         value = value[parsed.key]
-                setattr(op, param, value)
+                    setattr(op, param, value)
+                except REFUSALS as refusal:
+                    if account is None:
+                        raise
+                    account.refused(op, refusal)
+                    return
 
             # 4. a 1→N step forks the REMAINING subgraph, one branch per child
             if _op_expands(op):
-                for child in _expand(op, record):
+                for child in _branches(op, record, account):
                     child_env = dict(env)
                     child_env[step.name] = child
-                    _run_from(i + 1, seed, steps, outputs, child_env, dict(remaining), step.name, out)
+                    _run_from(i + 1, seed, steps, outputs, child_env, dict(remaining), step.name, out, account)
                 return
 
-            result = _apply_step(step, record)
+            result = _apply_step(step, record, account)
             if result is None:
                 return
             record = result
@@ -278,10 +332,10 @@ def _start_graph_worker(
     _GRAPH_WORKER.update(steps=steps, outputs=outputs, readers=_result_readers(steps, outputs))
 
 
-def _run_on_graph_worker(seed: Any) -> List[Record]:
+def _run_on_graph_worker(seed: Any, account: Optional[Account] = None) -> List[Record]:
     """One seed record through the steps the worker started with — a LIST, because an expanding step makes one seed
     several records and a filter none. Module-level for pickling."""
-    return run_steps_multi(seed, _GRAPH_WORKER["steps"], _GRAPH_WORKER["outputs"], _GRAPH_WORKER["readers"])
+    return run_steps_multi(seed, _GRAPH_WORKER["steps"], _GRAPH_WORKER["outputs"], _GRAPH_WORKER["readers"], account)
 
 
 def _run_one_on_graph_worker(seed: Any) -> Optional[Record]:
