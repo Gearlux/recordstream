@@ -36,7 +36,7 @@ by topic: the record — `record-model`, `algorithm`, `kinds`, `image`, `augment
 `architecture`.
 
 `rust/Cargo.toml` joins `rust/recordstream` (`src/`: `value`, `resolve`, `flow`, `error`, `graph`, `settings`,
-`yamltext`, `trace`, `contract`, `stream`, `subgraph`, `session`, `document`, `wiring`, `model`, `mcp`; `examples/`; integration suites in `tests/`, the
+`yamltext`, `trace`, `contract`, `stream`, `subgraph`, `session`, `document`, `wiring`, `model`, `mcp`, `boxfill`; `examples/`; integration suites in `tests/`, the
 Python server's answers in `tests/references/`).
 
 ## Architecture decisions
@@ -51,8 +51,8 @@ Each is a record of `docs/architecture.md`, by number.
 - Discovery: §4 callable ↔ string, passive introspection · §11 the module path is the contract · §25 categories.
 - Batching and models: §2 the collate registry · §10 `recordstream.keras` · §9 torch is an extra · §8b the model
   boundary · §30 a missing device falls back · §39 the score cut is its own step · §51 raw output, taps, `forward`.
-- Sources: §13 dataset identity · §17 a format answers from metadata · §18 view sources forward a key-restricted
-  walk · §19 cheap chains and twins · §61 `FilterSource`, a walk over a twin · §68 `WhereSource`, conditions combined · §24 draws · §29 `Quantity` · §31
+- Sources: §13 dataset identity · §17 a format answers from metadata · §74 a format's optional parts are protocols ·
+  §18 view sources forward a key-restricted walk · §19 cheap chains and twins · §61 `FilterSource`, a walk over a twin · §68 `WhereSource`, conditions combined · §24 draws · §29 `Quantity` · §31
   `DifferenceSource` · §33 `FileSelection` · §34 grouped files · §26, §27, §63 a graph root's record entries, optional
   slots and view.
 - Ids, parts, stores: §35 record ids · §41 a file under a named root · §40 a box's id · §47 `box_of` · §48 parts
@@ -292,6 +292,10 @@ Each is a record of `docs/architecture.md`, by number.
   failure falls back to the full walk (`tests/test_huggingface_source.py::TestProjectionNarrowsTheDataset`).
 - `scan_file` never falls back to `read`, and a format that cannot answer cheaply does not implement `scan` (§17,
   `tests/test_formats.py::TestScanningAFileWithoutDecodingIt`).
+- **A format is ONE object; what it may do beyond reading is a declared protocol (§74):** `ScansFiles`, `WritesFiles`
+  (`write` + `written_last`), `WritesAnnotations`, each asked with `isinstance`, never a method found by `getattr`;
+  `scan_stands_in` stays an optional attribute outside `ScansFiles`
+  (`tests/test_formats.py::TestTheOptionalPartsAreDeclared`).
 
 ### Sources
 
@@ -535,6 +539,9 @@ Usage: [`docs/views.md`](docs/views.md). Say which "view" is meant: a view SOURC
   (`yamltext.rs`) and writes nothing until the edited graph loads; cards, wires and op-list members are
   `wiring.rs` (§59), a wire saved only when the edited model draws it. The crate serves from no program of its own: a
   domain crate's program names its op crates and calls `mcp::serve()`.
+- **Where a pane's box goes is `boxfill.rs`** (`rust/recordstream/tests/test_boxfill.rs`): `box_fill` and `fill`
+  are `flow/box.py`'s, the refusals word for word; a domain crate fills its pane through them, never by parameter
+  names of its own. Nothing in the crate grows a box.
 - The crate imports no Python and the package does not load it. It names no domain, like the package.
 - Gates of a change under `rust/`, from `rust/`: `cargo fmt --all -- --check`, `cargo clippy --all-targets
   --all-features -- -D warnings`, `cargo test --all-features`, `cargo test`, `RUSTDOCFLAGS="-D warnings" cargo doc

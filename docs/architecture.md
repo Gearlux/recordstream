@@ -1106,8 +1106,8 @@ format's knowledge.
   survey and a recording.
 - `scan_file(path, formats=None)` dispatches it: the first format claiming the path, in registry order, with the
   companion rule `ReadFile` follows.
-- The capability is optional and probed structurally. A format that cannot answer cheaply (a raw file whose
-  samples ARE the file) does not implement it.
+- The capability is optional, the protocol `ScansFiles` (§74), asked with `isinstance`. A format that cannot
+  answer cheaply (a raw file whose samples ARE the file) does not implement it.
 
 **Consequences.**
 
@@ -4065,3 +4065,40 @@ Moved, the editor would import those private names across two published packages
 
 **What you may change.** Where inside recordstream an edit is written, along a real seam (the model versus the edits).
 Not: an edit of a document held outside recordstream.
+
+## 74. A format is one object; its optional parts are declared protocols (`ScansFiles`, `WritesFiles`, `WritesAnnotations`)
+
+**Context.** `FileFormat` declared only `matches`, `consumes` and `read`. Three more parts existed: `scan` (§17), a
+whole record written as new files (a converter writing every file of a folder in a format the user names), and edited
+annotations written back into the file a record was read from (a sink updating recordings of several formats in one
+pass). Their callers found them with `getattr(fmt, "<method>", None)`, in six places across this package and a domain
+package. Nothing declared them: a converter typed its writer as `Any`, and a format author learned the parts only by
+reading their callers. A writing part duplicates no sink: a sink decides where a record goes and under what name, the
+format decides the bytes.
+
+**Decision.**
+
+- One format object carries every part it has. `FileFormat` is what every format implements; `ScansFiles` (`scan`),
+  `WritesFiles` (`write`, `written_last`) and `WritesAnnotations` (`write_annotations`) are optional, each a
+  `runtime_checkable` protocol beside it.
+- A caller asks `isinstance(fmt, WritesFiles)`, never a method by name.
+- `written_last` belongs to `WritesFiles`: a writer says which file it writes last, so a caller tells a finished write
+  from one stopped halfway.
+- `scan_stands_in` stays an optional attribute of a scanner, outside `ScansFiles`: most scanners stand in for nothing
+  and say nothing, and as a protocol member it would make such a format stop counting as a scanner, with no error.
+
+**Consequences.** A format with `write` and no `written_last` is no `WritesFiles`: a caller refuses it as it refuses a
+format that only reads. `isinstance` checks that the names exist, not their signatures; mypy checks the signatures
+where a format is passed as the protocol.
+
+**Example.**
+
+```python
+from recordstream.formats import WritesFiles, file_formats
+
+writers = [fmt.name for fmt in file_formats() if isinstance(fmt, WritesFiles)]
+```
+
+**What you may change.** A new optional part is one more protocol here, asked with `isinstance`. Not: a part found by
+name with `getattr`, a part declared only in a comment, or a second format object per direction. Pins:
+`tests/test_formats.py::TestTheOptionalPartsAreDeclared`.

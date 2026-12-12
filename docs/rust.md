@@ -258,6 +258,7 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | a graph's nodes (`describe_graph`, the edits) | every `!class:` marker, nested ones and the included files' too | every `!class:` marker of the file, nested ones too, but a flow step is one node, its op's markers none |
 | an object at the top of the document | built | built beside a `Stream`, a contract apart; beside a `flow:` read, never built |
 | a stream without a source, iterated | Python's `TypeError` | refused: `the stream has no source to read records from` |
+| a pane over one box (`flow/box.py`) | `box_fill` and `fill`, and `over_box` growing the band until the run names something | `box_fill` and `fill` (`boxfill.rs`), the nodes handed over as `BoxNode`s; nothing grows a box, the `grow` block is read only |
 | a host fills the window and the band | sets the built ops' attributes | `Graph::fill`, through confluid's slots |
 | a value for one run (`params`) or one set (`set_param`) | dumped by PyYAML into the line | a text spelled as PyYAML spells it, a line break double-quoted on one line; a number spelled by the crate |
 | a trace's check | the entries an op declares, its gate (`requires`, `flags`), its `reports`, an op declaring types | the entries an op declares (`Op::consumes`, `Op::produces`); the kernel has no gates or reports, and an op declares names |
