@@ -458,6 +458,14 @@ file's stem; a declared graph that cannot be read, or reads more than one entry,
 debug level). A drawing that is no class path, cannot be imported or is no `View`, and a plot file that does not
 exist, are refused in words naming the type.
 
+### The drawing as a picture entry (`DrawView`)
+
+`recordstream.ops.view.DrawView(view=None, output="image", picture="image")` writes the record's drawing (`views_of`,
+`view` as `own`) to `output` as an `Image` of `(H, W, 3)` uint8, at its own size, in the drawing's colormap over its
+`low` / `high`, with no boxes or masks on it. A record already holding `output` is passed on as it is; a record
+nothing draws is refused with a `ViewError` naming its entries. It declares `produces = {output: "Image"}`, so a graph's stage checks (curaitor's, over
+an embedding graph) go on past it.
+
 ### A view of your own
 
 A view is a class that says which entries it draws and draws one:

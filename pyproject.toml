@@ -182,6 +182,8 @@ recordstream-transform = "recordstream.transform"
 recordstream-quantity = "recordstream.quantity"
 # Structure ops (RenameField/DropField/CopyField/SelectFields) — reshape a record's entries.
 recordstream-ops-structure = "recordstream.ops.structure"
+# DrawView (a record's drawing written as a picture entry); without its entry `!class:DrawView` is an unknown name.
+recordstream-ops-view = "recordstream.ops.view"
 # Drawing views (ImageView, category="view"): a record's entry as a payload. Its own entry point because a module
 # scan does not recurse into submodules; a discovery service then lists it under the `view` category (entry-point
 # changes need an editable reinstall before discovery sees the module).

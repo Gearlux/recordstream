@@ -135,3 +135,16 @@ def test_every_docs_page_the_readme_links_is_shipped_in_the_sdist() -> None:
         if rule[0] == "recursive-include":
             shipped |= {str(p.relative_to(_REPO)) for pattern in rule[2:] for p in (_REPO / rule[1]).rglob(pattern)}
     assert [page for page in linked if page not in shipped] == []
+
+
+def test_every_ops_module_declaring_a_configurable_is_an_entry_point() -> None:
+    """Confluid finds a short name (``!class:DrawView``) only through the modules the entry points import."""
+    with _PYPROJECT.open("rb") as fh:
+        listed = set(tomllib.load(fh)["project"]["entry-points"]["confluid.configurables"].values())
+    declaring = [
+        f"recordstream.ops.{path.stem}"
+        for path in sorted((_REPO / "recordstream" / "ops").glob("*.py"))
+        if path.stem != "__init__" and "@configurable" in path.read_text(encoding="utf-8")
+    ]
+    assert "recordstream.ops.view" in declaring
+    assert [module for module in declaring if module not in listed] == []

@@ -17,6 +17,7 @@ Submodules:
     - recordstream.ops.formula: FormulaOp (math formula over one record entry)
     - recordstream.ops.formats: ReadFile (decode a {file} record through the file-format registry)
     - recordstream.ops.sink: RecordSinkOp (adapt a DataSink as a pass-through op)
+    - recordstream.ops.view: DrawView (a record's drawing written as a picture entry)
     - recordstream.ops.debug: PrintRecordOp (per-record summary probe)
     - recordstream.ops.contract: RecordContract (pass-through interface contract at a pipeline boundary),
       ClassNamesOutput (the dataset-level class vocabulary a graph declares as an output)
