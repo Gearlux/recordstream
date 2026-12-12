@@ -399,3 +399,56 @@ for `start`. The plan says it: `stop` beside `start`, and `to_build` counts only
 builds and the sink (`records: 1000, start: 312, to_build: 688, sink: NumberedSink`), or — when the source cannot be
 read, an empty folder say — why, as a failed check. `recordstream run <config> --dry_run` prints it
 ([workflow.md](workflow.md#the-dry-run---dry_run)).
+
+## Converting files: `ConvertFiles`
+
+`recordstream.convert.ConvertFiles` converts every readable file under one or more folders into another format and keeps
+the folder layout. Each file is read by whichever installed format claims it
+([file formats](sources.md#what-else-a-format-may-do)) and written by the format you name. recordstream ships no format
+of its own: the packages you install bring them.
+
+```yaml
+# convert.yaml
+inputs: []            # the folders to convert
+output: ""            # where the converted files go
+to: table             # the format to write, by its name
+pattern: "**/*"       # which files under each input
+overwrite: false      # true: every file again, also those already converted
+runnable: !class:recordstream.convert.ConvertFiles {}
+```
+
+```bash
+recordstream run convert.yaml --inputs "[$DATA_ROOT/day1, $DATA_ROOT/day2]" --output "$DATA_ROOT/tables"
+```
+
+Each input folder becomes a folder of the same name under `output`; below it every file keeps its sub-folder and its
+name, with the written format's extension: `day1/site a/x.csv` becomes `tables/day1/site a/x.table`.
+
+| setting | default | what it does |
+|---|---|---|
+| `inputs` | — | the folders to convert; two may not share a folder name |
+| `output` | — | where the files go; it may not lie inside an input, nor an input inside it |
+| `to` | — | the format to write: an installed format that writes files (`WritesFiles`) |
+| `pattern` | `**/*` | which files under each input: `*` is the folder's own files, `**/*.csv` only the `.csv` files |
+| `formats` | every installed one | the formats to read and write with, in the order they are asked |
+| `overwrite` | `false` | `true` converts every file again |
+
+**Running it again converts only what changed.** A file counts as converted when the file its conversion writes last
+exists and is at least as new as it. So a run stopped halfway does the file it was writing again, and a run where
+nothing changed reads nothing. Only the time of the file the listing names counts: after replacing a data file that
+another file describes, or after a reader was fixed, pass `--overwrite true`.
+
+What happens to each file:
+
+- A file **no format reads** is skipped, listed in the log and in the answer's `skipped`.
+- The **second half of a pair** is never converted on its own: its content comes with the file it belongs to.
+- A file a format claims but **cannot read** stops the run, naming the file.
+- Two files that would get **the same name** are refused, like every other mistake in the settings, before anything is
+  written.
+
+`run()` answers plain JSON: `output`, `to`, and the paths `converted`, `written`, `up_to_date` and `skipped`. A terminal
+shows a progress bar; a program that runs it hears `callback(done, total, file)` as each file's read starts
+(`set_progress_callback`).
+
+To make a format of your own one that can be written, give it `write` and `written_last`
+([what else a format may do](sources.md#what-else-a-format-may-do)).

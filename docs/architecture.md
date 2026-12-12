@@ -4142,3 +4142,55 @@ by_class: !class:recordstream.sources.interleaved.InterleavedSource
 `RangeSource` over the view takes the first rows), turns decided by reading records whole, an order that moves after it
 was decided, or ids of its own. Pins: `tests/test_interleaved_source.py`. Usage:
 [sources.md](sources.md#classes-taking-turns-interleavedsource).
+
+## 76. A converter that mirrors folders (`recordstream.convert.ConvertFiles`)
+
+**Context.** A library of files in one format had to become a library in another, folder for folder. A conversion is
+normally composed (a `DatasetProcessor` over a source and ops into a sink), and the reading half existed: `FilesSource`
+lists a folder without a paired format's companion half, `ReadFile` decodes through the format registry. Composition
+cannot express the OUTPUT NAME: a sink names what it writes from the record or a counter, and nothing in a record says
+which input folder it came from.
+
+**Decision.**
+
+- `ConvertFiles(inputs, output, to, pattern, formats, overwrite)` owns only the LAYOUT: each input folder becomes a
+  folder of the same name under `output`, each file keeps its sub-folder and stem. Listing and decoding are
+  `FilesSource` and `ReadFile`, so a file is decoded exactly as a viewer decodes it and a companion half is never
+  converted alone. The listing's `file` entry (the INPUT path) is removed before writing.
+- `to` names a format that writes files (`WritesFiles`, §74). It has no default: this package ships no format.
+- The record read is the record written. What a format's `read` adds for a viewer and its file should not hold is left
+  out by that format's `write`, so the converter knows no entry of any domain.
+- Every refusal (no inputs, an input not a folder, output inside an input or the reverse, two inputs with one name, a
+  format that cannot write, two files mapping to one name) comes from a PLAN made before the first write.
+- A re-run skips a file when the file its conversion writes LAST (`written_last(stem)`) exists and is at least as new as
+  the LISTED file, so a run stopped halfway counts as not done. `>=`, not `>`: a file system keeping whole seconds gives
+  both one time. `overwrite` converts everything, also after a reader changed, which no time can show.
+- Progress: a rich terminal bar naming each file as its read starts (`ProgressReporting` for a front end), counting only
+  files that will be read; one `debug` line per file.
+
+Rejected: a sink's setting naming its file from the `file` entry — it needs each input's ROOT, so every input would need
+its own processor (this loop written in YAML). Rejected: comparing the time of the data file a sidecar reads (one more
+optional part in every paired format) — it catches a data file replaced under its old name, which a library never does;
+its sidecars are what change. Why skipping and progress: a library on a network share read at about 40 s per 33.5 MB
+file, printed nothing until its last line, and re-read everything on every run.
+
+**Consequences.** A package adds a readable format by registering it, a writable one by adding `write` and
+`written_last`. A file no format claims is skipped and listed (a library holds notes); a file a format claims but cannot
+decode stops the run. A source edited within the same second as its conversion, on a whole-second file system, counts as
+converted.
+
+**Example.**
+
+```python
+from recordstream.convert import ConvertFiles
+
+ConvertFiles(inputs=["/data/day1", "/data/day2"], output="/data/tables", to="table").run()
+# /data/day1/site a/x.csv  ->  /data/tables/day1/site a/x.table
+report = ConvertFiles(inputs=["/data/day1", "/data/day2"], output="/data/tables", to="table").run()
+# report["converted"] == [], report["up_to_date"] == [every source]: nothing was read again
+```
+
+**What you may change.** A listing rule (a filter, an exclude) belongs in `FilesSource`. What must hold: the output name
+is the input folder's name plus the file's relative path and stem, the input path never reaches the output, nothing is
+written before every refusal is checked, and a file is skipped only when the file its conversion writes last is at least
+as new as it. Pin: `tests/test_convert.py`. Usage: [runnable.md](runnable.md#converting-files-convertfiles).

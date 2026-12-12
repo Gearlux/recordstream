@@ -33,6 +33,10 @@ All notable changes to this project are documented here. The format follows
   round, so the first rows an annotator sees cover every class; a record of several classes is listed once, one of
   none last. A row keeps its source's record id, so what is kept by id — an annotation, a tag — is the source
   record's ([docs/sources.md](docs/sources.md)).
+- **`ConvertFiles`: every readable file under one or more folders, written in another format.** Each input folder becomes
+  a folder of the same name, every file at its own depth under its own name; the file is read by whichever installed
+  format claims it and written by the one named `to` (a `WritesFiles`). A re-run converts only what changed
+  ([docs/runnable.md](docs/runnable.md#converting-files-convertfiles)).
 - **A format's optional parts are declared protocols.** `ScansFiles` (`scan`), `WritesFiles` (`write`,
   `written_last`) and `WritesAnnotations` (`write_annotations`) beside `FileFormat` in `recordstream.formats`, also
   exported at the package root; `scan_file` and `scan_answered` ask `isinstance(fmt, ScansFiles)`

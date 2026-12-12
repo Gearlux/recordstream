@@ -235,7 +235,10 @@ from recordstream.formats import WritesFiles, file_formats
 writers = [fmt.name for fmt in file_formats() if isinstance(fmt, WritesFiles)]
 ```
 
-One format object carries every part it has, and leaves out a part it cannot do.
+One format object carries every part it has, and leaves out a part it cannot do. A format that writes files can be
+converted into: [`ConvertFiles`](runnable.md#converting-files-convertfiles) reads every file under a folder with
+whichever format claims it and writes it through the one you name. An entry your `read` adds for a viewer, and that the
+file should not hold a second time, is your `write`'s to leave out.
 
 ### A chain that reads files can answer cheaply too
 
