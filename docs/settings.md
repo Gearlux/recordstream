@@ -61,8 +61,9 @@ include: count.settings.yaml
 The line is LAST because confluid pastes an include where it stands and position is its one precedence: each
 setting then wins over what the graph spells. `write_settings(graph, text)` writes the settings file and that line
 together; `include_settings(text, graph, settings)` adds the line to a graph's text (after the files an `include:`
-names already when that `include:` is the graph's last line; else as an `include:` line of its own at the end, so a
-graph that includes a base first keeps it there — confluid reads each `include:` where it stands);
+names already when that include is the graph's last line; else as a line of its own at the end: `include:`, or for
+a graph that includes a base first, the named `include-settings: <graph>.settings.yaml`, so the base keeps its
+place — confluid reads `include-<name>:` as an include where it stands, and no key is written twice);
 `included_settings(graph)` answers the settings file a graph names, or `None`. A settings file beside a graph that
 does not name it is no part of the graph. The graph editor (`flow.document.Graph`) and `flow.session.set_setting` add
 the line with the first setting, keep a settings file holding nothing as an empty file while the graph names it (a

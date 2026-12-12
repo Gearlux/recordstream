@@ -623,7 +623,7 @@ fn the_base_the_graph_and_its_settings_each_win_where_they_stand() {
     session::set_setting(&graph, "flow.then.op.amount", &Value::from(10.0), None).unwrap();
     assert_eq!(
         fs::read_to_string(&graph).unwrap(),
-        format!("include: common.yaml\n{own}include: sum.settings.yaml\n")
+        format!("include: common.yaml\n{own}include-settings: sum.settings.yaml\n")
     );
     // the settings, included last, override both
     assert_eq!(
@@ -644,13 +644,13 @@ fn a_node_added_to_a_graph_including_a_base_first_goes_above_its_last_include() 
         "include: base.yaml\n\
          numbers: !class:tests.Count {stop: 3}\n\
          stream: !class:recordstream.core.stream.Stream\n  source: !ref:numbers\n\
-         include: numbers.settings.yaml\n",
+         include-settings: numbers.settings.yaml\n",
     );
     session::add_node(&graph, "tests.Count", &[]).unwrap();
     let text = fs::read_to_string(&graph).unwrap();
     assert!(text.starts_with("include: base.yaml\n"), "{text}");
     assert!(
-        text.ends_with("count: !class:tests.Count {}\ninclude: numbers.settings.yaml\n"),
+        text.ends_with("count: !class:tests.Count {}\ninclude-settings: numbers.settings.yaml\n"),
         "{text}"
     );
 }

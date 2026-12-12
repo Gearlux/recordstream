@@ -3961,9 +3961,9 @@ folder, and only a program that knew the rule could run it. The owner ruled it a
 - **The graph names its settings file**, in its own LAST top-level line: confluid's `include: <graph>.settings.yaml`,
   relative to the graph's folder. Last, because confluid pastes an include where it stands: each setting wins over
   what the graph spells, with no rule of ours. `include_settings` adds it (after the files an `include:` written last
-  names; after a graph that includes a base FIRST, as an `include:` line of its own — confluid reads a mapping's
-  `include:` more than once, each where it stands, confluid's record 45 — never by moving the base's line, which
-  would change what wins);
+  names; after a graph that includes a base FIRST, as the named include `include-settings:` in a line of its own —
+  confluid reads every `include-<name>:` key as an include where it stands, confluid's record 45 — never by moving
+  the base's line, which would change what wins);
   `included_settings` reads it; `write_settings` writes the settings file and the line together.
 - **Nothing finds a settings file by its name any more.** `load_graph(graph)` follows the line (checking each line of
   that file first, §52) and then loads the graph file alone; `settings_texts`, `Graph.settings_path` and

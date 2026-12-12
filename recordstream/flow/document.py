@@ -103,6 +103,7 @@ from confluid import (
     resolve_config_path,
 )
 from confluid.fluid import Fluid, Reference, Target
+from confluid.keys import is_include_key
 from confluid.scopes import discover_boolean_scopes
 
 from recordstream.algorithm import algorithm_spec
@@ -111,7 +112,6 @@ from recordstream.flow.graph import FlowGraph
 from recordstream.flow.settings import (  # the node walk's rules, one copy
     _TOP_LEVEL_NOT_NODES,
     GATE_PARAM,
-    INCLUDE_KEY,
     LOCKED,
     SETTINGS_ONLY,
     Declared,
@@ -120,6 +120,7 @@ from recordstream.flow.settings import (  # the node walk's rules, one copy
     SettingsError,
     _declared_sockets,
     _holds_fluid,
+    _not_a_node,
     _signature,
     _unwrap,
     _wired_by_annotation,
@@ -1295,9 +1296,7 @@ class _Builder:
             self.add_marker(self.path.stem, doc)
         elif isinstance(doc, dict):
             self.values.update(
-                (str(key), value)
-                for key, value in doc.items()
-                if str(key) not in _TOP_LEVEL_NOT_NODES and not _holds_fluid(value)
+                (str(key), value) for key, value in doc.items() if not _not_a_node(key) and not _holds_fluid(value)
             )
             self.chain_values(doc)
             for key, value in doc.items():
@@ -1306,7 +1305,7 @@ class _Builder:
                     continue  # after the top-level nodes: a step may bind to them
                 if key == "outputs" and isinstance(value, str):
                     self.model.outputs = [value]
-                elif key in _TOP_LEVEL_NOT_NODES:
+                elif _not_a_node(key):
                     continue
                 elif isinstance(value, Target):
                     self.add_marker(key, value)
@@ -1660,7 +1659,7 @@ class _Builder:
             added = False
             for key, value in doc.items():
                 key = str(key)
-                if key in self.values or key in _TOP_LEVEL_NOT_NODES or not isinstance(value, Reference):
+                if key in self.values or _not_a_node(key) or not isinstance(value, Reference):
                     continue
                 if self.has_value(str(value.target)):
                     self.values[key] = self.value_of(str(value.target))
@@ -2684,7 +2683,7 @@ def _undrawn_values(
     return {
         str(key): value
         for key, value in scoped.items()
-        if str(key) not in _TOP_LEVEL_NOT_NODES
+        if not _not_a_node(key)
         and str(key) not in drawn
         and not _holds_fluid(value)
         and (key not in plain or _spelled_value(plain[key]) != _spelled_value(value))
@@ -2845,7 +2844,7 @@ def _handed_by_name(
     left as it is. A document that does not settle shows nothing more; its problems say why."""
     if not isinstance(document, dict):
         return
-    keys = {str(key) for key in document if str(key) not in _TOP_LEVEL_NOT_NODES}
+    keys = {str(key) for key in document if not _not_a_node(key)}
     if not keys:
         return
     try:
@@ -4267,9 +4266,9 @@ class Graph:
         head = _head(derivation.contract) if derivation.contract is not None else None
         if root is not None and head is not None and head in YamlText.keys(root):
             edit = text.insert_lines_edit(text.top_key_line(head), [line])
-        elif root is not None and YamlText.keys(root)[-1:] == [INCLUDE_KEY]:
+        elif root is not None and any(is_include_key(key) for key in YamlText.keys(root)[-1:]):
             # above the line naming the settings file, which stays last so each setting wins (flow.settings)
-            edit = text.insert_lines_edit(text.top_key_line(INCLUDE_KEY, last=True), [line])
+            edit = text.insert_lines_edit(text.top_key_line(YamlText.keys(root)[-1], last=True), [line])
         else:
             end = len(text.text)
             edit = (end, end, ("\n" if text.text and not text.text.endswith("\n") else "") + line + "\n")

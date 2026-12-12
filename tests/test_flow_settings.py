@@ -450,12 +450,22 @@ class TestAGraphNamesItsSettingsFile:
         self, tmp_path: Path
     ) -> None:
         """PRO: the base stays first, overridden by the graph's own lines; the settings come last and win over both.
-        CON: the base's include is not touched."""
+        CON: the base's include is not touched. The line is a named include, ``include-settings:`` — no key twice."""
         text = "include: common.yaml\n" + TOP_TEXT
         named = include_settings(text, tmp_path / "top.yaml", tmp_path / "top.settings.yaml")
-        assert named == text + "include: top.settings.yaml\n"
+        assert named == text + "include-settings: top.settings.yaml\n"
         assert included_settings(tmp_path / "top.yaml", named) == (tmp_path / "top.settings.yaml").resolve()
         assert include_settings(named, tmp_path / "top.yaml", tmp_path / "top.settings.yaml") == named
+
+    def test_a_graph_whose_settings_name_is_taken_gets_the_next_free_one(self, tmp_path: Path) -> None:
+        text = "include: common.yaml\ninclude-settings: other.yaml\n" + TOP_TEXT
+        named = include_settings(text, tmp_path / "top.yaml", tmp_path / "top.settings.yaml")
+        assert named == text + "include-settings-2: top.settings.yaml\n"
+
+    def test_a_named_include_written_last_takes_the_settings_after_its_files(self, tmp_path: Path) -> None:
+        text = "include: common.yaml\n" + TOP_TEXT + "include-settings: old.settings.yaml\n"
+        named = include_settings(text, tmp_path / "top.yaml", tmp_path / "top.settings.yaml")
+        assert named.endswith("include-settings: [old.settings.yaml, top.settings.yaml]\n")
 
     def test_the_base_the_graph_and_its_settings_each_win_where_they_stand(self, tmp_path: Path) -> None:
         _write(tmp_path, "common.yaml", "knobs.level: 0.1\n")

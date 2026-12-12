@@ -22,6 +22,10 @@ All notable changes to this project are documented here. The format follows
   and `session.set_setting` add it with the first setting and keep an empty settings file while it is named; a node
   added goes above it. A settings file beside a graph that does not name it is no longer read, and `recordstream
   run` no longer lays `<graph>.settings.yaml` over the graph by its name ([docs/settings.md](docs/settings.md)).
+- **A graph that includes a base first names its settings file under `include-settings:`.** A key is written once
+  in a YAML mapping, so the settings line of such a graph is a named include (confluid reads every `include-<name>:`
+  key as an include, pasted where it stands) and no longer a second `include:`. A graph with no include of its own
+  still gets `include: <graph>.settings.yaml`. The Rust crate writes and reads the same.
 
 ### Added
 - **`JoinTransform`: an op that makes one record of several.** Its `stream(records)` is handed the whole stream. A
