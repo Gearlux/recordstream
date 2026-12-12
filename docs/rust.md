@@ -258,6 +258,7 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | a graph's nodes (`describe_graph`, the edits) | every `!class:` marker, nested ones and the included files' too | every `!class:` marker of the file, nested ones too, but a flow step is one node, its op's markers none |
 | an object at the top of the document | built | built beside a `Stream`, a contract apart; beside a `flow:` read, never built |
 | a stream without a source, iterated | Python's `TypeError` | refused: `the stream has no source to read records from` |
+| a graph renamed together with its settings file | `included_renamed` points its include line at the new name | none: nothing in the crate copies or renames a graph |
 | a pane over one box (`flow/box.py`) | `box_fill` and `fill`, and `over_box` growing the band until the run names something | `box_fill` and `fill` (`boxfill.rs`), the nodes handed over as `BoxNode`s; nothing grows a box, the `grow` block is read only |
 | a graph's edits | also the editor's: `convert_to_subgraph`, copy and paste, `extract_steps` / `include_steps` / `insert_steps`, the several-at-once `move_members` / `remove_steps`, `replace_text`, `reset_settings`, `set_map`, `set_slot` | the eight the graph tools serve |
 | a contract's classes | `RecordContract` runs as an op; `ClassNamesOutput`, `ClassNamesScan`, `WiredEntries`, `flag_producers` | none: a contract is read and checked, never built or run |

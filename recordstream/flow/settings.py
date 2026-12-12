@@ -557,10 +557,7 @@ def include_settings(text: str, graph: Path, settings: Path) -> str:
     graph = Path(graph)
     folder = graph.resolve().parent
     target = Path(settings).resolve()
-    try:
-        name = str(target.relative_to(folder))
-    except ValueError:
-        name = str(target)
+    name = _name_from(folder, target)
     parsed, root, pairs = _include_pairs(text)
     if root is None:
         raise SettingsError(f"{graph}: holds no mapping to include {name} in")
@@ -575,6 +572,37 @@ def include_settings(text: str, graph: Path, settings: Path) -> str:
     key_name = next(candidate for candidate in free if candidate not in taken)
     lead = "" if text.endswith("\n") or not text else "\n"
     return f"{text}{lead}{key_name}: {spell(name)}\n"
+
+
+def _name_from(folder: Path, file: Path) -> str:
+    """How a graph in ``folder`` names ``file``: relative to its folder, else in full."""
+    try:
+        return str(file.relative_to(folder))
+    except ValueError:
+        return str(file)
+
+
+def included_renamed(text: str, graph: Path, old: Path, new: Path) -> str:
+    """The graph ``text`` naming ``new`` where an include line of it named ``old`` — what a graph copied or renamed
+    together with its settings file needs, so it names its own. The line is ``include:`` or a named
+    ``include-<name>:``, holding one name or a list, and stays written as it was. ``text`` itself for a graph that
+    names no such file, and for a text plain YAML does not read."""
+    folder = Path(graph).resolve().parent
+    target = Path(old).resolve()
+    try:
+        parsed, _root, pairs = _include_pairs(text)
+    except yaml.YAMLError:
+        return text
+    for key, value in pairs:
+        names = _named(value)
+        renamed = [
+            _name_from(folder, Path(new).resolve()) if (folder / Path(name).expanduser()).resolve() == target else name
+            for name in names
+        ]
+        if renamed != names:
+            spelled = spell(renamed[0] if isinstance(value, yaml.ScalarNode) else renamed)
+            return parsed.apply([parsed.replace_value_edit(key, value, spelled)])
+    return text
 
 
 def write_settings(graph: Path, text: str, settings: Optional[Path] = None) -> List[Path]:

@@ -41,6 +41,7 @@ from recordstream.flow.settings import (
     declared_settings,
     graph_name,
     include_settings,
+    included_renamed,
     included_settings,
     is_settings_file,
     load_graph,
@@ -466,6 +467,29 @@ class TestAGraphNamesItsSettingsFile:
         text = "include: common.yaml\n" + TOP_TEXT + "include-settings: old.settings.yaml\n"
         named = include_settings(text, tmp_path / "top.yaml", tmp_path / "top.settings.yaml")
         assert named.endswith("include-settings: [old.settings.yaml, top.settings.yaml]\n")
+
+    @pytest.mark.parametrize(
+        "line, renamed",
+        [
+            ("include: old.settings.yaml\n", "include: new.settings.yaml\n"),
+            ("include: [common.yaml, old.settings.yaml]\n", "include: [common.yaml, new.settings.yaml]\n"),
+            ("include: [old.settings.yaml]\n", "include: [new.settings.yaml]\n"),
+            ("include-settings: old.settings.yaml\n", "include-settings: new.settings.yaml\n"),
+        ],
+    )
+    def test_a_settings_file_that_moved_is_named_under_its_new_name(
+        self, tmp_path: Path, line: str, renamed: str
+    ) -> None:
+        """What a graph copied or renamed together with its settings file needs: the line that named the old file —
+        ``include:`` or a named include, one name or a list — names the new one, written as it was."""
+        graph, old, new = tmp_path / "top.yaml", tmp_path / "old.settings.yaml", tmp_path / "new.settings.yaml"
+        text = "include: base.yaml\n" + TOP_TEXT if line.startswith("include-") else TOP_TEXT
+        assert included_renamed(text + line, graph, old, new) == text + renamed
+
+    def test_a_graph_naming_no_such_file_is_answered_as_it_is(self, tmp_path: Path) -> None:
+        graph, old, new = tmp_path / "top.yaml", tmp_path / "old.settings.yaml", tmp_path / "new.settings.yaml"
+        for text in (TOP_TEXT, TOP_TEXT + "include: other.settings.yaml\n", "", "sources: [!ref:own]\n"):
+            assert included_renamed(text, graph, old, new) == text
 
     def test_the_base_the_graph_and_its_settings_each_win_where_they_stand(self, tmp_path: Path) -> None:
         _write(tmp_path, "common.yaml", "knobs.level: 0.1\n")

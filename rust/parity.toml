@@ -41,7 +41,10 @@ differs = [
 [[pair]]
 rust = "recordstream/src/settings.rs"
 python = ["recordstream.flow.settings"]
-differs = ["a class's `sockets` is not read: a Rust class declares none, its sockets are its slots' Rust types (docs/rust.md, a node's sockets)"]
+differs = [
+    "a class's `sockets` is not read: a Rust class declares none, its sockets are its slots' Rust types (docs/rust.md, a node's sockets)",
+    "included_renamed is not there: no Rust caller copies or renames a graph with its settings file",
+]
 
 [[pair]]
 rust = "recordstream/src/boxfill.rs"

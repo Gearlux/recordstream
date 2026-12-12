@@ -37,6 +37,9 @@ All notable changes to this project are documented here. The format follows
   ([docs/sources.md](docs/sources.md)). `views.schematic_svg` draws the frames and boxes of records to one scale
   with their spans written under them, and `views.same_frame_and_boxes` says whether a step changed either
   ([docs/views.md](docs/views.md)).
+- **`flow.settings.included_renamed(text, graph, old, new)`**: the graph text naming `new` where an include line of
+  it named `old`, for a program that copies or renames a graph together with its settings file. The line may be
+  `include:` or a named `include-<name>:`, one name or a list, and stays written as it was.
 - **`InterleavedSource`: every record, its classes taking turns.** `per_class` records of each class, round after
   round, so the first rows an annotator sees cover every class; a record of several classes is listed once, one of
   none last. A row keeps its source's record id, so what is kept by id — an annotation, a tag — is the source
