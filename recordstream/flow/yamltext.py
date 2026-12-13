@@ -35,6 +35,7 @@ scoped.
 """
 
 import re
+from functools import lru_cache
 from typing import Any, Collection, Dict, List, Optional, Sequence, Tuple
 
 import yaml
@@ -84,6 +85,16 @@ def spell_mapping(values: Dict[str, Any]) -> str:
     return "{" + ", ".join(f"{key}: {spell(value)}" for key, value in values.items()) + "}"
 
 
+@lru_cache(maxsize=32)
+def _composed(text: str) -> Optional[yaml.Node]:
+    """The node tree of ``text``, parsed once for every reader of that text: one edit of a graph reads the same text in
+    a dozen places, each through a :class:`YamlText` of its own, and parsing it each time was a third of the edit. The
+    tree is SHARED, so it is only read: an edit makes a new text. The last 32 texts are kept — a graph's, its
+    settings file's and its included files', before and after an edit."""
+    tree: Optional[yaml.Node] = yaml.compose(text, Loader=yaml.SafeLoader)
+    return tree
+
+
 class YamlText:
     """A YAML text and its composed node tree; every edit returns a NEW text.
 
@@ -93,7 +104,6 @@ class YamlText:
 
     def __init__(self, text: str) -> None:
         self.text = text
-        self._root: Optional[yaml.Node] = None
         self._line_starts: Optional[List[int]] = None
 
     # -- the tree ----------------------------------------------------------------------------
@@ -101,10 +111,8 @@ class YamlText:
     @property
     def root(self) -> Optional[yaml.Node]:
         """The composed root node, ``None`` for a text holding no document (empty, or comments only); a syntax error
-        raises PyYAML's located error."""
-        if self._root is None:
-            self._root = yaml.compose(self.text, Loader=yaml.SafeLoader)
-        return self._root
+        raises PyYAML's located error. Shared by every reader of this text, never changed (:func:`_composed`)."""
+        return _composed(self.text)
 
     def node_at(self, line: int, col: int) -> yaml.Node:
         """The OUTERMOST node starting at the 1-based ``line:col`` — a marker's stamped location.

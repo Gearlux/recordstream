@@ -13,12 +13,14 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 import pytest
+import yaml
 from confluid import configurable
 
 from recordstream import Record
 from recordstream.flow import document
 from recordstream.flow.document import Graph, Model, derive
 from recordstream.flow.settings import settings_path
+from recordstream.flow.yamltext import YamlText
 
 MOD = __name__
 
@@ -408,6 +410,132 @@ class TestSeveralSettingsAtOnce:
 # ------------------------------------------------------------------------------------------------
 # what a Graph is not
 # ------------------------------------------------------------------------------------------------
+
+
+# ------------------------------------------------------------------------------------------------
+# what one rebuild of the drawing costs
+# ------------------------------------------------------------------------------------------------
+
+#: A top-level key under the name of a parameter no line of the card spells: confluid hands it over.
+HANDED_VALUE_TEXT = f"""\
+factor: 3.0
+flow:
+  double:
+    op: !class:{MOD}.Scale {{}}
+outputs: double
+"""
+
+#: The same for a slot: the cards of a top-level list reach a source's ``sources``.
+HANDED_CARDS_TEXT = """\
+sources:
+  - !class:recordstream.sources.range.RangeSource
+    stop: 2
+  - !class:recordstream.sources.range.RangeSource
+    stop: 3
+joined: !class:recordstream.sources.concat.ConcatSource {}
+"""
+
+#: A top-level key no card has a parameter or a slot named after.
+ELSEWHERE_TEXT = f"""\
+by: 2.0
+flow:
+  shift:
+    op: !class:{MOD}.Shift
+      amount: !ref:by
+outputs: shift
+"""
+
+#: Keys under the names of a parameter and a slot the cards spell themselves: nothing is left to hand over.
+SPELLED_TEXT = f"""\
+factor: 3.0
+source: !class:recordstream.sources.concat.ConcatSource
+  sources: []
+outer: !class:recordstream.sources.range.RangeSource
+  source: !ref:source
+flow:
+  double:
+    op: !class:{MOD}.Scale
+      factor: 2.0
+outputs: double
+"""
+
+
+class TestWhatARebuildReads:
+    """Counted, not timed. Three features of the drawing made one rebuild of a pane's graph twice as slow in two weeks
+    (61 ms to 110 ms), each by reading once more what was read already: the same 135 lines were parsed 13 times for
+    one setting, and the whole graph was loaded again to look for something it could not hold."""
+
+    @staticmethod
+    def _settled_loads(monkeypatch: pytest.MonkeyPatch) -> List[Path]:
+        loads: List[Path] = []
+        load = document._load_document
+
+        def counted(entry: Path, *args: Any, **kwargs: Any) -> Any:  # answers what _load_document answers
+            if kwargs.get("settled"):
+                loads.append(entry)
+            return load(entry, *args, **kwargs)
+
+        monkeypatch.setattr(document, "_load_document", counted)
+        return loads
+
+    def test_an_edit_parses_each_text_once(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        graph = _graph(tmp_path, SEVERAL_TEXT)
+        parsed: List[str] = []
+        compose = yaml.compose
+
+        def counted(text: str, *args: Any, **kwargs: Any) -> Any:  # answers what yaml.compose answers
+            parsed.append(text)
+            return compose(text, *args, **kwargs)
+
+        monkeypatch.setattr(yaml, "compose", counted)
+        graph.set_param("double", "factor", 7.0)
+        assert parsed  # the edit made texts nothing had parsed yet
+        assert [text for text in set(parsed) if parsed.count(text) > 1] == []
+
+    def test_no_edit_changes_the_tree_of_the_text_it_read(self, tmp_path: Path) -> None:
+        """Every reader of one text shares its tree, so an edit that changed a node would change the next one's."""
+        tree = YamlText(SEVERAL_TEXT).root
+        assert tree is not None and YamlText(SEVERAL_TEXT).root is tree
+        before = yaml.serialize(tree)
+        for edit in (
+            lambda graph: graph.set_param("double", "factor", 7.0),
+            lambda graph: graph.rename_node("double", "twice"),
+            lambda graph: graph.add_step(name="more", after="double", class_path=f"{MOD}.Shift", params={"amount": 1}),
+            lambda graph: graph.remove_step("shift"),
+        ):
+            edit(_graph(tmp_path, SEVERAL_TEXT))
+            (tmp_path / "numbers.settings.yaml").unlink(missing_ok=True)
+        assert YamlText(SEVERAL_TEXT).root is tree
+        assert yaml.serialize(tree) == before
+
+    def test_a_text_that_does_not_parse_is_refused_each_time(self) -> None:
+        for _ in range(2):
+            with pytest.raises(yaml.YAMLError):
+                YamlText("flow: {").root
+
+    @pytest.mark.parametrize("text", [ELSEWHERE_TEXT, SPELLED_TEXT], ids=["no card has the name", "the card spells it"])
+    def test_the_graph_is_not_loaded_again_when_no_key_can_reach_a_card(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+    ) -> None:
+        loads = self._settled_loads(monkeypatch)
+        graph = _graph(tmp_path, text)
+        assert graph.check() == []
+        assert loads == []
+
+    def test_a_key_that_reaches_a_parameter_is_drawn_on_its_card(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        loads = self._settled_loads(monkeypatch)
+        factor = _graph(tmp_path, HANDED_VALUE_TEXT).model.node("double").params["factor"]
+        assert (factor.value, factor.by_name, factor.spelled) == (3.0, "factor", False)
+        assert len(loads) == 1
+
+    def test_the_cards_of_a_key_that_reaches_a_slot_are_wired_into_it(self, tmp_path: Path) -> None:
+        wires = _graph(tmp_path, HANDED_CARDS_TEXT).model.wires
+        assert [(wire.source, wire.target, wire.target_socket) for wire in wires if wire.kind == "named"] == [
+            ("sources[0]", "joined", "sources[0]"),
+            ("sources[1]", "joined", "sources[1]"),
+        ]
 
 
 class TestNoEditorState:

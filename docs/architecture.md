@@ -4083,6 +4083,14 @@ loop and 0.21 s as one edit, with the same text. A loop also refuses two setting
 step writes and the next one reads), in either order. Pins: `tests/test_flow_graph.py::TestSeveralSettingsAtOnce`,
 which counts derivations, not seconds.
 
+One derivation reads each thing once. Every reader of a text shares its parsed tree (`flow/yamltext.py::_composed`),
+so a node of it is never changed; and the settled reading, one more load of the whole graph, is made only when a
+top-level key has the name of a parameter or a slot a card leaves open (`_handed_by_name`). Measured on the same pane
+of 36 settings: three features of the drawing, each reading once more what was read already, had taken one derivation
+with its check from 61 ms to 110 ms; the graph's text was parsed 13 times for one setting. Reading once, a saved set
+of settings loads in 78 ms where it took 228 ms. Pins: `tests/test_flow_graph.py::TestWhatARebuildReads`, which counts
+parses and loads.
+
 **What you may change.** Where inside recordstream an edit is written, along a real seam (the model versus the edits).
 Not: an edit of a document held outside recordstream.
 

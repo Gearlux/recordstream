@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- **An edit of a graph is checked faster.** The graph's text is parsed once for all its readers, where one setting
+  parsed it a dozen times, and the graph is loaded a second time only when a top-level key can reach a card by its
+  name. The drawing and its problems are the same.
 - **A dataset run carries on past a record a step does not fit.** `DatasetProcessor` leaves out the record, or the
   part of one, a step refuses (`ValueError`, `KeyError`) or makes nothing of, and writes the others; it stopped
   before. The log says what was left out; it stops when nothing fits (`NothingFits`). Iterating a `Stream`,

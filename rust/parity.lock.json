@@ -511,10 +511,10 @@
       }
     },
     "recordstream/src/yamltext.rs": {
-      "commit": "a952212cd483f8bd2dd7da9bd0d0e62dc324d76b",
+      "commit": "66582452507dfe322b3c5a3b0baabe057892947a",
       "python": {
         "recordstream.flow.yamltext": {
-          "code": "d68da2c2e2a81356",
+          "code": "ed273877bc4b84b3",
           "file": "recordstream/flow/yamltext.py",
           "surface": {
             "recordstream.flow.yamltext:YamlText": "class YamlText",

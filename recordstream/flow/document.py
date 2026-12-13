@@ -2842,11 +2842,30 @@ def _handed_by_name(
     value that equals the key's but came another way (a parent's block, a setting) is not the key's: a setting is
     spelled by then (:func:`_apply_settings`), and a card must be the key's very object. A field the graph's ``app:``
     block names stays a setting the form sets (:meth:`Graph.set_param` writes it to the settings file), so it is
-    left as it is. A document that does not settle shows nothing more; its problems say why."""
+    left as it is. A document that does not settle shows nothing more; its problems say why.
+
+    The settled reading is one more load of the whole graph, so it is made only when a key has the name of a parameter
+    or a slot its card leaves open: no other key can show anything."""
     if not isinstance(document, dict):
         return
     keys = {str(key) for key in document if not _not_a_node(key)}
-    if not keys:
+    at: Dict[str, Node] = {}
+    for level in model.levels():
+        for node in level.nodes:
+            if node.loc and node.kind not in ("alias", "host", "boundary"):
+                at.setdefault(node.loc, node)
+    # the slots the text already wires (``source: !ref:x``, a marker written in place): the card's own, never the key's
+    wired = {(wire.target, wire.target_socket.split("[")[0]) for level in model.levels() for wire in level.wires}
+
+    def left_open(taker: Node, param: str) -> bool:
+        """The card has the parameter, or the named slot (``ConcatSource.sources``: ``sources[0]`` for a list), and no
+        line of it spells one: a key of that name may reach it."""
+        known = taker.params.get(param)
+        if known is None and taker.input(param) is None and taker.input(f"{param}[0]") is None:
+            return False
+        return not (known is not None and (known.spelled or known.ref)) and (taker.name, param) not in wired
+
+    if not any(left_open(node, key) for node in at.values() for key in keys):
         return
     try:
         settled, _included = _load_document(entry, texts, scopes=scopes, settled=True)
@@ -2854,11 +2873,6 @@ def _handed_by_name(
         return
     if not isinstance(settled, dict):
         return
-    at: Dict[str, Node] = {}
-    for level in model.levels():
-        for node in level.nodes:
-            if node.loc and node.kind not in ("alias", "host", "boundary"):
-                at.setdefault(node.loc, node)
     declared: Optional[Declared] = None
     if "app" in document:
         key_path = path.resolve()
@@ -2868,8 +2882,6 @@ def _handed_by_name(
         except (OSError, UnicodeDecodeError, ValueError):
             declared = None
     drawn = _wire_ends(model)
-    # the slots the text already wires (``source: !ref:x``, a marker written in place): the card's own, never the key's
-    wired = {(wire.target, wire.target_socket.split("[")[0]) for level in model.levels() for wire in level.wires}
     seen: Set[int] = set()
     for marker in (found for value in settled.values() for found in _markers_of(value)):
         if id(marker) in seen:
@@ -2881,13 +2893,11 @@ def _handed_by_name(
         holder = model.holder(taker.name) or model
         for param, value in marker.kwargs.items():
             param = str(param)
+            if param not in keys or param not in settled or not left_open(taker, param):
+                continue
             known = taker.params.get(param)
             # a named SLOT (``ConcatSource.sources``) is an input socket, ``sources[0]`` for a list, and no field
             slot = taker.input(param) or taker.input(f"{param}[0]")
-            if param not in keys or param not in settled or (known is None and slot is None):
-                continue
-            if (known is not None and (known.spelled or known.ref)) or (taker.name, param) in wired:
-                continue
             if declared is not None and declared.field(taker.name, param) is not None:
                 continue
             key = settled[param]
