@@ -263,7 +263,7 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | a pane over one box (`flow/box.py`) | `box_fill` and `fill`, and `over_box` growing the band until the run names something | `box_fill` and `fill` (`boxfill.rs`), the nodes handed over as `BoxNode`s; nothing grows a box, the `grow` block is read only |
 | a graph's edits | also the editor's: `convert_to_subgraph`, copy and paste, `extract_steps` / `include_steps` / `insert_steps`, the several-at-once `move_members` / `remove_steps`, `replace_text`, `reset_settings`, `set_settings`, `set_map`, `set_slot` | the eight the graph tools serve |
 | a contract's classes | `RecordContract` runs as an op; `ClassNamesOutput`, `ClassNamesScan`, `WiredEntries`, `flag_producers` | none: a contract is read and checked, never built or run |
-| a `Stream`'s methods | `batch`, `joint`, `project`, `parallel`, `to_sink`, `from_source`, `from_ops_yaml` | none: a `Stream` is a graph file's ops and source, run one record at a time |
+| a `Stream`'s methods | `batch`, `joint`, `project`, `parallel`, `to_sink`, `from_source`, `from_ops_yaml`, `iter_noting`, `len` and an index | none: a `Stream` is a graph file's ops and source, run one record at a time |
 | a trace read by a program | `Tracer.report`, `Tracer.snapshot` | `to_json` |
 | a host fills the window and the band | sets the built ops' attributes | `Graph::fill`, through confluid's slots |
 | a value for one run (`params`) or one set (`set_param`) | dumped by PyYAML into the line | a text spelled as PyYAML spells it, a line break double-quoted on one line; a number spelled by the crate |
@@ -297,8 +297,8 @@ change. A new Rust file gets its pair in the ledger in the same change.
 
 ## What is not there yet
 
-Steps that make several
-records of one, workers, compute tracks, sources and storage.
+Steps that make several records of one, ops that take the whole stream (a `JoinTransform`, which makes one record of
+several, and `Parallel`), workers, compute tracks, sources and storage.
 
 ## Checks
 

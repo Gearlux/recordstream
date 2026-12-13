@@ -29,6 +29,10 @@ python = ["recordstream.flow.document:_Builder", "recordstream.flow.document:che
 [[pair]]
 rust = "recordstream/src/flow.rs"
 python = ["recordstream.flow.steps", "recordstream.flow.execute", "recordstream.flow.parse"]
+differs = [
+    "run_steps_multi(account=) is not there: the crate runs one record, and a step's refusal of it is the answer",
+    "a step that makes several records of one, and a compute track, are not there",
+]
 
 [[pair]]
 rust = ["recordstream/src/graph.rs", "recordstream/src/session.rs"]
@@ -55,12 +59,16 @@ differs = ["over_box, growths, Pane and flow_nodes are not there: no Rust caller
 rust = "recordstream/src/stream.rs"
 python = ["recordstream.core.stream:Stream"]
 differs = [
-    "batch, joint, project, parallel, to_sink, from_source and from_ops_yaml are not there: a Stream is a graph file's ops and source, run one record at a time",
+    "batch, joint, project, parallel, to_sink, from_source, from_ops_yaml and iter_noting are not there: a Stream is a graph file's ops and source, run one record at a time",
+    "an op that takes the whole stream (a JoinTransform, Parallel) is not there, nor are len and an index: a Stream is iterated",
 ]
 
 [[pair]]
 rust = "recordstream/src/subgraph.rs"
 python = ["recordstream.flow.subgraph"]
+differs = [
+    "the account of a run handed to the inner steps (_run_noting) is not there: the crate keeps no account of refusals",
+]
 
 [[pair]]
 rust = "recordstream/src/trace.rs"

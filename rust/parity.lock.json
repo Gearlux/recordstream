@@ -157,15 +157,15 @@
       }
     },
     "recordstream/src/flow.rs": {
-      "commit": "a952212cd483f8bd2dd7da9bd0d0e62dc324d76b",
+      "commit": "4ee92fe950c48a95a15c260c0e8f50145ddfa268",
       "python": {
         "recordstream.flow.execute": {
-          "code": "ffbce897297a4418",
+          "code": "15dd05b9b8fc2d69",
           "file": "recordstream/flow/execute.py",
           "surface": {
             "recordstream.flow.execute:is_linear": "(steps: Sequence[FlowStep], outputs: str) -> bool",
             "recordstream.flow.execute:run_steps": "(seed: Any, steps: Sequence[FlowStep], outputs: str, readers: Optional[Dict[str, List[Tuple[int, str]]]]=None) -> Optional[Record]",
-            "recordstream.flow.execute:run_steps_multi": "(seed: Any, steps: Sequence[FlowStep], outputs: str, readers: Optional[Dict[str, List[Tuple[int, str]]]]=None) -> List[Record]"
+            "recordstream.flow.execute:run_steps_multi": "(seed: Any, steps: Sequence[FlowStep], outputs: str, readers: Optional[Dict[str, List[Tuple[int, str]]]]=None, account: Optional[Account]=None) -> List[Record]"
           }
         },
         "recordstream.flow.parse": {
@@ -368,10 +368,10 @@
       }
     },
     "recordstream/src/stream.rs": {
-      "commit": "a952212cd483f8bd2dd7da9bd0d0e62dc324d76b",
+      "commit": "4ee92fe950c48a95a15c260c0e8f50145ddfa268",
       "python": {
         "recordstream.core.stream:Stream": {
-          "code": "cb33b712f1429b1e",
+          "code": "da44dabe256de298",
           "file": "recordstream/core/stream.py",
           "surface": {
             "recordstream.core.stream:Stream": "@configurable(category='engine') class Stream",
@@ -384,6 +384,7 @@
             "recordstream.core.stream:Stream.filter": "(self, predicate: Callable[[Record], bool]) -> 'Stream'",
             "recordstream.core.stream:Stream.from_ops_yaml": "@classmethod (cls, path: str, source: Optional[Iterable[Any]]=None) -> 'Stream'",
             "recordstream.core.stream:Stream.from_source": "@classmethod (cls, source: Any) -> 'Stream'",
+            "recordstream.core.stream:Stream.iter_noting": "(self, noted: Noted) -> Iterator[Record]",
             "recordstream.core.stream:Stream.joint": "@classmethod (cls, streams: List['Stream']) -> 'Stream'",
             "recordstream.core.stream:Stream.map": "(self, func: Callable, key: Optional[str]=None, **kwargs: Any) -> 'Stream'",
             "recordstream.core.stream:Stream.parallel": "(self, workers: int=4, window: int=2) -> 'Stream'",
@@ -397,10 +398,10 @@
       }
     },
     "recordstream/src/subgraph.rs": {
-      "commit": "a952212cd483f8bd2dd7da9bd0d0e62dc324d76b",
+      "commit": "4ee92fe950c48a95a15c260c0e8f50145ddfa268",
       "python": {
         "recordstream.flow.subgraph": {
-          "code": "19fd6d2dc2a4dce1",
+          "code": "37fd78f6ff8b0da4",
           "file": "recordstream/flow/subgraph.py",
           "surface": {
             "recordstream.flow.subgraph:Subgraph": "@configurable(category='op', group='compose') class Subgraph(ExpandTransform)",

@@ -82,7 +82,8 @@ then serves the graph tools to an AI client over stdio.
 
 ## What is not here yet
 
-Steps that make several records of one, workers, compute tracks, the sources a dataset is read from, and storage.
+Steps that make several records of one, ops that take the whole stream (one that joins records, one that runs them on
+workers), compute tracks, the sources a dataset is read from, and storage.
 
 ## Checks
 
