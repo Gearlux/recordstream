@@ -240,10 +240,12 @@ class TestARecordIsMeasured:
             del held
         assert 190 * 2**20 <= cost.memory <= 400 * 2**20
 
-    def test_a_busy_record_keeps_one_core(self) -> None:
+    def test_a_busy_record_keeps_no_more_than_one_core(self) -> None:
+        """Its cores are the processor time it used over the time that passed. It uses 0.3 s however busy the machine
+        is: on a full one it waits for its turn, so more time passes and it keeps less of a core."""
         _, cost = _measure_in_fresh_process("busy")
-        assert 0.7 <= cost.cores <= 1.3
-        assert cost.seconds >= 0.3
+        assert cost.cores * cost.seconds == pytest.approx(0.3, abs=0.05)
+        assert cost.seconds >= 0.3 and cost.cores <= 1.05
 
     def test_a_waiting_record_keeps_almost_none(self) -> None:
         _, cost = _measure_in_fresh_process("sleep")
