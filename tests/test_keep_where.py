@@ -121,7 +121,7 @@ class TestOverACheapTwin:
             return self.twins
 
     def _walked(self, twins: List[Any], where: Dict[str, Any], *, inside: bool = False) -> Any:
-        source = self._Archive(RECORDS, [{"file": one["file"], **twin} for one, twin in zip(RECORDS, twins)])
+        source: Any = self._Archive(RECORDS, [{"file": one["file"], **twin} for one, twin in zip(RECORDS, twins)])
         step: Any = KeepWhere(where=where)
         kept = files(Stream(source=source, ops=[Pipeline(transforms=[step]) if inside else step]).project(("file",)))
         return kept, source.reads
@@ -150,7 +150,7 @@ class TestOverACheapTwin:
 
         from recordstream.storage.selected import SELECTED_FILE, SelectedRecordsSink
 
-        source = self._Archive(RECORDS, [{"file": one["file"]} for one in RECORDS])
+        source: Any = self._Archive(RECORDS, [{"file": one["file"]} for one in RECORDS])
         stream = Stream(source=source, ops=[KeepWhere(where=CONDITIONS[4])])
         sink = SelectedRecordsSink(path=str(tmp_path), source=["kept by its test"])
         DatasetProcessor(stream=stream, sink=sink, workers=1, show_progress=False).run()

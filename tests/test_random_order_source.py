@@ -56,7 +56,7 @@ class TestARecordIsTheSourcesOwn:
 
     def test_it_carries_its_sources_class_names(self) -> None:
         source = _animals(*TWENTY)
-        source.class_names = ["cat", "dog"]
+        source.class_names = ["cat", "dog"]  # type: ignore[attr-defined]
         assert class_names(RandomOrderSource(source=source)) == ["cat", "dog"]
         assert class_names(RandomOrderSource(source=_animals(*TWENTY))) is None
 
