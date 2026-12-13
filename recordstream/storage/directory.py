@@ -14,6 +14,7 @@ from recordstream.storage.base import (
     DataSink,
     DataSource,
     Storage,
+    replaced,
     require_record_format,
     restore_attrs,
     split_attrs,
@@ -104,9 +105,11 @@ class DirectorySink(DatasetStorage, DataSink):
             for name, attr_value in arrays.items():
                 payloads[f"{key}.{name}"] = np.asarray(attr_value)
 
-        (record_dir / _FIELDS_JSON).write_text(json.dumps(spec, indent=2))
-        if payloads:
-            np.savez(record_dir / _FIELDS_NPZ, **payloads)
+        with replaced(record_dir / _FIELDS_JSON) as fields:  # both written whole before either replaces its file
+            fields.write_text(json.dumps(spec, indent=2))
+            if payloads:
+                with replaced(record_dir / _FIELDS_NPZ) as arrays_of, arrays_of.open("wb") as file:
+                    np.savez(file, **payloads)
         self._counter += 1
 
     def flush(self) -> None:

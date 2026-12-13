@@ -11,10 +11,12 @@ clone, ``SkipDone`` drops the records whose output the sink already holds, and t
 """
 
 import json
+import resource
 import stat
 from pathlib import Path
 from typing import Any, Dict, Iterator, List
 
+import numpy as np
 import pytest
 from confluid import flow, load
 
@@ -24,7 +26,7 @@ from recordstream.items import Record
 from recordstream.ops.sink import SkipDone
 from recordstream.processing import DatasetProcessor
 from recordstream.storage.base import DoneCheck, replaced
-from recordstream.storage.directory import DirectorySink
+from recordstream.storage.directory import DirectorySink, DirectorySource
 from recordstream.workflow import CloneFolder, Plan, Sequence, WorkflowError, clone_tree
 
 
@@ -220,6 +222,40 @@ class TestReplaced:
         with replaced(tmp_path / "new.out") as path:
             path.write_text("new")
         assert stat.S_IMODE((tmp_path / "new.out").stat().st_mode) == stat.S_IMODE((tmp_path / "plain").stat().st_mode)
+
+
+class TestDirectorySinkReplacesItsFiles:
+    """A record written over another: each of its files is written whole beside the one there, then replaces it."""
+
+    def _write(self, folder: Path, value: float, size: int) -> None:
+        sink = DirectorySink(folder)
+        sink.write({"x": np.full(size, value), "name": f"record {value}"})
+        sink.close()
+
+    def test_a_record_written_into_a_clone_of_links_leaves_the_source_as_it_was(
+        self, tmp_path: Path, no_clone: None
+    ) -> None:
+        self._write(tmp_path / "source", 1.0, 4)
+        files = [path for path in (tmp_path / "source").rglob("*") if path.is_file()]
+        before = {path: path.read_bytes() for path in files}
+        clone_tree(tmp_path / "source", tmp_path / "clone")
+        self._write(tmp_path / "clone", 2.0, 4)
+        assert len(files) == 2 and {path: path.read_bytes() for path in files} == before
+        [record] = list(DirectorySource(tmp_path / "clone"))
+        assert record["name"] == "record 2.0" and list(record["x"]) == [2.0] * 4
+
+    def test_a_write_that_stops_leaves_the_record_that_was_there(self, tmp_path: Path) -> None:
+        """Both files of it: the new ``fields.json`` beside the old arrays is no record either."""
+        self._write(tmp_path / "data", 1.0, 4)
+        before = {path: path.read_bytes() for path in (tmp_path / "data").rglob("*") if path.is_file()}
+        soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (4096, hard))  # a disk that is full: no file grows past it
+        try:
+            with pytest.raises(OSError):
+                self._write(tmp_path / "data", 2.0, 4000)
+        finally:
+            resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+        assert {path: path.read_bytes() for path in (tmp_path / "data").rglob("*") if path.is_file()} == before
 
 
 class TestSkipDone:

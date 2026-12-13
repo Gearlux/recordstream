@@ -88,7 +88,9 @@ runnable: !class:recordstream.workflow.Sequence
 | `SkipDone(check)` | drops a record when `check.done(record)` says its output is written — put it before the steps that cost; with no `check` every record passes |
 
 - **The sink replaces a file, never writes into one:** a linked file is the source's. `storage.base.replaced(path)`
-  yields a file to write that then replaces `path` whole — the link, not what it points to.
+  yields a file to write that then replaces `path` whole — the link, not what it points to. A run stopped in the
+  middle so leaves the file that was there; one killed outright also leaves what it was writing, a hidden
+  `.<name>.<random>.writing` no source reads. `DirectorySink` writes so.
 - **What "done" means is the check's, independent of the sink** (`storage.base.DoneCheck`). A check run on workers
   is a copy in each worker, so it must pickle; one that does not makes the run build its records here.
 - **What reads the clone is checked when its turn comes:** a workflow checks every step before its first, and the

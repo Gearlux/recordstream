@@ -3949,7 +3949,8 @@ order are built again.
 - **The run reads the clone and writes into it:** its source and its sink name the clone's folder; its
   `DatasetProcessor` says `checked_first: false`, so the workflow checks it once the clone is made. The sink writes a
   file through `storage.base.replaced`, which replaces the file whole — a linked file is the source's, so it is never
-  opened to change it.
+  opened to change it. A record of several files has them all written before the first is replaced (`DirectorySink`):
+  one new file beside the others' old ones is no record.
 - **`ops.sink.SkipDone(check)` is a node that drops a record whose output is written**, asking `check.done(record)`
   (`storage.base.DoneCheck`). The check is a node of its own, independent of the sink: what makes a record done is
   the check's to say, whichever sink writes it. With no check every record passes.

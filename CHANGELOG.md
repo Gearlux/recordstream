@@ -338,6 +338,10 @@ All notable changes to this project are documented here. The format follows
   where it took 245 µs with five. The names kept under are the same. Needs a confluid that has `dump_key`.
 
 ### Fixed
+- **A record `DirectorySink` writes over another replaces it.** Its `fields.json` and `fields.npz` were opened and
+  written into: in a clone made of links that changed the source's record, and a run stopped there left the new fields
+  beside the old arrays, or a file that cannot be read. Both are now written whole, then put in place
+  (`storage.base.replaced`).
 - **A filter over named records reads no record whole.** A view over an `IdentifiedSource`, or a stream with steps over
   one, read every record to answer what the source's index knows; it has a cheap twin now, the source's with the ids.
 - **Why `workers` builds in the running process is said as it is**: every op over the whole stream was said to start
