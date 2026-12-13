@@ -546,6 +546,30 @@ split = DatasetSplit(source=src, val_fraction=0.2, seed=42, group="provenance.pa
   class out of `train`); an entry no record holds; a field the entry does not have; an entry that is no plain value
   (name a field of it).
 
+**By name.** A split goes by the records' PLACES in the source, so a source of fewer records, or of another order, is
+split anew: a record trained on before may be validated on after. With `by="name"` a record's part is worked out from
+`seed` and the name of the record it was cut from, so nothing done to the source moves it:
+
+```python
+split = DatasetSplit(source=src, val_fraction=0.2, seed=42, by="name")
+```
+
+- The name is the record's id, and for a window of a recording or a piece of a picture the id of that recording or
+  picture ([`whole_ids`](#the-record-a-record-was-cut-from-whole_ids)): all the windows of one recording are in one
+  part. With `group` it is the group's value, for every record cut from a recording of which one piece names it.
+- Of a file it is the file's place under the folder the source reads, never the folder: the dataset copied or moved
+  elsewhere is split alike.
+- Another order below changes no part, and each part is listed in that order. A filter below takes records away and
+  moves none. Records added are placed beside the old ones. A larger `val_fraction` keeps the records of the smaller.
+- The share is the share of the names that land in a part: near the one asked over many, rough over few. 20 % of 40
+  recordings may be 13 % or 30 %.
+- `exact_share=True` holds on to the share instead: the names are ranked by the same numbers and cut at the share. An
+  order still moves nothing; records added or taken away may move a few from one part to another. `balance` counts
+  records class by class, so a balanced split always holds on to the share.
+- A part no name lands in is given the one nearest to it; fewer names than parts is refused. No record is read
+  for it, `balance` and `group` apart: those read their entry.
+- Without `by` a split is the one it always was: the same records, in the same parts and order.
+
 **Select-one API.** Passing `split` makes the `DatasetSplit` *itself* iterate that one view (`split=None` ⇒ `train`), so it's directly usable as a single `source:`. `split` is the closed `Literal["train", "val", "test"]`, exported as `recordstream.SplitName`.
 
 ```yaml
@@ -710,8 +734,9 @@ not_labelled: !class:recordstream.sources.difference.DifferenceSource
 
 `WhereSource(source, where)` is `source` limited to the records that meet conditions on their entries — several
 entries at once, a negation, an "or". A condition tests one entry: `is` one of some values (as `FilterSource` keeps a
-record, a set of boxes by its classes) or `matches` one of some patterns (the value as text, shell-style, the whole
-of it, case by case: a file's path). Conditions combine as `all`, `any` and `not`, nested as deep as needed.
+record, a set of boxes by its classes), `matches` one of some patterns (the value as text, shell-style, the whole
+of it, case by case: a file's path) or `present` (`true`: the records that carry the entry at all, an empty set of
+boxes included; `false`: those that do not). Conditions combine as `all`, `any` and `not`, nested as deep as needed.
 
 ```yaml
 wlan_short: !class:recordstream.sources.where.WhereSource
@@ -726,6 +751,9 @@ lte_or_bte: !class:recordstream.sources.where.WhereSource
     any:
       - {entry: class, is: [LTE, BTE]}
       - {entry: file, matches: ["*_Long/*", "*/Case0.scp"]}
+labelled: !class:recordstream.sources.where.WhereSource
+  source: !ref:recordings
+  where: {entry: boxes, present: true}
 ```
 
 - Only the entries the conditions name are read, through the source's projection, once, on first use: a source
@@ -733,12 +761,29 @@ lte_or_bte: !class:recordstream.sources.where.WhereSource
   from `source` on demand, in its order, each keeping its id.
 - `where` empty (or `null`) keeps every record and reads none to decide. One value or pattern may be written alone.
 - A record without the entry meets no test of it, so `not` of a test keeps it.
-- Refused, where it is written (`where.all[1].not: …`): a condition with no entry, with both or neither of `is` and
-  `matches`, with no value; `all` / `any` holding no list or an empty one. `check()` refuses these with no record read.
+- An item of a package's own that holds classes is compared by them, as a set of boxes is: it says so by a method
+  `classes_held()`, its classes as labels, or `None` where it carries none (`summaries.HoldsClasses`). `FilterSource`,
+  `InterleavedSource` and a split's `balance` read the same answer.
+- Refused, where it is written (`where.all[1].not: …`): a condition with no entry, with none or more than one of `is`,
+  `matches` and `present`, with no value; `all` / `any` holding no list or an empty one. `check()` refuses these with no
+  record read.
 - Refused on first use, so a typo is never an empty dataset: a value no record's entry holds (naming the values held),
   a pattern no record's entry matches (naming one value there), and conditions that together keep no record.
 - It is a view: record ids, `produces` and a key-restricted walk pass through to `source`. `FilterSource` is its
   one-entry case and stays.
+
+**As a step of a pipeline: `KeepWhere(where)`.** The same conditions, asked of each record as it passes, so of what the
+steps before it wrote too: a score, the boxes a crop left. It sees one record at a time: a value no record holds keeps
+nothing instead of being refused. A walk of a pipeline's ids reads a record in full where the cheap listing does not
+answer an entry the conditions name. Choose by what a dataset's records already carry with `WhereSource`, which reads no
+record whole to decide.
+
+```yaml
+ops:
+  - !class:recordstream.ops.crop.RandomCropDetection {height: 640, width: 640}
+  - !class:recordstream.ops.keep_where.KeepWhere
+    where: {entry: target, is: [person]}     # only the crops that still hold one
+```
 
 ## Classes taking turns (`InterleavedSource`)
 
@@ -816,23 +861,31 @@ kept = OrderedSource(source=animals, file="order.json")   # that order, also aft
 
 It only orders: an id the source holds no record of is passed over, a record the file does not name is still listed. The
 ids are read as written, so one naming its root by a variable (`$DATA_ROOT#a.txt`) keeps it — a list of ids in a graph's
-own text would have the variable filled in. To keep SOME records by their ids, use `PickedSource`.
+own text would have the variable filled in. `rest="left_out"` lists the named records alone: a kept list of a SELECTION, where
+a record added to the source since is none of it. `PickedSource` keeps some records by their ids too, and refuses an id
+the source no longer holds.
 
-## Order sources offered as steps (`role="order"`)
+## Sources offered as links of a chain (`role="chain"`)
 
-A source that lists every record of the source it is given in another order says so: `InterleavedSource` and
-`RandomOrderSource` are registered `@configurable(category="source", role="order")`. A program that offers a person an
-order to choose finds them, and any other package's, in the registry:
+A source that reads one other source and that a person may put into a chain says so: `FilterSource`, `WhereSource`,
+`RangeSource`, `RandomOrderSource` and `InterleavedSource` are registered `@configurable(category="source",
+role="chain")`. A program that offers them finds these, and any other package's, in the registry, and tells the two
+kinds apart by the base class:
 
 ```python
 from confluid.registry import get_registry
+from recordstream.sources.base import KeptSource
 
 registry = get_registry()
-orders = [registry.get_class(key) for key in registry.list_classes(category="source", role="order")]
+for key in registry.list_classes(category="source", role="chain"):
+    link = registry.get_class(key)
+    only_selects = issubclass(link, KeptSource)     # the same records: fewer, or in another order
 ```
 
-They chain, the first applied first. Put them AFTER a `DatasetSplit`, per part: the split shuffles its parts, which undoes
-an order given before it and lets that order decide which record lands in which part.
+A link that is no `KeptSource` makes other records: windows cut from a recording, say. Links chain in any order, the
+first applied first. Put a split after them, and let it go `by="name"`: it then keeps the order they made, and no link
+added, moved or removed puts a record in another part. A split by place shuffles its parts, which undoes an order before
+it and lets that order decide which record lands in which part.
 
 ## Reading a source several times (`RepeatSource`)
 
@@ -1340,6 +1393,27 @@ source: !class:recordstream.sources.identified.IdentifiedSource
 `IdentifiedSource` writes each record's id under `record_id` (`RECORD_ID`) and changes nothing else. An op, a sink
 or a [derived store](storage.md#what-was-computed-from-records-derivedstore) further on then names the record
 without knowing where it was read.
+
+A view over an `IdentifiedSource`, or a key-restricted walk through one, still asks the source's own index: naming the
+records reads none of them.
+
+### The record a record was cut from (`whole_ids`)
+
+A source may hand on parts of another source's records: pieces of a picture, windows of a recording. Each part has an id
+of its own; `whole_ids(source)` answers, for every record, the id of the record it was cut from:
+
+```python
+from recordstream import record_ids, whole_ids
+
+record_ids(windows)   # ['$DATA_ROOT#a.wav@0:16000', '$DATA_ROOT#a.wav@16000:32000', '$DATA_ROOT#b.wav@0:16000', …]
+whole_ids(windows)    # ['$DATA_ROOT#a.wav', '$DATA_ROOT#a.wav', '$DATA_ROOT#b.wav', …]
+whole_ids(files)      # the records' own ids: nothing was cut
+```
+
+It follows views as `record_ids` does, reads nothing that listing the source does not, and takes no id apart, so a file whose name happens to look like
+a part's stays whole. A source that cuts says so itself, by a method `whole_ids()` beside its `record_ids()`: the
+whole ids of the source it reads, one per record it makes. Where the ids are files under a folder, each is a text that
+also holds `key`, its place under that folder: what a split by name goes by.
 
 A record made FROM another — one box of an image — is named by its parent and a region:
 

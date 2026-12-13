@@ -3864,9 +3864,9 @@ records by one entry; a second condition, a negation or an "or" needed a filter 
 **Decision.**
 
 - **`WhereSource(source, where)`: one source, one condition tree.** A condition tests ONE entry: `{entry, is:
-  [values]}` (the entry holds one of them, as `FilterSource` keeps it — a set of boxes by its classes) or `{entry,
+  [values]}` (the entry holds one of them, as `FilterSource` keeps it — a set of boxes by its classes), `{entry,
   matches: [patterns]}` (the entry, as text, matches one of them: shell-style, the whole text, case by case — a
-  file's path). Conditions combine as `{all: [...]}`, `{any: [...]}` and `{not: ...}`, nested as deep as needed.
+  file's path) or `{entry, present: true|false}` (the record carries the entry at all). Conditions combine as `{all: [...]}`, `{any: [...]}` and `{not: ...}`, nested as deep as needed.
   The tree is plain data, so a graph file and a page say it alike.
 - **Decided once, from the source's projection** (§61): only the entries the conditions name are walked, through
   the source's twin where it has one, so a listing that names each record's file and class decides with no record
@@ -3877,6 +3877,14 @@ records by one entry; a second condition, a negation or an "or" needed a filter 
   wrong is refused where it is written (`where.all[1].not: …`). `check()` refuses the second kind with no record
   read, for a host that writes the tree before the data is there.
 - **`FilterSource` stays** the one-entry case; `WhereSource({entry, is})` keeps what it keeps.
+- **An item says itself which classes it holds** (`summaries.HoldsClasses`, `classes_held()`): a package's own item, the
+  annotated stretches of a recording, is selected, shared out and taken in turns as a set of boxes is, with no rule of
+  it here.
+- **The same conditions are a step, `KeepWhere(where)`**, asked of each record as it passes: of what the steps before
+  it wrote. One reader of the tree (`where.checked`, `where.meets`) serves both. The step sees one record at a time, so
+  it cannot refuse a value no record holds; the source can, and is the one to choose a dataset's records with. Over a
+  cheap twin (§19) it decides only on an entry the twin answers: an entry marked `STAND_IN` or not mentioned makes the
+  engine read that record in full, never taken as missing.
 
 **Consequences.**
 - A host offers a selection as rows — an entry, a test, its values — joined by all or any, and writes the tree it
@@ -3884,9 +3892,11 @@ records by one entry; a second condition, a negation or an "or" needed a filter 
 - A pattern on a path depends on how the source spells the path: a listing's relative path and a file source's
   absolute one match different patterns (`*/WLAN_Long/*` matches both).
 
-**What you may change.** Further tests of one entry (a range of numbers) as further keys beside `is` and `matches`.
+**What you may change.** Further tests of one entry (a range of numbers) as further keys beside `is`, `matches` and
+`present`.
 Not: a test reading two entries, a match by search instead of the whole text, an empty result answered, a record read
-whole to decide where the twin answers. Pins: `tests/test_where_source.py`. Usage:
+whole to decide where the twin answers. Pins: `tests/test_where_source.py`, `tests/test_keep_where.py`,
+`tests/test_classes_of_an_item.py`. Usage:
 [sources.md](sources.md#keeping-records-by-conditions-wheresource).
 
 ## 69. A run that keeps records but changes none writes their ids (`SelectedRecordsSink`, `DatasetStorage.reads`)
@@ -3899,15 +3909,17 @@ nothing a reader could not have read where it lies.
 
 - **`SelectedRecordsSink(path, source, split)` writes one file, `<path>[/<split>]/selected.yaml`:** the source the records are
   of, as confluid dumps it (importable class names), and the kept records' ids, in the order written. A run in the
-  parts of a split writes a folder per part.
+  parts of a split writes a folder per part. The sources in it that only leave records out — a range, conditions — are
+  not written: they change no id, and read anew they may keep others, so a cut over one would hold no record of an id
+  written. An order is written.
 - **`SelectedRecordsSource(folder, split)` reads it back** as those records of that source, through `PickedSource`
   (§35's one reader by id): nothing copied, each record keeping its id. With no `split` named, a folder of parts reads
   every part end to end, by name. It is the sink's `read_by`.
 - **A sink may say it reads some entries only: `DatasetStorage.reads`.** `SelectedRecordsSink` reads `record_id`.
   `DatasetProcessor` then hands it the records WALKED for those entries in the running process — the stream's cheap
   path (§18, §19) — never built in full or on workers. A stream with no op gives each record the id `record_ids`
-  gives it through every view, so no `IdentifiedSource` is needed; under ops, a record carries an id only where the
-  stream puts one.
+  gives it through every view, so no `IdentifiedSource` is needed; so does one whose ops are all a `FilterTransform`
+  (a record kept is the source's). Under any other op, a record carries an id only where the stream puts one.
 
 **Consequences.**
 - Writing a version that only selects takes the time of a listing, and its folder holds a few kilobytes.
@@ -4209,21 +4221,23 @@ later reader lists by file name and whose classes change while it is annotated.
 
 **Decision.**
 
-- **An order source says so: `@configurable(category="source", role="order")`.** It lists every record of `source`
-  once, in another order, and is otherwise a view (`sources.base.ReorderedSource`: ids, projection, twin and class names
-  are the source's). `InterleavedSource` and `RandomOrderSource` are the two here; a package adds its own.
+- **An order source is a link of a chain (§79) that derives from `sources.base.ReorderedSource`.** It lists every record
+  of `source` once, in another order, and is otherwise a view (ids, projection, twin and class names are the source's).
+  `InterleavedSource` and `RandomOrderSource` are the two here; a package adds its own.
 - **`RandomOrderSource(source, seed)`:** one seed, one order, decided from the number of records alone.
 - **`OrderedSource(source, file)`: a kept order is a JSON list of record ids in a file of its own,** never a list in a
   graph: confluid fills in the variables of a graph's text, and an id may name its root by one (§41). It only orders —
   an unknown id is passed over, an unnamed record comes after — so the same list still reads a folder a file was
-  deleted from or added to. It is not marked `role="order"`: a person does not choose it, a program writes it.
+  deleted from or added to. With `rest: left_out` the unnamed records are left out: the list kept is then a selection, read
+  as a view still — a file deleted since is passed over, where `PickedSource` refuses it. It is not registered as a
+  link: a person does not choose it, a program writes it.
 - **A list of ids is read in its own order only when it says so.** `PickedSource` keeps the source's order unless
   `as_listed`; `SelectedRecordsSink(ordered=True)` writes `ordered: true` into its file, and `SelectedRecordsSource`
   passes it on. A split shuffles its parts, so the order a run happened to write its ids in is not one a person chose.
 
 **Consequences.**
-- An order belongs after a split, one per part: `DatasetSplit` shuffles what it reads, so an order before it is undone
-  and changes which records land in which part.
+- An order before a split by place is undone and changes which records land in which part: that split shuffles what it
+  reads. Put it after the split, one per part, or let the split go by name (§79), which keeps the order of its source.
 - An order over a folder that is being rewritten is decided before the run or after it, then kept; deciding it anew from
   records being annotated moves the list under the annotator.
 - `OrderedSource` names records by id: over a source whose ids are places, a record added or deleted before others
@@ -4305,3 +4319,69 @@ means the kernel raises; a branch ends alone; the rows of a run are the same wit
 setting about it; the two refusals stay the only ones. Pins: `tests/test_left_out.py`,
 `tests/test_processing_left_out.py`, `tests/test_run_status_left_out.py`. Usage:
 [runnable.md](runnable.md#what-a-run-leaves-out), [workflow.md](workflow.md#the-list-of-what-a-run-left-out).
+
+## 79. Sources are links of one chain; a split goes by the records' names (`role="chain"`, `whole_ids`, `DatasetSplit(by="name")`)
+
+**Context.** A person makes a dataset of another by choosing records, ordering them, cutting them into windows, and
+then sharing them out over train, val and test. A program that offers this had a fixed place for each question, one
+selection, one order after the split, and no place for a source it did not know. The split was the reason for the fixed
+places: it shuffled the PLACES of the records, so whatever stood before it decided who was validated on. One recording
+fewer, or an order, and records trained on before were validated on after; windows of one recording were in both parts.
+
+**Decision.**
+
+- **A source a person may put into a chain is registered `@configurable(category="source", role="chain")`.** It has one
+  `source`, the link before it, and settings. Here: `FilterSource`, `WhereSource`, `RangeSource`, `RandomOrderSource`,
+  `InterleavedSource`; a package adds its own.
+- **There are two kinds of link, and the base class says which.** A `KeptSource` hands on the same records, fewer or in
+  another order. Any other link makes other records. Nothing is declared twice: a link that only selects needs the
+  indices `KeptSource` gives it, and one that forgets the base counts as making records, the kind that costs a write
+  and never the kind that loses one.
+- **`whole_ids(source)`: for every record, the id of the record it was cut from.** A source that cuts answers it
+  itself, from its own listing; views are followed as `record_ids` follows them (§35). An id is never taken apart.
+  It also hands on the source's own key of the record, the file's place under its folder (`WholeId.key`).
+- **`DatasetSplit(by="name")` gives every name a number** from `seed` and the name, the same on every machine: a file's
+  name is its key, so the folder the dataset lies in does not enter. `val`
+  takes the first stretch of the numbers, `test` the next, `train` the rest. Nothing below the split enters into it, so
+  an order, a filter or a record added moves no other record; what was cut from one record stays together, and so does
+  a group whichever of its records name it; each part keeps the order of its source.
+- **`exact_share` is the choice between two things that cannot both hold:** that a record keeps its part, and that the
+  parts keep their share. By numbers alone the share is rough over few names. With `exact_share` the names are ranked by
+  their numbers and cut at the share: an order still moves nothing, a record fewer moves a few. A balanced split counts
+  records class by class and so always keeps the share.
+- **By place stays the default**, record for record what it was: a run repeated gives the parts it gave.
+
+Rejected: a third kind for links that cut, between selecting and making records — every reader of the kind asks one
+question, whether a record is still the source's own. Rejected: a declared `kind=` beside the base class — two answers
+to one question. Rejected: reading the recording off the id of its window (the text before `@`) — a file may hold the
+mark in its name, and then two recordings are one. Rejected: a split that shuffles the names — it keeps windows
+together and is still split anew by every record taken away.
+
+**Consequences.**
+
+- The same share asked of two seeds gives two sizes of `val`: over 43 recordings, 20 % asked gave between 13 % and 30 %
+  over six seeds, and 19 % to 20 % with `exact_share`. Taking away one of two kinds of recording then moved between 0
+  and 20 of about 60 validated windows out of `train`; by name alone it moved none.
+- A record renamed is another record to a split by name. A source whose ids are places (§35) has no names: there a
+  split by name moves records as one by place does.
+
+**Example.**
+
+```yaml
+long_ones: !class:recordstream.sources.where.WhereSource
+  source: !ref:recordings
+  where: {entry: file, matches: ["*_Long/*"]}
+mixed: !class:recordstream.sources.random_order.RandomOrderSource
+  source: !ref:long_ones
+val_set: !class:recordstream.sources.split.DatasetSplit
+  source: !ref:mixed
+  split: val
+  val_fraction: 0.2
+  seed: 42
+  by: name          # the recordings held out of `recordings` whole, less the ones that are not long
+```
+
+**What you may change.** More links; more ways to go by, as further values of `by`. Not: the numbers (every split by
+name written before would change), an id taken apart, the kind of a link declared. Pins: `tests/test_chain_sources.py`,
+`tests/test_dataset_split_by_name.py`. Usage: [sources.md](sources.md#sources-offered-as-links-of-a-chain-rolechain),
+[sources.md](sources.md#train--val--test-splitting-datasetsplit).

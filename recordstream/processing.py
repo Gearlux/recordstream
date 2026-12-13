@@ -74,6 +74,7 @@ from recordstream.projection import project
 from recordstream.record_id import MAX_WRAPPER_DEPTH, RECORD_ID, record_ids
 from recordstream.resources import RecordCost, WorkerGovernor, gigabytes, measure, read_memory, reserve_for
 from recordstream.runnable import ProgressReporting
+from recordstream.sources.identified import IdentifiedSource
 from recordstream.sources.range import RangeSource
 from recordstream.storage.base import Storage
 from recordstream.transform import FilterTransform
@@ -459,9 +460,12 @@ def _walked(stream: Stream, reads: Sequence[str]) -> Iterator[Record]:
 
     A record's id (:data:`~recordstream.record_id.RECORD_ID`) of a stream running no op is the one
     :func:`~recordstream.record_id.record_ids` gives it — the listing's, through every view — so a sink that reads
-    ids is handed them with no :class:`~recordstream.sources.IdentifiedSource` in the stream. A stream with ops may
-    drop or add records: its records carry an id only where the stream puts one there."""
+    ids is handed them with no :class:`~recordstream.sources.IdentifiedSource` in the stream. So it is under steps that
+    only keep or drop records (a :class:`~recordstream.transform.FilterTransform`): a record kept is the source's. Any
+    other op may add records or change them: they carry an id only where the stream puts one there."""
     others = [entry for entry in reads if entry != RECORD_ID]
+    if RECORD_ID in reads and stream.ops and all(isinstance(op, FilterTransform) for op in stream.ops):
+        stream = Stream(source=IdentifiedSource(source=stream.source), ops=stream.ops)
     if RECORD_ID not in reads or stream.ops:
         yield from project(stream, reads)
         return

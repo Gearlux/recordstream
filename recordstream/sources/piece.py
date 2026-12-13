@@ -89,6 +89,13 @@ class PieceSource:
         """The source's class names — a consumer reads the vocabulary without walking a record."""
         return list(self.source.class_names)
 
+    def whole_ids(self) -> List[str]:
+        """For every piece, the id of the picture it was cut from (:func:`~recordstream.record_id.whole_ids`)."""
+        from recordstream.record_id import whole_ids
+
+        own = whole_ids(self.source)
+        return [own[picture] for picture, _, _ in self.places]
+
     def __len__(self) -> int:
         return len(self.places)
 

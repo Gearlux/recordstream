@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any, List, Literal, Optional
 
 from confluid import configurable
 from loggair import get_logger
@@ -10,6 +10,9 @@ from loggair import get_logger
 from recordstream.sources.base import ReorderedSource
 
 logger = get_logger(__name__)
+
+#: What becomes of the records the file does not name: listed after the ones it names, or not at all.
+Rest = Literal["last", "left_out"]
 
 
 @configurable(category="source")
@@ -20,8 +23,9 @@ class OrderedSource(ReorderedSource):
     What an order that must not move is read back through — one a person made, a ranking a run computed, an order
     decided from entries that change while the dataset is worked on. The file is a JSON list of record ids. It only
     orders: an id the source holds no record of (a file deleted since, the dataset read from a copy elsewhere) is
-    passed over, and a record the file does not name is still listed. To keep SOME records of a source by their ids,
-    use :class:`~recordstream.sources.picked.PickedSource`.
+    passed over, and a record the file does not name is still listed — unless ``rest`` leaves it out: the list of a
+    selection, where a record added to the source since is none of it. Where an id the source no longer holds is an
+    error, :class:`~recordstream.sources.picked.PickedSource` keeps some records by their ids and refuses it.
 
     The ids are read from the file as they are written: one naming its root by a variable (``$DATA_ROOT#a.txt``) keeps
     the variable, which a graph's own text would fill in. The file is read once, on first use.
@@ -35,12 +39,15 @@ class OrderedSource(ReorderedSource):
     Args:
         source: The indexable source to list the records of (``__len__`` and ``__getitem__``).
         file: The JSON file naming the records that come first, a list of their ids.
+        rest: What becomes of the records the file does not name: ``last``, listed after the others in the source's
+            order, or ``left_out``.
     """
 
-    def __init__(self, source: Any = None, file: str = "") -> None:
+    def __init__(self, source: Any = None, file: str = "", rest: Rest = "last") -> None:
         # Lazy / zero-arg: store config only; the file is read on first use (`indices`).
         self.source = source
         self.file = file
+        self.rest = rest
         self._indices: Optional[List[int]] = None
 
     @property
@@ -53,7 +60,8 @@ class OrderedSource(ReorderedSource):
             places = {record_id: place for place, record_id in enumerate(record_ids(source))}
             named = self._named()
             first = dict.fromkeys(places[record_id] for record_id in named if record_id in places)
-            self._indices = [*first, *(place for place in range(len(source)) if place not in first)]
+            others = (place for place in range(len(source)) if place not in first) if self.rest == "last" else ()
+            self._indices = [*first, *others]
             logger.debug(f"OrderedSource: {len(first)} of {len(self._indices)} record(s) ordered by {self.file}")
         return self._indices
 

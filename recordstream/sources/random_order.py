@@ -8,7 +8,7 @@ from confluid import configurable
 from recordstream.sources.base import ReorderedSource
 
 
-@configurable(category="source", role="order")
+@configurable(category="source", role="chain")
 class RandomOrderSource(ReorderedSource):
     """Every record of ``source`` once, in a random order: the same order for the same ``seed``.
 

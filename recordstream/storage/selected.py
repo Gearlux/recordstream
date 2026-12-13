@@ -1,5 +1,6 @@
 """``SelectedRecordsSink`` — which records of a source a run kept, by id, beside the source they name: none copied."""
 
+import copy
 from pathlib import Path
 from typing import Any, ClassVar, List, Tuple, Union
 
@@ -24,6 +25,25 @@ _HEADER = (
 )
 
 
+def _unfiltered(source: Any) -> Any:
+    """``source`` without the sources in its chain that only leave records out (a range, a filter, a split): the ids
+    name the records kept, and such a source changes no id — while read anew it may keep others, and a cut over it then
+    holds no record of an id written. An order stays. ``source`` itself is left as it is."""
+    from recordstream.sources.base import KeptSource, ReorderedSource
+
+    below = getattr(source, "source", None)
+    if below is None:
+        return source
+    if isinstance(source, KeptSource) and not isinstance(source, ReorderedSource):
+        return _unfiltered(below)
+    found = _unfiltered(below)
+    if found is below:
+        return source
+    made = copy.copy(source)
+    made.source = found
+    return made
+
+
 # category="sink": surfaced by visual editors as a sink node docking into a DatasetProcessor's sink slot.
 @confluid.configurable(category="sink")
 class SelectedRecordsSink(DatasetStorage, DataSink):
@@ -31,13 +51,15 @@ class SelectedRecordsSink(DatasetStorage, DataSink):
 
     A part of a dataset chosen by a filter, a range or a split is the dataset's own records: writing them again
     copies data that is already there. This sink writes one small file, ``<path>/selected.yaml`` —
-    ``<path>/<split>/selected.yaml`` for a part of a split — holding ``source`` (the source the ids name records of, as
-    confluid writes it, by importable class names) and ``ids`` (each kept record's id, in the order written).
+    ``<path>/<split>/selected.yaml`` for a part of a split — holding ``source`` (the source the ids name records of,
+    as confluid writes it, by importable class names, without the filters in it: they change no id) and ``ids``
+    (each kept record's id, in the order written).
     :class:`~recordstream.sources.selected.SelectedRecordsSource` reads the folder back as those records of that source.
 
-    A record's id is its :data:`~recordstream.record_id.RECORD_ID` entry. A run whose stream holds no op hands the
-    sink each record's id itself, read off the source (:func:`~recordstream.record_id.record_ids`); under ops, read
-    the stream through :class:`~recordstream.sources.IdentifiedSource`. A view (a filter, a range, a split) keeps the
+    A record's id is its :data:`~recordstream.record_id.RECORD_ID` entry. A run whose stream holds no op, or
+    filter steps alone, hands the sink each record's id itself, read off the source
+    (:func:`~recordstream.record_id.record_ids`); under any other op, read the stream through
+    :class:`~recordstream.sources.IdentifiedSource`. A view (a filter, a range, a split) keeps the
     ids of the source it reads. The records are read back in the source's order, whatever order the run wrote them in
     (a split shuffles its parts); a run whose order is its result says ``ordered``, which the file then holds, and they
     are read back as written. The sink reads nothing else of a record (:attr:`reads`), so a run walks the stream
@@ -98,7 +120,7 @@ class SelectedRecordsSink(DatasetStorage, DataSink):
             raise ValueError("SelectedRecordsSink: `path` is empty — name the folder the ids are written into")
         if self.source is None:
             raise ValueError("SelectedRecordsSink: `source` is empty — name the source the ids are records of")
-        described = yaml.safe_load(confluid.dump(self.source, qualified=True))
+        described = yaml.safe_load(confluid.dump(_unfiltered(self.source), qualified=True))
         target = self.file
         target.parent.mkdir(parents=True, exist_ok=True)
         held = {"source": described, **({"ordered": True} if self.ordered else {}), "ids": self._ids}

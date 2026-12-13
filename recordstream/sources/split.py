@@ -1,12 +1,13 @@
 """``DatasetSplit`` — reproducible train/val/test views over an indexable source."""
 
+import hashlib
 import random
-from typing import Any, Collection, Dict, Hashable, Iterator, List, Literal, Mapping, Optional, get_args
+from typing import Any, Collection, Dict, Hashable, Iterable, Iterator, List, Literal, Mapping, Optional, get_args
 
 from confluid import configurable
 
 from recordstream.items import Record
-from recordstream.sources.base import _guard_live_source, _pass_through
+from recordstream.sources.base import KeptSource, _guard_live_source, _pass_through
 
 # Closed set of split names for DatasetSplit's fraction mode (workspace mandate: prefer
 # closed Literals over bare strings — self-documenting + machine-introspectable by UIs /
@@ -15,17 +16,42 @@ from recordstream.sources.base import _guard_live_source, _pass_through
 SplitName = Literal["train", "val", "test"]
 _SPLIT_NAMES = get_args(SplitName)
 
+# What decides the part a record lands in: its place in the source, shuffled, or the name of the record it was cut from.
+SplitBy = Literal["place", "name"]
+_SPLIT_BY = get_args(SplitBy)
+
 
 class _Unit:
     """What a split never divides: the source indices of one group (or of one record), and the classes they hold."""
 
-    def __init__(self) -> None:
+    def __init__(self, name: str = "", grouped: bool = False) -> None:
+        self.name = name  # what a split by name places it by
+        self.grouped = grouped  # named by a group, not by the record its records were cut from
         self.indices: List[int] = []
         self.classes: List[Hashable] = []
+        self._part_of: Optional["_Unit"] = None
+
+    def whole(self) -> "_Unit":
+        """The unit this one became part of (:meth:`joined`), else itself."""
+        unit = self
+        while unit._part_of is not None:
+            unit = unit._part_of
+        return unit
+
+    def joined(self, other: "_Unit") -> "_Unit":
+        """This unit and ``other`` as one, whichever named its records: by a group's name before a record's, of two
+        groups by the one sorting first, so the order of the records does not matter."""
+        mine, other = self.whole(), other.whole()
+        if mine is other:
+            return mine
+        kept, gone = sorted((mine, other), key=lambda one: (not one.grouped, one.name))
+        gone._part_of = kept
+        kept.indices.extend(gone.indices)
+        return kept
 
 
 @configurable(category="source")
-class DatasetSplit:
+class DatasetSplit(KeptSource):
     """
     Splits an indexable source into reproducible ``train`` / ``val`` / ``test`` views.
 
@@ -93,6 +119,21 @@ class DatasetSplit:
 
     Fewer groups than parts, or with ``balance`` one group per class, cannot be shared out and is refused.
 
+    **By name.** A split goes by the records' PLACES in the source, so a source of fewer records, or of another order,
+    is split anew. With ``by: name`` the part a record lands in is worked out from ``seed`` and the name of the record
+    it was cut from (:func:`~recordstream.record_id.whole_ids`) alone — else from its ``group``'s value — so nothing
+    done to the source moves one: an order, a filter, records added, its folder renamed or moved (the name is the
+    record's path INSIDE its dataset, where the source lists its records by one). The records cut from one stay
+    together — those of a ``group`` with every record cut from the same ones, named by the group or not —, a larger
+    ``val_fraction`` keeps the records the smaller one held, and each part is listed in the source's order::
+
+        split = DatasetSplit(source=src, val_fraction=0.2, seed=42, by="name")
+
+    The share is then the share of the NAMES that land there: near the one asked over many, rough over few (20 % of
+    40 recordings may be 13 % or 30 %). ``exact_share`` holds on to the share instead: the names are ranked by the same
+    numbers and cut at the share, so an order still moves no record, while records added or taken away may move a few.
+    ``balance`` counts records class by class, so it always holds on to the share.
+
     Omit ``test_fraction`` for a plain two-way train/val split; omit both fractions for a
     degenerate split where ``train`` is the whole source and ``val`` / ``test`` are empty.
 
@@ -109,6 +150,10 @@ class DatasetSplit:
             (``None`` ⇒ one plain shuffle).
         group: Record entry — or a field of one, ``entry.field`` — naming what a record belongs to; set, the
             records of one group stay in one part (``None`` ⇒ each record on its own).
+        by: What decides a record's part — ``place``, its place in the source shuffled, or ``name``, the name of the
+            record it was cut from, which no change of the source below moves.
+        exact_share: With ``by: name``, hold on to the share asked where records are added or taken away, rather than
+            to each record's part (by place the share is exact already).
     """
 
     def __init__(
@@ -120,6 +165,8 @@ class DatasetSplit:
         seed: Optional[int] = None,
         balance: Optional[str] = None,
         group: Optional[str] = None,
+        by: SplitBy = "place",
+        exact_share: bool = False,
     ) -> None:
         # Partial / zero-arg: store config only. All validation is deferred to first materialization
         # (``_validate``, invoked from ``_view``) so the source can be configured post-construction.
@@ -130,6 +177,8 @@ class DatasetSplit:
         self.seed = seed
         self.balance = balance
         self.group = group
+        self.by = by
+        self.exact_share = exact_share
         # Cache of materialized split views. Underscore-prefixed so confluid's
         # vars(obj)-based discovery / dump ignores it (the `train`/`val`/`test`
         # @property descriptors live on the class, not in vars(obj), so they never
@@ -146,6 +195,8 @@ class DatasetSplit:
             )
         if self.split is not None and self.split not in _SPLIT_NAMES:
             raise ValueError(f"split must be one of {_SPLIT_NAMES}; got {self.split!r}")
+        if self.by not in _SPLIT_BY:
+            raise ValueError(f"by must be one of {_SPLIT_BY}; got {self.by!r}")
         if (self.val_fraction is not None or self.test_fraction is not None) and self.seed is None:
             raise ValueError("DatasetSplit requires `seed` when a fraction is set, so the partition is reproducible.")
         if self.val_fraction is not None and not (0.0 < self.val_fraction < 1.0):
@@ -163,11 +214,17 @@ class DatasetSplit:
 
         One shuffle seeded by ``seed`` (skipped when no fraction is set, so the degenerate
         "all train" case keeps source order); layout is ``[train | val | test]``. ``max(1, …)``
-        guarantees a held-out split gets at least one record on tiny sources.
+        guarantees a held-out split gets at least one record on tiny sources. By name, with a ``group`` or balanced,
+        what is shared out is a set of units (:meth:`_by_name`, :meth:`_cut`).
         """
         n = len(self.source)
         val_fraction = self.val_fraction or 0.0
         test_fraction = self.test_fraction or 0.0
+        if self.by == "name" and (val_fraction or test_fraction):
+            if not n:
+                return {"train": [], "val": [], "test": []}
+            exact = self.exact_share or self.balance
+            return self._cut(val_fraction, test_fraction) if exact else self._by_name(val_fraction, test_fraction)
         if (self.balance or self.group) and (val_fraction or test_fraction):
             return self._cut(val_fraction, test_fraction)
         shuffled = list(range(n))
@@ -184,19 +241,28 @@ class DatasetSplit:
 
     def _units(self) -> List[List["_Unit"]]:
         """What the split shares out, class by class: the source's indices as UNITS — the records of one group
-        (``group``), else each record alone — the units of the rarest class first (``balance``), else all in one
-        list. A unit counts for the rarest class its records hold (:func:`~recordstream.summaries.classes_held` of
-        their ``balance`` entry), one without a class for the list of those. One walk reads both entries. Refused
-        where no record holds an entry asked for, or where one holds what names no class or no group."""
+        (``group``), else each record alone, or by name the records cut from one, with every other record of the
+        groups they name — the units of the rarest class first
+        (``balance``), else all in one list. A unit counts for the rarest class its records hold
+        (:func:`~recordstream.summaries.classes_held` of their ``balance`` entry), one without a class for the list of
+        those. One walk reads both entries. Refused where no record holds an entry asked for, or where one holds what
+        names no class or no group."""
         from recordstream.projection import project
+        from recordstream.record_id import whole_ids
         from recordstream.summaries import classes_held
 
         balance = str(self.balance or "")
         entry, _, field = str(self.group or "").partition(".")
+        cut_from = whole_ids(self.source) if self.by == "name" else None
+        whole_of: Dict[str, _Unit] = {}  # by name: the unit of the records cut from each
         held: List[List[Hashable]] = []  # each record's classes
         units: Dict[Hashable, _Unit] = {}
         seen = {balance: 0, entry: 0}
-        for place, record in enumerate(project(self.source, {key for key in (balance, entry) if key})):
+        asked_for = {key for key in (balance, entry) if key}
+        records: Iterable[Record] = (
+            project(self.source, asked_for) if asked_for else ({} for _ in range(len(self.source)))
+        )
+        for place, record in enumerate(records):
             classes: List[Hashable] = []
             if balance and balance in record:
                 seen[balance] += 1
@@ -208,11 +274,18 @@ class DatasetSplit:
                     )
                 classes = [name.item() if hasattr(name, "item") else name for name in named]
             held.append(classes)
-            key: Hashable = ("alone", place)  # a record of no group is one of its own
+            group = None
             if entry and entry in record:
                 seen[entry] += 1
-                key = ("group", self._group_of(record[entry], field, place))
-            units.setdefault(key, _Unit()).indices.append(place)
+                group = ("group", self._group_of(record[entry], field, place))
+            if cut_from is None:  # a record of no group is one of its own
+                units.setdefault(group or ("alone", place), _Unit("")).indices.append(place)
+                continue
+            whole = cut_from[place]
+            unit = whole_of.setdefault(whole, _Unit(getattr(whole, "key", whole)))
+            if group is not None:
+                unit = unit.joined(units.setdefault(group, _Unit(str(group[1]), grouped=True)))
+            unit.whole().indices.append(place)
         for asked, what in ((balance, "balance"), (entry, "group")):
             if asked and held and not seen[asked]:
                 has = ", ".join(sorted(str(key) for key in self.source[0]))
@@ -222,7 +295,10 @@ class DatasetSplit:
                     if what == "group"
                     else f"DatasetSplit {what}={said!r}: no record has that entry — record 0 has: {has}"
                 )
-        found = list(units.values())
+        found = [one for one in [*whole_of.values(), *units.values()] if one.whole() is one]
+        for unit in found:
+            unit.indices.sort()
+        found.sort(key=lambda unit: unit.indices[0])
         if not balance:
             return [found]
         for unit in found:
@@ -267,14 +343,64 @@ class DatasetSplit:
             )
         return value
 
+    def _number(self, unit: "_Unit") -> float:
+        """The number in ``[0, 1)`` a split by name places ``unit`` by: of the seed and its name alone — a record's key
+        in its dataset, which holds no folder of the machine's —, the same one in every process and on every machine."""
+        digest = hashlib.sha256(f"{self.seed}:{unit.name}".encode("utf-8")).digest()
+        return int.from_bytes(digest[:8], "big") / 2**64
+
+    def _by_name(self, val_fraction: float, test_fraction: float) -> Dict[str, List[int]]:
+        """The partition by each unit's own number: ``val`` holds the numbers below its fraction, ``test`` the ones
+        from there on, ``train`` the rest, so no unit's part depends on another unit. A part asked for and left empty
+        is given the unit whose number lies nearest to it, of a part that holds another; fewer units than parts are
+        refused."""
+        units = self._units()[0]
+        ends = {"val": (0.0, val_fraction), "test": (val_fraction, val_fraction + test_fraction)}
+        ends = {part: span for part, span in ends.items() if span[1] > span[0]}
+        ends["train"] = (val_fraction + test_fraction, 1.0)
+        if len(units) < len(ends):
+            raise self._none_left(len(units), list(ends)[max(0, len(units) - 1)])
+        number = {id(unit): self._number(unit) for unit in units}
+
+        def away(unit: "_Unit", part: str) -> float:
+            low, high = ends[part]
+            return max(low - number[id(unit)], number[id(unit)] - high, 0.0)
+
+        placed: Dict[str, List[_Unit]] = {"train": [], "val": [], "test": []}
+        for unit in units:
+            placed[next((part for part, (_, high) in ends.items() if number[id(unit)] < high), "train")].append(unit)
+        for part in ends:
+            if placed[part]:
+                continue
+            _, _, other, place = min(
+                (away(unit, part), unit.name, other, place)
+                for other in ends
+                if len(placed[other]) > 1
+                for place, unit in enumerate(placed[other])
+            )
+            placed[part].append(placed[other].pop(place))
+        return {part: sorted(index for unit in units for index in unit.indices) for part, units in placed.items()}
+
+    def _none_left(self, units: int, part: str) -> ValueError:
+        """The refusal of a split whose ``units`` leave none for ``part``."""
+        asked = {"group": self.group, "balance": self.balance}
+        what = next((f"{name}={value!r}" for name, value in asked.items() if value), f"by={self.by!r}")
+        why = "train keeps one group of every class" if self.balance else "train keeps one"
+        smaller = "group by something smaller" if self.group or self.balance else "split by place"
+        groups = "groups" if self.group or self.balance else "whole records"
+        return ValueError(
+            f"DatasetSplit {what}: its {units} {groups} leave none for {part} — {why}; hold out fewer parts, "
+            f"or {smaller}"
+        )
+
     def _cut(self, val_fraction: float, test_fraction: float) -> Dict[str, List[int]]:
-        """The partition of the units of :meth:`_units`: each of its lists is shuffled and cut by the fractions,
-        counted in RECORDS — a unit goes to a held-out part while that brings the part nearer its share. What a
-        part is left short of (or over) is carried into the next list, so the parts together hold the shares
-        asked; one unit of every list always stays in ``train``. Within a list the part furthest behind its share is
-        served first, so where few units can be held out ``val`` and ``test`` share them by the shares asked. A
-        held-out part asked for and left empty (every unit larger than its share) is given the smallest unit
-        ``train`` can spare; with none to spare the split is refused."""
+        """The partition of the units of :meth:`_units`: each of its lists is shuffled — by name, ranked by each
+        unit's number (:meth:`_number`) — and cut by the fractions, counted in RECORDS: a unit goes to a held-out part
+        while that brings the part nearer its share. What a part is left short of (or over) is carried into the next
+        list, so the parts together hold the shares asked; one unit of every list always stays in ``train``. Within a
+        list the part furthest behind its share is served first, so where few units can be held out ``val`` and
+        ``test`` share them by the shares asked. A held-out part asked for and left empty (every unit larger than its
+        share) is given the smallest unit ``train`` can spare; with none to spare the split is refused."""
         rng = random.Random(self.seed)
         lists = self._units()
         placed: Dict[str, List[_Unit]] = {"train": [], "val": [], "test": []}
@@ -282,7 +408,10 @@ class DatasetSplit:
         owed = {part: 0.0 for part, _ in asked}
         spare: List[List[_Unit]] = []  # per list, the units train holds beyond its one
         for units in lists:
-            rng.shuffle(units)
+            if self.by == "name":
+                units.sort(key=lambda unit: (self._number(unit), unit.name))
+            else:
+                rng.shuffle(units)
             records = sum(len(unit.indices) for unit in units)
             left = list(units)
             free = len(units) - 1  # what may leave train
@@ -311,13 +440,7 @@ class DatasetSplit:
                 continue
             spared = [unit for units in spare for unit in units]
             if not spared:
-                groups = sum(len(units) for units in lists)
-                what = f"group={self.group!r}" if self.group else f"balance={self.balance!r}"
-                why = "train keeps one group of every class" if self.balance else "train keeps one"
-                raise ValueError(
-                    f"DatasetSplit {what}: its {groups} groups leave none for {part} — {why}; hold out fewer parts, "
-                    "or group by something smaller"
-                )
+                raise self._none_left(sum(len(units) for units in lists), part)
             smallest = min(spared, key=lambda unit: len(unit.indices))
             for units in spare:
                 if smallest in units:
@@ -325,6 +448,8 @@ class DatasetSplit:
             placed["train"].remove(smallest)
             placed[part].append(smallest)
         parts = {part: [index for unit in units for index in unit.indices] for part, units in placed.items()}
+        if self.by == "name":  # the source's own order
+            return {part: sorted(indices) for part, indices in parts.items()}
         for mixed in parts.values():  # the classes mixed again: a walk never reads one class after the other
             rng.shuffle(mixed)
         return parts

@@ -5,7 +5,7 @@ from typing import Any, Collection, Dict, Iterator, List, Optional, Union
 from confluid import configurable
 
 from recordstream.items import Record
-from recordstream.record_id import RECORD_ID, has_record_keys, record_ids
+from recordstream.record_id import RECORD_ID, has_record_keys, record_ids, whole_ids
 from recordstream.sources.base import _guard_live_source
 
 
@@ -55,6 +55,10 @@ class IdentifiedSource:
             self._ids = record_ids(source)
         return self._ids
 
+    def whole_ids(self) -> List[str]:
+        """For every record, the id of the record it was cut from, as its source answers it."""
+        return whole_ids(self.source)
+
     @property
     def record_ids_are_keys(self) -> bool:
         """Whether the ids are the source's own names for its records, not their places."""
@@ -82,6 +86,13 @@ class IdentifiedSource:
         for record_id, record in zip(ids, project(self.source, others)):
             yield {**record, self.key: record_id} if wanted else record
 
+    def for_projection(self) -> "_Named":
+        """The source's cheap twin with each record's id written in — what a view over this source, or a stream with
+        ops, walks in its place (:func:`~recordstream.projection.cheap_twin`)."""
+        from recordstream.projection import cheap_twin
+
+        return _Named(cheap_twin(self.source), self.key, self.record_ids())
+
     def __iter__(self) -> Iterator[Record]:
         for index in range(len(self)):
             yield self[index]
@@ -92,3 +103,23 @@ class IdentifiedSource:
 
     def __len__(self) -> int:
         return len(self.record_ids())
+
+
+class _Named:
+    """The records of ``source``, each with its id of ``ids`` under ``key`` — an :class:`IdentifiedSource`'s twin. Not
+    a node."""
+
+    def __init__(self, source: Any, key: str, ids: List[str]) -> None:
+        self.source = source
+        self.key = key
+        self.ids = ids
+
+    def __len__(self) -> int:
+        return len(self.source)
+
+    def __getitem__(self, index: int) -> Record:
+        return {**self.source[index], self.key: self.ids[index]}
+
+    def __iter__(self) -> Iterator[Record]:
+        for index, record in enumerate(self.source):
+            yield {**record, self.key: self.ids[index]}

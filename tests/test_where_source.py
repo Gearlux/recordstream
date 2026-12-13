@@ -80,6 +80,27 @@ class TestOneCondition:
         with pytest.raises(ValueError, match="WLAN_Long"):
             WhereSource(source=archive, where={"entry": "file", "matches": "WLAN_Long"}).indices
 
+    def test_present_keeps_the_records_that_carry_the_entry_an_empty_set_of_boxes_included(self) -> None:
+        boxes = Boxes(boxes=[[0, 0, 1, 1]], labels=[0], classes=["drone"])
+        none = Boxes(boxes=[], labels=[], classes=["drone"])
+        source = _Archive([{"file": "p0", "target": boxes}, {"file": "p1"}, {"file": "p2", "target": none}])
+        assert kept(source, {"entry": "target", "present": True}) == ["p0", "p2"]
+        assert kept(source, {"entry": "target", "present": False}) == ["p1"]
+        assert kept(source, {"not": {"entry": "target", "present": True}}) == ["p1"]
+
+    def test_present_asks_for_no_labels_on_the_boxes(self) -> None:
+        source = _Archive([{"file": "p0", "target": Boxes(boxes=[[0, 0, 1, 1]])}, {"file": "p1"}])
+        assert kept(source, {"entry": "target", "present": True}) == ["p0"]
+
+    @pytest.mark.parametrize("present", [True, False])
+    def test_present_of_an_entry_no_record_carries_is_refused(self, archive: _Archive, present: bool) -> None:
+        with pytest.raises(ValueError, match="where: no record carries 'targets'"):
+            WhereSource(source=archive, where={"entry": "targets", "present": present}).indices
+
+    def test_present_is_yes_or_no(self, archive: _Archive) -> None:
+        with pytest.raises(ValueError, match="where: present of 'file' is true or false, not 'yes'"):
+            WhereSource(source=archive, where={"entry": "file", "present": "yes"}).check()
+
     def test_a_set_of_boxes_is_a_class_when_one_of_its_boxes_holds_it(self) -> None:
         classes = ["drone", "controller"]
         boxes = [
@@ -176,7 +197,7 @@ class TestRefused:
             ({"entry": "standard", "is": "BTE", "matches": "*"}, r"where: one of is, matches"),
             ({"is": "BTE"}, r"where: name the entry"),
             ({"all": [{"entry": "standard", "is": []}]}, r"where\.all\[0\]: at least one value"),
-            ({"some": []}, r"where: a condition is \{entry, is\|matches\}, \{all\}, \{any\} or \{not\}"),
+            ({"some": []}, r"where: a condition is \{entry, is\|matches\|present\}, \{all\}, \{any\} or \{not\}"),
             ({"all": ["standard"]}, r"where\.all\[0\]: a condition is"),
         ],
     )

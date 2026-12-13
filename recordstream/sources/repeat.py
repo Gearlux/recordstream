@@ -66,6 +66,13 @@ class RepeatSource:
         count = len(own)
         return [own[place] if at < count else f"{own[place]}~{at // count}" for at, place in enumerate(self.indices)]
 
+    def whole_ids(self) -> List[str]:
+        """For every record, the id of the record it was cut from: the same one each time it is read."""
+        from recordstream.record_id import whole_ids
+
+        own = whole_ids(self.source)
+        return [own[place] for place in self.indices]
+
     @property
     def record_ids_are_keys(self) -> bool:
         """Whether the ids are the source's own names for its records, not their places."""

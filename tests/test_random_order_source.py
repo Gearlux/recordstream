@@ -72,7 +72,7 @@ class TestWhatItRefuses:
             len(RandomOrderSource())
 
 
-def test_both_order_views_are_offered_as_order_steps() -> None:
+def test_both_order_views_are_offered_as_links_of_a_chain() -> None:
     registry = get_registry()
-    offered = {registry.get_class(key) for key in registry.list_classes(category="source", role="order")}
+    offered = {registry.get_class(key) for key in registry.list_classes(category="source", role="chain")}
     assert {InterleavedSource, RandomOrderSource} <= offered

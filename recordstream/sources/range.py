@@ -6,13 +6,13 @@ from confluid import configurable
 from loggair import get_logger
 
 from recordstream.items import Record
-from recordstream.sources.base import _guard_live_source, _pass_through
+from recordstream.sources.base import KeptSource, _guard_live_source
 
 logger = get_logger(__name__)
 
 
-@configurable(category="source")
-class RangeSource:
+@configurable(category="source", role="chain")
+class RangeSource(KeptSource):
     """A contiguous index slice ``[start:stop)`` over an indexable source.
 
     The plain-slice counterpart to :class:`~recordstream.sources.DatasetSplit` (which shuffles
@@ -77,13 +77,3 @@ class RangeSource:
         from recordstream.projection import project_indices
 
         yield from project_indices(self.source, keys, self.indices)
-
-    def __iter__(self) -> Iterator[Record]:
-        for idx in self.indices:
-            yield _pass_through(self.source[idx])
-
-    def __getitem__(self, index: int) -> Any:
-        return _pass_through(self.source[self.indices[index]])
-
-    def __len__(self) -> int:
-        return len(self.indices)

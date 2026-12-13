@@ -13,7 +13,7 @@ A summary reads only the entry it needs (:func:`recordstream.projection.project`
 handed: a dataset, or a part of one. :func:`summaries_for` lists the summaries a dataset's entries allow.
 """
 
-from typing import Any, Collection, Dict, Iterator, List, Mapping, Optional, Tuple
+from typing import Any, Collection, Dict, Iterator, List, Mapping, Optional, Protocol, Tuple, runtime_checkable
 
 import numpy as np
 from confluid import configurable
@@ -90,10 +90,21 @@ class Summary:
         return SummaryError(f"record {place} holds a {type(value).__name__} under {self.entry!r} — {wanted}")
 
 
+@runtime_checkable
+class HoldsClasses(Protocol):
+    """An item of a domain package that holds classes as a set of boxes does — annotated stretches of a recording —
+    says which: one per thing it annotates, ``None`` where they carry no labels. It is then selected by them, shared
+    out over a split's parts and taken in turns as a set of boxes is."""
+
+    def classes_held(self) -> Optional[List[Any]]:  # class names of any plain kind
+        """The class of each thing this item annotates; ``None`` where they carry no labels."""
+
+
 def classes_held(value: Any) -> Optional[List[Any]]:  # any record value; class names of any plain kind
     """The classes ``value`` holds, each named through the value's own class names where it carries them: a set of
     boxes, its boxes' labels (one per box); a multi-label, its labels; a label, its one class (none for ``None``).
-    ``None`` for a set of boxes whose boxes carry no labels, and for any other value.
+    An item of a domain's own answers its classes itself (:class:`HoldsClasses`). ``None`` for a set of boxes whose
+    boxes carry no labels, and for any other value.
 
     It is what :class:`ClassCounts` counts and what :class:`~recordstream.sources.filter.FilterSource` keeps a set
     by: one reading of a value's classes.
@@ -116,7 +127,7 @@ def classes_held(value: Any) -> Optional[List[Any]]:  # any record value; class 
     if isinstance(value, Label):
         named = value.classes[value.value] if value.classes and _is_place(value.value, value.classes) else value.value
         return [] if named is None else [named]
-    return None
+    return value.classes_held() if isinstance(value, HoldsClasses) else None
 
 
 def _in_order(counted: Mapping[Any, int], classes: Optional[List[Any]]) -> List[Any]:  # class names of any plain kind
@@ -319,6 +330,7 @@ __all__ = [
     "Histogram",
     "Summary",
     "SummaryError",
+    "HoldsClasses",
     "classes_held",
     "summaries_for",
 ]

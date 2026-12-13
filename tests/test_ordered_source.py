@@ -74,6 +74,18 @@ class TestTheOrder:
         assert class_names(OrderedSource(source=files, file=_listed(tmp_path, []))) == ["cat"]
 
 
+class TestTheRecordsItDoesNotName:
+    def test_they_are_left_out_where_that_is_asked(self, files: FilesSource, tmp_path: Path) -> None:
+        ids = record_ids(files)
+        view = OrderedSource(source=files, file=_listed(tmp_path, [ids[3], "gone#x", ids[1]]), rest="left_out")
+        assert _names(view) == ["d", "b"] and len(view) == 2
+        assert record_ids(view) == [ids[3], ids[1]]
+
+    def test_anything_but_last_and_left_out_is_refused(self, files: FilesSource, tmp_path: Path) -> None:
+        with pytest.raises(ValueError, match="'last' or 'left_out'"):
+            len(OrderedSource(source=files, file=_listed(tmp_path, []), rest="first"))  # type: ignore[arg-type]
+
+
 class TestWhatItRefuses:
     @pytest.mark.parametrize("held", [{"ids": []}, "a", [1, 2]])
     def test_a_file_that_is_no_list_of_ids(self, files: FilesSource, tmp_path: Path, held: Any) -> None:

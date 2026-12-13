@@ -21,7 +21,7 @@ A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record m
 |---|---|
 | data model | `items.py`, `io.py` (the codec), `dispatch.py`, `transform.py` (`Transform`, `Pipeline`), `algorithm.py`, `frames.py`, `quantity.py`, `exceptions.py`, `_compat.py` |
 | engine | `core/` (`families` → `mapstyle` → `wrappers` → `stream`), `flow/` (`steps` → `parse` → `execute` → `graph`; `subgraph`, `trace`, `picture`; a graph's settings file: `settings`, `yamltext`, `classes`; its model and edits: `document`; a graph on one record: `session`), `compute.py` (kernels, backends, tracks) |
-| ops | `ops/`: `numpy`, `image`, `torch`, `target`, `structure`, `formula`, `formats` (`ReadFile`), `contract`, `predict`, `sink`, `debug`, `crop` (`RandomCropDetection`), `flip` (`FlipDetection`), `augmentations` (the albumentations transforms registered as augmentation steps); composing: `configure`, `enable`, `random_apply`, `parallel`, `derive` |
+| ops | `ops/`: `numpy`, `image`, `torch`, `target`, `structure`, `formula`, `formats` (`ReadFile`), `contract`, `predict`, `sink`, `debug`, `crop` (`RandomCropDetection`), `flip` (`FlipDetection`), `keep_where` (`KeepWhere`), `augmentations` (the albumentations transforms registered as augmentation steps); composing: `configure`, `enable`, `random_apply`, `parallel`, `derive` |
 | sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `where`, `interleaved`, `random_order`, `ordered`, `repeat`, `identified`, `picked`, `piece` (`PieceSource`), `selected`, `tagged`, `example` (`ExamplePicture`); `draws.py`; `formats.py` (the file-format registry) |
 | storage | `storage/`: `base`, `hdf5`, `zarr`, `directory`, `selected`, `grouped_files`, `query`, `cache`, `derived`, `tags` |
 | batching | `collate.py`, `batch.py` (read-back), `keras.py`, `loaders.py` |
@@ -52,7 +52,7 @@ Each is a record of `docs/architecture.md`, by number.
 - Batching and models: §2 the collate registry · §10 `recordstream.keras` · §9 torch is an extra · §8b the model
   boundary · §30 a missing device falls back · §39 the score cut is its own step · §51 raw output, taps, `forward`.
 - Sources: §13 dataset identity · §17 a format answers from metadata · §74 a format's optional parts are protocols ·
-  §18 view sources forward a key-restricted walk · §19 cheap chains and twins · §61 `FilterSource`, a walk over a twin · §68 `WhereSource`, conditions combined · §75 `InterleavedSource`, classes taking turns · §77 an order is a view, a kept one a file of ids · §24 draws · §29 `Quantity` · §31
+  §18 view sources forward a key-restricted walk · §19 cheap chains and twins · §61 `FilterSource`, a walk over a twin · §68 `WhereSource`, conditions combined · §75 `InterleavedSource`, classes taking turns · §77 an order is a view, a kept one a file of ids · §79 links of a chain, a split by name · §24 draws · §29 `Quantity` · §31
   `DifferenceSource` · §33 `FileSelection` · §34 grouped files · §26, §27, §63 a graph root's record entries, optional
   slots and view.
 - Ids, parts, stores: §35 record ids · §41 a file under a named root · §40 a box's id · §47 `box_of` · §48 parts
@@ -326,19 +326,33 @@ Each is a record of `docs/architecture.md`, by number.
   entry are the whole less the ones `drop_missing` keeps (`DifferenceSource` by record id), never a setting of
   their own (`::TestTheRecordsWithoutTheEntry`).
 - **`WhereSource` (§68, `tests/test_where_source.py`)** keeps records by conditions on several entries — `{entry,
-  is|matches}` combined by `all`, `any`, `not` — decided once from the projection of the entries named, refused as
+  is|matches|present}` combined by `all`, `any`, `not` — decided once from the projection of the entries named, refused as
   `FilterSource` refuses (a value no record holds, a pattern none matches, conditions keeping none) and where a
   condition is written wrong (`where.all[1]: …`; `check()` with no record read). A selection of several entries is
-  this tree, never filters stacked; `FilterSource` stays the one-entry case.
+  this tree, never filters stacked; `FilterSource` stays the one-entry case. `KeepWhere` (`ops/keep_where.py`,
+  `tests/test_keep_where.py`) asks the same tree of a running pipeline's records: one reader of it
+  (`where.checked`, `where.meets`), never a second; over a cheap twin it decides on no entry the twin leaves open
+  (`STAND_IN`, or not mentioned: the record is read in full). AN ITEM SAYS ITS OWN CLASSES (`summaries.HoldsClasses`,
+  `tests/test_classes_of_an_item.py`): never an item of a package named here.
 - **`InterleavedSource` (§75, `tests/test_interleaved_source.py`)** lists EVERY record of a source, its classes taking
   turns `per_class` records at a time (class ids ascending, told by `is_class_id`, then names by text; a record of
   several classes once, at its first turn; one of none last), decided once from the projection of `key` and then
   kept. A row keeps its source's id, so what is kept by id is the source record's; a key no record holds a class in
   is refused.
 - **An order is a view of EVERY record (§77, `tests/test_random_order_source.py`, `tests/test_ordered_source.py`):** a
-  source that lists all its source's records in another order derives from `ReorderedSource` and is registered
-  `role="order"`, which a host lists as it lists an op's role. An order that must not move is `OrderedSource` over a
-  JSON file of ids, never ids in a graph's text (confluid fills in `$NAME`). Put orders after a split, per part.
+  source that lists all its source's records in another order derives from `ReorderedSource` and is a link of a chain.
+  An order that must not move is `OrderedSource` over a JSON file of ids (`rest: left_out`: a selection kept so), never
+  ids in a graph's text (confluid fills in `$NAME`). An order stands after a split by place, per part; a split by name
+  keeps the order of its source.
+- **A source a person may chain is registered `role="chain"` (§79, `tests/test_chain_sources.py`)** and reads one
+  `source`. ITS KIND IS ITS BASE CLASS: `KeptSource` hands on the same records, fewer or reordered; any other link makes
+  records — never a `kind=` beside it, never a third kind.
+- **A split by name (§79, `tests/test_dataset_split_by_name.py`):** the part comes from the seed and the name of the
+  record a record was CUT FROM (`whole_ids`), so nothing below the split moves a record; `exact_share` holds on to the
+  share instead. The number goes by the record's KEY (`WholeId.key`), never the folder the dataset lies in; pieces of
+  one recording are one unit whichever of them name the `group`. The numbers never change: splits written before go by
+  them. A source that cuts records answers
+  `whole_ids()` beside `record_ids()`, from its listing — never an id taken apart at its `@`.
 - **`DifferenceSource` (§31, `tests/test_difference_source.py`)** compares ONE entry by a closed `compare`; a
   domain's notion of "the same record" is an entry a domain source writes, never a new `compare` spelling.
 - **Draws (§24, `tests/test_draws.py`, `tests/test_draw_source.py`, `tests/test_remembered.py`):** the generator is
@@ -475,8 +489,10 @@ Each is a record of `docs/architecture.md`, by number.
   `issubclass(sink, DatasetStorage)`, never a sink's settings. A new sink picks its type in the same change; sources
   stay a plain `Storage` (`tests/test_sink_kinds.py`, [`docs/storage.md`](docs/storage.md)).
 - **A sink that reads some entries only says so: `DatasetStorage.reads`** — and `DatasetProcessor` hands it the
-  records walked for them, in the running process, never built in full or on workers. `SelectedRecordsSink` (§69,
-  `tests/test_selected_records.py`) reads `record_id` and writes the kept ids and the source they name, never a record;
+  records walked for them, in the running process, never built in full or on workers; under steps that only filter
+  (`FilterTransform`) a record keeps its source's id there. `SelectedRecordsSink` (§69,
+  `tests/test_selected_records.py`) reads `record_id` and writes the kept ids and the source they name — less the filters in it,
+  which change no id and may keep others when read anew —, never a record;
   `SelectedRecordsSource` reads it back through `PickedSource`, a split's parts as a folder each — in the order written
   only where the sink was told it is the result (`ordered`).
 - **A sink that writes only what changed says so: `DatasetStorage.as_read`,** the entry `KeepAsRead` keeps the

@@ -6,7 +6,7 @@ from confluid import configurable
 from loggair import get_logger
 
 from recordstream.items import Record
-from recordstream.record_id import has_record_keys, record_ids
+from recordstream.record_id import has_record_keys, record_ids, whole_ids
 
 logger = get_logger(__name__)
 
@@ -99,6 +99,10 @@ class ConfigStreamSource:
         """Every record's id: the one the dataset the config reads gives it (``file:///data/train#a.png``,
         ``$DATA_ROOT#train/a.png``), so two datasets of one config share no id. Its ops change no record's id."""
         return record_ids(self._named())
+
+    def whole_ids(self) -> List[str]:
+        """For every record, the id of the record it was cut from, as the dataset the config reads answers it."""
+        return whole_ids(self._named())
 
     @property
     def record_ids_are_keys(self) -> bool:

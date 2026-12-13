@@ -28,10 +28,11 @@ from recordstream import (
     record_ids,
     split_box_region,
 )
-from recordstream.items import Boxes
+from recordstream.formats import STAND_IN
+from recordstream.items import Boxes, Record
 from recordstream.ops.structure import BoxesToRecords
 from recordstream.record_id import ROOT_VARS, named_roots, rooted_id
-from recordstream.sources import FilesSource
+from recordstream.sources import FilesSource, FilterSource
 from recordstream.storage.query import MetadataFilterSource
 
 
@@ -233,6 +234,21 @@ class TestAViewKeepsItsSourcesIds:
 
 
 class TestIdentifiedSourceWritesTheIdIntoTheRecord:
+    def test_a_walk_through_a_view_of_it_reads_no_record_whole(self) -> None:
+        """Its twin is the source's twin with the ids written in: a filter over named records asks the index."""
+
+        class _Archive(_Keyed):
+            def __getitem__(self, index: int) -> Record:
+                raise AssertionError("a record was read whole")
+
+            def for_projection(self) -> List[Record]:
+                return [{"n": index, "payload": STAND_IN} for index in range(len(self))]
+
+        named = IdentifiedSource(_Archive(size=4, uri="d"), key="name")
+        kept = FilterSource(source=RangeSource(named, start=1), key="n", values=[2])
+        assert list(project(Stream(source=kept, ops=[]), ("n", "name"))) == [{"n": 2, "name": record_ids(named)[2]}]
+        assert [record["name"] for record in RangeSource(named, start=1).for_projection()] == record_ids(named)[1:]
+
     def test_each_record_carries_its_id_and_nothing_else_changes(self) -> None:
         source = IdentifiedSource(RangeSource(_Keyed(uri="d"), start=3))
         assert list(source) == [{"value": 3, RECORD_ID: "d#k3"}, {"value": 4, RECORD_ID: "d#k4"}]

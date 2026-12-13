@@ -12,8 +12,9 @@ import pytest
 import yaml
 
 from recordstream import Stream
+from recordstream.ops.keep_where import KeepWhere
 from recordstream.processing import DatasetProcessor
-from recordstream.record_id import RECORD_ID, ROOT_VARS, record_ids
+from recordstream.record_id import RECORD_ID, ROOT_VARS, derived_id, record_ids
 from recordstream.sources import (
     FilesSource,
     IdentifiedSource,
@@ -115,6 +116,50 @@ class TestARunWritesTheIdsKeptAndTheSourceTheyName:
         assert _names(list(SelectedRecordsSource(folder=str(folder)))) == ["a.txt", "b.txt", "c.txt", "d.txt"]
 
 
+@confluid.configurable(category="source")
+class Halves:
+    """Two records of each of ``source``'s, named by the record they were cut from."""
+
+    def __init__(self, source: Any = None) -> None:
+        self.source = source
+
+    def __len__(self) -> int:
+        return 2 * len(self.source)
+
+    def __getitem__(self, index: int) -> Dict[str, Any]:
+        return {**self.source[index // 2], "half": index % 2}
+
+    def record_ids(self) -> List[str]:
+        return [derived_id(one, half) for one in record_ids(self.source) for half in (0, 1)]
+
+
+class TestTheRecordsOfACutOverAFilter:
+    """The ids are read back as long as the records are there, whatever the filter below the cut would keep now."""
+
+    def _written(self, source: Any, tmp_path: Path, **settings: Any) -> SelectedRecordsSource:
+        sink = SelectedRecordsSink(path=str(tmp_path / "kept"), source=source, **settings)
+        DatasetProcessor(stream=Stream(source=source), sink=sink, show_progress=False).run()
+        return SelectedRecordsSource(folder=str(tmp_path / "kept"))
+
+    def test_a_file_added_moves_the_range_below_the_cut_and_the_records_are_read_all_the_same(
+        self, files: FilesSource, tmp_path: Path
+    ) -> None:
+        read = self._written(Halves(RangeSource(source=files, start=1, stop=3)), tmp_path)
+        (tmp_path / "data" / "0.txt").write_text("0")
+        assert _names(list(read)) == ["b.txt", "b.txt", "c.txt", "c.txt"]
+        assert record_ids(read) == [derived_id(one, half) for one in record_ids(files)[2:4] for half in (0, 1)]
+
+    def test_an_order_below_the_cut_stays_and_the_runs_own_source_is_left_as_it_is(
+        self, files: FilesSource, tmp_path: Path
+    ) -> None:
+        source = Halves(RandomOrderSource(source=RangeSource(source=files, start=1), seed=3))
+        before = record_ids(source)
+        self._written(source, tmp_path)
+        held = yaml.safe_load((tmp_path / "kept" / SELECTED_FILE).read_text())["source"]
+        assert "RandomOrderSource" in str(held) and "RangeSource" not in str(held)
+        assert record_ids(source) == before and isinstance(source.source.source, RangeSource)
+
+
 class TestNoRecordIsReadInFull:
     def test_the_run_reads_only_the_ids_the_sink_reads(self, tmp_path: Path) -> None:
         source = CountedReads()
@@ -131,6 +176,14 @@ class TestNoRecordIsReadInFull:
         DatasetProcessor(stream=stream, sink=SelectedRecordsSink(path=str(folder), source=source)).run()
         assert source.reads == 0
         assert yaml.safe_load((folder / SELECTED_FILE).read_text())["ids"] == record_ids(source)[1:3]
+
+    def test_a_stream_of_filter_steps_alone_needs_none_either(self, tmp_path: Path) -> None:
+        source = CountedReads()
+        folder = tmp_path / "kept"
+        kept = KeepWhere(where={"not": {"entry": "signal", "is": [1]}})
+        stream = Stream(source=RangeSource(source=source, start=1, stop=4), ops=[kept])
+        DatasetProcessor(stream=stream, sink=SelectedRecordsSink(path=str(folder), source=source)).run()
+        assert yaml.safe_load((folder / SELECTED_FILE).read_text())["ids"] == record_ids(source)[2:]
 
     def test_a_sink_says_the_entries_it_reads_and_a_dataset_sink_reads_whole_records(self) -> None:
         assert SelectedRecordsSink.reads == (RECORD_ID,)

@@ -19,7 +19,7 @@ def _class_order(value: Hashable) -> Tuple[int, Any, str]:
     return (1, 0, str(value))
 
 
-@configurable(category="source", role="order")
+@configurable(category="source", role="chain")
 class InterleavedSource(ReorderedSource):
     """Every record of ``source``, its classes taking turns: ``per_class`` records of the first class, then as many of
     the second, and so on, round after round until every record is listed.

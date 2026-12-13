@@ -235,17 +235,48 @@ def dataset_id(source: Any) -> str:
     )
 
 
-def _resolve(node: Any, depth: int = 0) -> Tuple[List[str], bool]:
-    """``node``'s record ids, and whether every one is the source's own name for its record."""
+class WholeId(str):
+    """An id :func:`whole_ids` answers that knows the record's own name in its dataset, its :attr:`key`: the id holds
+    the folder the dataset lies in, the key does not, so it stays what it is when that folder is renamed or moved.
+
+    Args:
+        value: The id.
+        key: The record's key in the source that lists it (``record_keys()``).
+    """
+
+    key: str
+
+    def __new__(cls, value: str, key: str) -> "WholeId":
+        made = super().__new__(cls, value)
+        made.key = key
+        return made
+
+
+def _with_keys(ids: List[str], node: Any) -> List[str]:
+    """``ids``, the records' own as the source ``node`` lists them, each knowing its key (:class:`WholeId`) — as it is
+    where the source has no keys, or names a record by a path from the root of the disk."""
+    if not isinstance(node, SupportsRecordKeys):
+        return ids
+    keys = [str(key) for key in node.record_keys()]
+    if len(keys) != len(ids):
+        return ids
+    return [one if os.path.isabs(key) else WholeId(one, key) for one, key in zip(ids, keys)]
+
+
+def _resolve(node: Any, depth: int = 0, whole: bool = False) -> Tuple[List[str], bool]:
+    """``node``'s record ids — with ``whole`` the ids of the records they were cut from (:func:`whole_ids`) — and
+    whether every one is the source's own name for its record."""
     node = _materialize(node)
     if node is None:
         raise TypeError("record_ids: there is no source to read ids from.")
     if depth > MAX_WRAPPER_DEPTH:
         raise TypeError(f"record_ids: more than {MAX_WRAPPER_DEPTH} wrapped sources — is one its own source?")
 
-    own = getattr(node, "record_ids", None)
+    cut = getattr(node, "whole_ids", None) if whole else None
+    own = cut if callable(cut) else getattr(node, "record_ids", None)
     if callable(own):
-        ids = [str(value) for value in own()]
+        ids = [value if isinstance(value, str) else str(value) for value in own()]
+        ids = _with_keys(ids, node) if whole and not callable(cut) else ids
         return ids, bool(getattr(node, "record_ids_are_keys", True))
 
     wrapped = getattr(node, "source", None)
@@ -254,25 +285,26 @@ def _resolve(node: Any, depth: int = 0) -> Tuple[List[str], bool]:
         if picked is None:
             picked = getattr(node, "matches", None)
         if picked is not None:
-            parent, keyed = _resolve(wrapped, depth + 1)
+            parent, keyed = _resolve(wrapped, depth + 1, whole)
             return [parent[index] for index in picked], keyed
         ops = getattr(node, "ops", None)
         if isinstance(ops, (list, tuple)) and not ops:
-            return _resolve(wrapped, depth + 1)
+            return _resolve(wrapped, depth + 1, whole)
 
     members = getattr(node, "sources", None)
     if isinstance(members, (list, tuple)) and members:
         ids = []
         keyed = True
         for member in members:
-            member_ids, member_keyed = _resolve(member, depth + 1)
+            member_ids, member_keyed = _resolve(member, depth + 1, whole)
             ids.extend(member_ids)
             keyed = keyed and member_keyed
         return ids, keyed
 
     prefix = dataset_part(node) + "#"
     if isinstance(node, SupportsRecordKeys):
-        return [prefix + str(key) for key in node.record_keys()], True
+        ids = [prefix + str(key) for key in node.record_keys()]
+        return _with_keys(ids, node) if whole else ids, True
     if not hasattr(node, "__len__"):
         raise TypeError(
             f"record_ids: {type(node).__name__} has no record keys and no length, so its records cannot be "
@@ -297,6 +329,22 @@ def record_ids(source: Any) -> List[str]:
         record_ids(RangeSource(files, start=1))  # ['file:///data/captures#a/2.png', …] — the same ids
     """
     return _resolve(source)[0]
+
+
+def whole_ids(source: Any) -> List[str]:
+    """For every record, in ``source``'s record order, the id of the record it was CUT FROM: the recording of a window,
+    the picture of a piece — its own id where nothing below ``source`` cuts records.
+
+    A source that cuts its records of another's answers it itself, ``whole_ids()``: the whole ids of the source it
+    reads, one per record it makes. No record is read and no id is taken apart, so a name that looks like a cut's
+    (``cap@0:4.wav``) stays whole. An id of a source with names of its own for its records knows that name too
+    (:class:`WholeId`). A record cut by an op of a stream is no source's to know: its parent's id rides
+    under :data:`PARENT_ID`.
+
+    Args:
+        source: Any indexable source, view or stream.
+    """
+    return _resolve(source, whole=True)[0]
 
 
 def has_record_keys(source: Any) -> bool:

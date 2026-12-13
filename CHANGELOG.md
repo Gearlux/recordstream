@@ -52,9 +52,24 @@ All notable changes to this project are documented here. The format follows
   round, so the first rows an annotator sees cover every class; a record of several classes is listed once, one of
   none last. A row keeps its source's record id, so what is kept by id — an annotation, a tag — is the source
   record's, and the source's `class_names` are the view's ([docs/sources.md](docs/sources.md)).
+- **A split by the records' names: `DatasetSplit(by="name")`.** A record's part comes from the seed and the name of the
+  record it was cut from, so an order, a filter or records added below the split move no record from one part to
+  another, the windows of one recording stay together, and each part keeps the source's order. A dataset copied to
+  another folder is split alike. `exact_share=True` holds on to the share asked instead. A split without `by` is unchanged ([docs/sources.md](docs/sources.md)).
+- **`whole_ids(source)`**: for every record, the id of the record it was cut from; a source that cuts answers it by a
+  method of that name ([docs/sources.md](docs/sources.md#the-record-a-record-was-cut-from-whole_ids)).
+- **Sources a program can offer as links of a chain are registered `role="chain"`**: `FilterSource`, `WhereSource`,
+  `RangeSource`, `RandomOrderSource`, `InterleavedSource`. One that only selects or reorders records derives from
+  `KeptSource` ([docs/sources.md](docs/sources.md#sources-offered-as-links-of-a-chain-rolechain)).
+- **`KeepWhere`: `WhereSource`'s conditions as a step**, asked of each record a pipeline makes; and the condition
+  `{entry, present: true|false}`, the records that carry an entry or do not ([docs/sources.md](docs/sources.md)).
+  `SelectedRecordsSink` is handed the ids of what filter steps keep, with no `IdentifiedSource` in the stream.
+- **The ids kept of a cut over a filter are read back after a label changed.** `SelectedRecordsSink` leaves the filters
+  out of the source it writes ([docs/storage.md](docs/storage.md)).
+- **An item of a package's own can hold classes**: one with a method `classes_held()` (`summaries.HoldsClasses`) is
+  selected, balanced and taken in turns by its classes, as a set of boxes is ([docs/sources.md](docs/sources.md)).
 - **`RandomOrderSource` and `OrderedSource`.** Every record of a source in a random order that one seed always gives
-  again, and every record with the ones a JSON file of ids names first, in its order. The sources that only reorder
-  (`InterleavedSource`, `RandomOrderSource`) are registered `role="order"`, so a program can offer them
+  again, and every record with the ones a JSON file of ids names first, in its order — or those alone (`rest`)
   ([docs/sources.md](docs/sources.md#a-random-order-randomordersource)).
 - **A list of record ids can be read in its own order.** `PickedSource(as_listed=True)`, and
   `SelectedRecordsSink(ordered=True)` for a run whose order is its result: its folder is read back in that order. Without
@@ -323,6 +338,8 @@ All notable changes to this project are documented here. The format follows
   where it took 245 µs with five. The names kept under are the same. Needs a confluid that has `dump_key`.
 
 ### Fixed
+- **A filter over named records reads no record whole.** A view over an `IdentifiedSource`, or a stream with steps over
+  one, read every record to answer what the source's index knows; it has a cheap twin now, the source's with the ids.
 - **Why `workers` builds in the running process is said as it is**: every op over the whole stream was said to start
   workers of its own, with the advice to take the `Parallel` out. Only a `Parallel` is told so now; another one is
   said to take the whole stream, where a worker builds one record at a time.

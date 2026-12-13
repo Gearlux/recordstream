@@ -9,7 +9,7 @@ import yaml
 from confluid import configurable
 
 from recordstream.items import Record
-from recordstream.record_id import record_ids
+from recordstream.record_id import record_ids, whole_ids
 from recordstream.sources.picked import PickedSource
 from recordstream.storage.selected import SELECTED_FILE
 
@@ -71,6 +71,10 @@ class SelectedRecordsSource:
         """The records' ids: the ones the folder names, in the source's order — in the run's, where the file says
         ``ordered``."""
         return record_ids(self.selected)
+
+    def whole_ids(self) -> List[str]:
+        """For every record, the id of the record it was cut from, as the source named in the folder answers it."""
+        return whole_ids(self.selected)
 
     def project(self, keys: Collection[str]) -> Iterator[Record]:
         """Yield the records carrying only ``keys``, through the source's own walk."""

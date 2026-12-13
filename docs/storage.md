@@ -93,7 +93,7 @@ edits (see [record-model.md](record-model.md#storage--the-record-key-group-layou
 
 A version of a dataset that only chooses records — a filter, a range, a split — holds records already on disk.
 `SelectedRecordsSink(path, source, split)` writes which ones, never the records: one file, `<path>/selected.yaml`, holding
-`source` (the source the records are of, as confluid dumps it) and `ids` (each kept record's id, in the order
+`source` (the source the records are of, as confluid dumps it, less the filters in it: they change no id) and `ids` (each kept record's id, in the order
 written). `SelectedRecordsSource(folder)` reads the folder back as those records of that source.
 
 ```yaml
@@ -116,8 +116,8 @@ wlan = SelectedRecordsSource(folder="$DATA_ROOT/recordings-wlan")  # the WLAN re
 
 - The sink reads one entry of a record, its id (`SelectedRecordsSink.reads`, `DatasetStorage.reads`): `DatasetProcessor`
   hands it the records walked for that entry, in the running process, so a run over a listing reads no record whole.
-- A stream running no op gives each record its id through every view; under ops, read the stream through
-  `IdentifiedSource`, or a record without `record_id` is refused naming it.
+- A stream running no op, or filter steps alone (`KeepWhere`), gives each record its id through every view; under any
+  other op, read the stream through `IdentifiedSource`, or a record without `record_id` is refused naming it.
 - `split: train` writes `<path>/train/selected.yaml`: a run in the parts of a split writes a folder per part.
   `SelectedRecordsSource(folder)` reads every part end to end, the parts by name; `split: val` reads one.
 - The records are read back in the source's order, whatever order the run wrote them in: a split shuffles its parts.

@@ -10,7 +10,7 @@ from recordstream.sources.base import KeptSource, entry_values, listed
 logger = get_logger(__name__)
 
 
-@configurable(category="source")
+@configurable(category="source", role="chain")
 class FilterSource(KeptSource):
     """The records of ``source`` whose ``key`` holds one of ``values`` — or, with ``drop_missing``, that carry ``key``.
 

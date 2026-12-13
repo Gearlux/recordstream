@@ -1,7 +1,7 @@
 """Shared internals for the view sources (``split`` / ``range`` / ``concat``, and the sources that keep records by a
 condition: ``filter`` / ``where``)."""
 
-from typing import Any, Collection, Iterator, List, Optional
+from typing import Any, Collection, Iterator, List, Optional, Union
 
 from confluid.fluid import Fluid as _ConfluidFluid
 
@@ -35,19 +35,21 @@ def _pass_through(item: Any) -> Any:
     return item
 
 
-def entry_values(record: Record, entry: str, index: int, owner: str) -> Optional[List[Any]]:
-    """What ``record``'s ``entry`` holds, as a condition on it compares it: a set of boxes' or a multi-label's classes,
-    else the one value — ``None`` for a record without the entry. ``owner`` names the source in a refusal.
+def entry_values(record: Record, entry: str, index: Union[int, str], owner: str) -> Optional[List[Any]]:
+    """What ``record``'s ``entry`` holds, as a condition on it compares it: the classes of a set of boxes, of a
+    multi-label or of an item that says its own (:class:`~recordstream.summaries.HoldsClasses`), else the one value —
+    ``None`` for a record without the entry. ``owner`` names the source in a refusal, ``index`` the record: its place,
+    or its id.
 
     Raises:
         ValueError: a set of boxes whose boxes carry no labels.
     """
-    from recordstream.summaries import classes_held
+    from recordstream.summaries import HoldsClasses, classes_held
 
     if entry not in record:
         return None
     value = record[entry]
-    if isinstance(value, (Boxes, MultiLabel)):
+    if isinstance(value, (Boxes, MultiLabel, HoldsClasses)):
         classes = classes_held(value)
         if classes is None:
             raise ValueError(

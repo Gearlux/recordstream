@@ -139,6 +139,7 @@ from recordstream.record_id import (
     read_record,
     record_ids,
     split_box_region,
+    whole_ids,
 )
 from recordstream.runnable import (
     ProgressCallback,
@@ -306,6 +307,7 @@ __all__ = [
     "read_record",
     "record_ids",
     "split_box_region",
+    "whole_ids",
     # ---- the parts of a record, made by the graph their set's type names ----
     "PartError",
     "Parts",
