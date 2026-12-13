@@ -10,12 +10,13 @@ what the class is and is not.
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 import pytest
 from confluid import configurable
 
 from recordstream import Record
+from recordstream.flow import document
 from recordstream.flow.document import Graph, Model, derive
 from recordstream.flow.settings import settings_path
 
@@ -60,6 +61,48 @@ class Shift:
         return {**record, "number": record["number"] + self.amount}
 
 
+@configurable(category="op", group="graph-test")
+class WriteTo:
+    """Write the image under another key.
+
+    Args:
+        field: The key written.
+    """
+
+    consumes = {"image": "Image"}
+
+    def __init__(self, field: str = "a") -> None:
+        self.field = field
+
+    @property
+    def produces(self) -> Dict[str, str]:
+        return {self.field: "Image"}
+
+    def __call__(self, record: Record) -> Record:
+        return {**record, self.field: record["image"]}
+
+
+@configurable(category="op", group="graph-test")
+class ReadFrom:
+    """Read an image under a key.
+
+    Args:
+        field: The key read.
+    """
+
+    produces: Dict[str, str] = {}
+
+    def __init__(self, field: str = "a") -> None:
+        self.field = field
+
+    @property
+    def consumes(self) -> Dict[str, str]:
+        return {self.field: "Image"}
+
+    def __call__(self, record: Record) -> Record:
+        return record
+
+
 FLOW_TEXT = f"""\
 # a comment that every edit keeps
 flow:
@@ -86,6 +129,39 @@ outputs: double
 app:
   inputs:
     - [Scale, factor]
+"""
+
+#: Two settings that hold only together: the key one step writes and the next one reads.
+PAIRED_TEXT = f"""\
+flow:
+  write:
+    op: !class:{MOD}.WriteTo {{field: a}}
+  read:
+    op: !class:{MOD}.ReadFrom {{field: a}}
+outputs: read
+contract: !class:recordstream.ops.contract.GraphContract
+  name: paired
+  inputs: {{image: Image}}
+  outputs: {{}}
+app:
+  inputs:
+    - [write, field]
+    - [read, field]
+"""
+
+#: Three settings over two nodes.
+SEVERAL_TEXT = f"""\
+flow:
+  double:
+    op: !class:{MOD}.Scale {{factor: 2.0}}
+  shift:
+    op: !class:{MOD}.Shift {{amount: 1.0}}
+outputs: shift
+app:
+  inputs:
+    - [Scale, factor]
+    - [Scale, note]
+    - [Shift, amount]
 """
 
 LOCKED_TEXT = f"""\
@@ -232,6 +308,101 @@ class TestAnEdit:
         assert [node.name for node in graph.model.nodes] == ["plus", "again", "<host>"]
         assert "# a comment that every edit keeps" in graph.text
         assert graph.check() == []
+
+
+class TestSeveralSettingsAtOnce:
+    """``set_settings``: a set of settings is ONE edit. Setting 36 of them one by one derived and checked the whole
+    graph 36 times, 4 s for one click on a saved set of a pane's settings."""
+
+    #: One setting at a time, the same three edits.
+    VALUES = {"flow.double.op.factor": 5.0, "flow.double.op.note": "a: b", "flow.shift.op.amount": -2.5}
+
+    def test_the_graph_is_derived_once_however_many_settings_change(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        graph = _watching(tmp_path, SEVERAL_TEXT)
+        graph.check()  # the graph as it is, derived already: what an open graph holds
+        derived: List[Path] = []
+
+        def counted(path: Path, *rest: Any) -> Any:  # answers what derive answers
+            derived.append(path)
+            return derive(path, *rest)
+
+        monkeypatch.setattr(document, "derive", counted)
+        assert graph.set_settings(self.VALUES) is True
+        assert graph.check() == []
+        assert len(derived) == 1
+        assert graph.accepted == ["3 settings"], "one edit, so an editor's one undo"
+
+    @pytest.mark.parametrize(
+        "held",
+        [
+            "",
+            "# mine\nflow.shift.op.amount: 9.0  # a comment\nflow.double.op.factor: 1.5\n",
+            "factor: 1.5\n",  # a setting spelled by its parameter alone
+        ],
+    )
+    def test_the_text_is_the_one_setting_them_one_by_one_gives(self, tmp_path: Path, held: str) -> None:
+        texts = []
+        for name in ("one_by_one", "at_once"):
+            folder = tmp_path / name
+            folder.mkdir()
+            (folder / "numbers.settings.yaml").write_text(held)
+            graph = _graph(folder, SEVERAL_TEXT + "include: numbers.settings.yaml\n")
+            if name == "at_once":
+                graph.set_settings(self.VALUES)
+            else:
+                for key, value in self.VALUES.items():
+                    _flow, node, _op, param = key.split(".")
+                    graph.set_param(node, param, value)
+            graph.write()
+            texts.append((folder / "numbers.settings.yaml").read_text())
+        assert texts[0] == texts[1] != held
+
+    def test_the_first_settings_name_their_file_in_the_graph(self, tmp_path: Path) -> None:
+        graph = _graph(tmp_path, SEVERAL_TEXT)
+        graph.set_settings(self.VALUES)
+        assert graph.text == SEVERAL_TEXT + "include: numbers.settings.yaml\n"
+        assert graph.write() == [tmp_path / "numbers.settings.yaml", tmp_path / "numbers.yaml"]
+
+    def test_a_key_that_is_no_setting_is_refused_naming_the_settings_and_changes_nothing(self, tmp_path: Path) -> None:
+        graph = _graph(tmp_path, SEVERAL_TEXT)
+        with pytest.raises(ValueError, match="flow.nope.op.x is not a setting of numbers — its settings are: flow.dou"):
+            graph.set_settings({"flow.double.op.factor": 5.0, "flow.nope.op.x": 1})
+        assert graph.text == SEVERAL_TEXT and graph.write() == []
+
+    def test_one_value_refused_refuses_them_all(self, tmp_path: Path) -> None:
+        graph = _graph(tmp_path, SEVERAL_TEXT)
+        with pytest.raises(ValueError, match="(?s)2 settings refused: double: .*factor"):
+            graph.set_settings({"flow.shift.op.amount": 4.0, "flow.double.op.factor": "many"})
+        assert graph.model.node("shift").params["amount"].value == 1.0
+        assert graph.text == SEVERAL_TEXT and graph.write() == []
+
+    def test_settings_that_hold_only_together_are_taken_together(self, tmp_path: Path) -> None:
+        """Set one by one, each of the two was refused in either order: the step read a key nothing wrote yet."""
+        graph = _graph(tmp_path, PAIRED_TEXT)
+        for node in ("write", "read"):
+            with pytest.raises(ValueError, match="which nothing before it produces"):
+                graph.set_param(node, "field", "b")
+        assert graph.set_settings({"flow.write.op.field": "b", "flow.read.op.field": "b"}) is True
+        assert graph.check() == []
+
+    def test_a_setting_read_from_a_top_level_key_is_refused_as_set_param_refuses_it(self, tmp_path: Path) -> None:
+        text = "by: 2.0\n" + SEVERAL_TEXT.replace("Shift {amount: 1.0}", "Shift\n      amount: !ref:by")
+        graph = _graph(tmp_path, text)
+        with pytest.raises(ValueError, match="shift.amount is the value of the top-level key by"):
+            graph.set_settings(self.VALUES)
+        assert graph.text == text and graph.write() == []
+
+    def test_no_values_change_nothing(self, tmp_path: Path) -> None:
+        graph = _watching(tmp_path, SEVERAL_TEXT)
+        assert graph.set_settings({}) is False
+        assert graph.accepted == [] and graph.write() == []
+
+    def test_a_locked_graph_takes_its_settings(self, tmp_path: Path) -> None:
+        graph = _graph(tmp_path, LOCKED_TEXT)
+        assert graph.set_settings({"flow.double.op.factor": 3.0}) is True
+        assert graph.model.node("double").params["factor"].value == 3.0
 
 
 # ------------------------------------------------------------------------------------------------

@@ -32,6 +32,9 @@ All notable changes to this project are documented here. The format follows
   still gets `include: <graph>.settings.yaml`. The Rust crate writes and reads the same.
 
 ### Added
+- **`Graph.set_settings({key: value, …})`: several settings as one edit.** The graph is derived and checked once for
+  all of them, so a set of 36 settings takes 0.2 s where `set_param` in a loop took 4 s, and two settings that hold
+  only together are taken ([docs/document.md](docs/document.md)).
 - **`JoinTransform`: an op that makes one record of several.** Its `stream(records)` is handed the whole stream. A
   `Stream` holding one has no length and no index: `len(stream)` answered the source's count, twelve for twelve records
   joined into one. Its records are not named by the source's, and `read_record` walks the stream for one

@@ -91,10 +91,10 @@
       }
     },
     "recordstream/src/document.rs": {
-      "commit": "8bff468e71d22aca6a030ec2fc514a07010ed2a0",
+      "commit": "526a0571307d15ea11cc680f1208cb1153010980",
       "python": {
         "recordstream.flow.document:Graph": {
-          "code": "a83d2a8ba55e5d5a",
+          "code": "495a5fdf9a678864",
           "file": "recordstream/flow/document.py",
           "surface": {
             "recordstream.flow.document:Graph": "class Graph",
@@ -127,6 +127,7 @@
             "recordstream.flow.document:Graph.reset_settings": "(self) -> bool",
             "recordstream.flow.document:Graph.set_map": "@_structural (self, node: str, param: str, entries: Sequence[Tuple[str, str]]) -> None",
             "recordstream.flow.document:Graph.set_param": "(self, node: str, param: str, value: Any) -> None",
+            "recordstream.flow.document:Graph.set_settings": "(self, values: Mapping[str, Any]) -> bool",
             "recordstream.flow.document:Graph.set_slot": "@_structural (self, node: str, slot: str, class_path: str, params: Dict[str, Any]) -> str",
             "recordstream.flow.document:Graph.settings_path": "@property (self) -> Path",
             "recordstream.flow.document:Graph.template_text": "(self, nodes: Sequence[str]) -> str",
@@ -459,10 +460,10 @@
       }
     },
     "recordstream/src/wiring.rs": {
-      "commit": "8bff468e71d22aca6a030ec2fc514a07010ed2a0",
+      "commit": "526a0571307d15ea11cc680f1208cb1153010980",
       "python": {
         "recordstream.flow.document:Graph": {
-          "code": "a83d2a8ba55e5d5a",
+          "code": "495a5fdf9a678864",
           "file": "recordstream/flow/document.py",
           "surface": {
             "recordstream.flow.document:Graph": "class Graph",
@@ -495,6 +496,7 @@
             "recordstream.flow.document:Graph.reset_settings": "(self) -> bool",
             "recordstream.flow.document:Graph.set_map": "@_structural (self, node: str, param: str, entries: Sequence[Tuple[str, str]]) -> None",
             "recordstream.flow.document:Graph.set_param": "(self, node: str, param: str, value: Any) -> None",
+            "recordstream.flow.document:Graph.set_settings": "(self, values: Mapping[str, Any]) -> bool",
             "recordstream.flow.document:Graph.set_slot": "@_structural (self, node: str, slot: str, class_path: str, params: Dict[str, Any]) -> str",
             "recordstream.flow.document:Graph.settings_path": "@property (self) -> Path",
             "recordstream.flow.document:Graph.template_text": "(self, nodes: Sequence[str]) -> str",

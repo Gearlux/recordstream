@@ -32,6 +32,7 @@ graph.write()                                  # [PosixPath('count.yaml')] — t
 | --- | --- |
 | `set_param(node, param, value)` | one parameter of one node |
 | `set_map(node, param, entries)`, `set_slot(node, slot, class_path, params)` | a mapping parameter; the object in a slot of a node |
+| `set_settings({key: value, …})` | several settings, by their keys (`flow.double.op.factor`), as one edit |
 | `reset_settings()` | every setting back to the graph's own value |
 | `add_step(name, after, class_path, params)` | a flow step, or a member of an op list, after `after` |
 | `remove_step(name)`, `remove_steps(names)` | steps or list members |

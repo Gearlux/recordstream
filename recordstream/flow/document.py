@@ -116,6 +116,7 @@ from recordstream.flow.settings import (  # the node walk's rules, one copy
     SETTINGS_ONLY,
     Declared,
     GraphMode,
+    SettingField,
     SettingNode,
     SettingsError,
     _declared_sockets,
@@ -3640,23 +3641,11 @@ class Graph:
         A SETTING (a field the graph's ``app:`` block names) goes to the settings file, never the graph: its line
         there is replaced, or one is appended (``flow.settings.set_setting``). One the block names but no
         setting can reach — two nodes with no name share its class — is refused, saying so."""
-        self._refuse_in_pipeline([node])
-        found = self.model.node(node)
-        if param not in found.params:
-            raise ValueError(f"{node} has no parameter {param!r} (its parameters are: {list(found.params)})")
-        knob = found.params[param].ref
-        if knob:
-            card, dot, entry = knob.partition(".")
-            where = f"set {entry} on the {card} card" if dot else f"change {knob} in the text tab"
-            raise ValueError(f"{node}.{param} is the value of the top-level key {knob} (!ref:{knob}) — {where}")
+        found = self._own_param(node, param)
         settings = self.declared()
         setting = settings.field(node, param)
         if setting is not None:
-            self._fresh_settings()  # a change starts from what the file holds, unless an unsaved one is held
-            key = self.settings_path.resolve()
-            current = self._text_of(key) if key in self._texts or key.is_file() else ""
-            changes = {key: set_setting(current, setting, value), **self._including(key)}
-            self._commit(changes, f"{node}.{param} = {value!r}", found.loc)
+            self._set_fields([(setting, value)], f"{node}.{param} = {value!r}", found.loc)
             return
         unreachable = settings.unaddressable.get((node, param))
         if unreachable is not None:
@@ -3669,6 +3658,58 @@ class Graph:
         key = Path(file).resolve()
         patched = YamlText(self._text_of(key)).set_kwarg(line, col, param, value)
         self._commit({key: patched}, f"{node}.{param} = {value!r}", found.loc)
+
+    def set_settings(self, values: Mapping[str, Any]) -> bool:  # a value: any YAML scalar or container
+        """Set the settings ``values`` names by their KEY (:meth:`declared`) as ONE edit: the settings file's text gets
+        every line, then the graph is derived and checked once, all of them together. Answers whether there was
+        anything to set.
+
+        Refused, changing nothing: a key that is no setting of the graph (the message names its settings), a setting
+        :meth:`set_param` refuses, and values the graph gains a problem with.
+
+        One edit because each is a derivation and a check of the whole graph (0.11 s for a pane of 36 settings, 4 s
+        for a saved set of them), and because two settings may hold only together (the key one step writes and the
+        next one reads): one by one, the first was refused in either order."""
+        fields = {setting.key: setting for setting in self.declared().fields}
+        unknown = [key for key in values if key not in fields]
+        if unknown:
+            raise ValueError(
+                f"{', '.join(unknown)} is not a setting of {self.path.stem} — its settings are: "
+                f"{', '.join(fields) or 'none'}"
+            )
+        if not values:
+            return False
+        chosen = [(fields[key], value) for key, value in values.items()]
+        located = [self._own_param(setting.node, setting.param).loc for setting, _value in chosen]
+        if len(chosen) == 1:
+            setting, value = chosen[0]
+            self._set_fields(chosen, f"{setting.node}.{setting.param} = {value!r}", located[0])
+        else:
+            self._set_fields(chosen, f"{len(chosen)} settings", "")  # each problem names its own place
+        return True
+
+    def _own_param(self, node: str, param: str) -> Node:
+        """The card whose ``param`` an edit sets — or the refusal: a step of a pipeline file, a parameter the card has
+        not, and one whose value is a top-level key's (``!ref:``), set there."""
+        self._refuse_in_pipeline([node])
+        found = self.model.node(node)
+        if param not in found.params:
+            raise ValueError(f"{node} has no parameter {param!r} (its parameters are: {list(found.params)})")
+        knob = found.params[param].ref
+        if knob:
+            card, dot, entry = knob.partition(".")
+            where = f"set {entry} on the {card} card" if dot else f"change {knob} in the text tab"
+            raise ValueError(f"{node}.{param} is the value of the top-level key {knob} (!ref:{knob}) — {where}")
+        return found
+
+    def _set_fields(self, values: Sequence[Tuple[SettingField, Any]], what: str, loc: str) -> None:
+        """Commit ``values`` into the settings file's text, every line in one change."""
+        self._fresh_settings()  # a change starts from what the file holds, unless an unsaved one is held
+        key = self.settings_path.resolve()
+        text = self._text_of(key) if key in self._texts or key.is_file() else ""
+        for setting, value in values:
+            text = set_setting(text, setting, value)
+        self._commit({key: text, **self._including(key)}, what, loc)
 
     def _map_of(self, node: str, param: str) -> Tuple[Node, Path, int, int, YamlText, Optional[yaml.MappingNode]]:
         """The card, its file and location, the file's text and the mapping its ``param`` spells (``None`` when the

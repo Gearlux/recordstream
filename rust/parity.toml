@@ -15,7 +15,7 @@ differs = [
 rust = "recordstream/src/document.rs"
 python = ["recordstream.flow.document:Graph"]
 differs = [
-    "convert_to_subgraph, copy_text, paste_text, template_text, extract_steps, include_steps, insert_steps, move_members, remove_steps, replace_text, reset_settings, set_map, map_entries, set_slot and declared_scopes are not there: the crate holds the eight edits the graph tools serve",
+    "convert_to_subgraph, copy_text, paste_text, template_text, extract_steps, include_steps, insert_steps, move_members, remove_steps, replace_text, reset_settings, set_settings, set_map, map_entries, set_slot and declared_scopes are not there: the crate holds the eight edits the graph tools serve",
 ]
 
 [[pair]]

@@ -4077,6 +4077,12 @@ private members of the document's derivation — where a step lives, its level, 
 Moved, the editor would import those private names across two published packages; made public, `Graph` would grow by
 21 names to lose 670 lines.
 
+Several settings changed by one gesture are ONE edit, `Graph.set_settings`, never a loop of `set_param`: each edit
+derives and checks the whole graph. Measured on a detection pane of 36 settings, a saved set of them took 4.1 s in a
+loop and 0.21 s as one edit, with the same text. A loop also refuses two settings that hold only together (the key one
+step writes and the next one reads), in either order. Pins: `tests/test_flow_graph.py::TestSeveralSettingsAtOnce`,
+which counts derivations, not seconds.
+
 **What you may change.** Where inside recordstream an edit is written, along a real seam (the model versus the edits).
 Not: an edit of a document held outside recordstream.
 
