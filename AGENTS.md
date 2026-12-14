@@ -353,6 +353,8 @@ Each is a record of `docs/architecture.md`, by number.
   one recording are one unit whichever of them name the `group`. The numbers never change: splits written before go by
   them. A source that cuts records answers
   `whole_ids()` beside `record_ids()`, from its listing — never an id taken apart at its `@`.
+- **`DistinctSource` (`tests/test_distinct_source.py`)** keeps the first record of every value of `by`, all its entries
+  together; an entry no record carries is refused, never one record kept.
 - **`DifferenceSource` (§31, `tests/test_difference_source.py`)** compares ONE entry by a closed `compare`; a
   domain's notion of "the same record" is an entry a domain source writes, never a new `compare` spelling.
 - **Draws (§24, `tests/test_draws.py`, `tests/test_draw_source.py`, `tests/test_remembered.py`):** the generator is

@@ -23,6 +23,7 @@ Submodules:
     - recordstream.sources.tagged: TaggedSource (a source's records, each carrying its tags from a tag store)
     - recordstream.sources.concat: ConcatSource (several indexable sources end to end)
     - recordstream.sources.difference: DifferenceSource (one source less the records another carries)
+    - recordstream.sources.distinct: DistinctSource (the first record of every value of some entries)
     - recordstream.sources.filter: FilterSource (the records whose entry holds some values, or that carry the entry)
     - recordstream.sources.where: WhereSource (the records that meet conditions on their entries: all, any, not)
     - recordstream.sources.interleaved: InterleavedSource (every record, its classes taking turns a few at a time)
@@ -42,6 +43,7 @@ second pass — the one that surfaces these nodes — walks exactly this ``__all
 from recordstream.sources.concat import ConcatSource
 from recordstream.sources.config import ConfigStreamSource
 from recordstream.sources.difference import CompareBy, DifferenceSource
+from recordstream.sources.distinct import DistinctSource
 from recordstream.sources.draw import DrawSource
 from recordstream.sources.example import ExamplePicture
 from recordstream.sources.files import FilesSource
@@ -68,6 +70,7 @@ __all__ = [
     "ConfigStreamSource",
     "DatasetSplit",
     "DifferenceSource",
+    "DistinctSource",
     "DrawSource",
     "ExamplePicture",
     "FileSelection",

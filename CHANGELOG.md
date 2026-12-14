@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **The same thing read twice counts once.** `DistinctSource(source, by=[...])` keeps the first record of every value
+  of the entries named, so two datasets read end to end that overlap are merged without the repeats. It is offered
+  wherever a chain of sources is.
+
 ### Changed
 - **An edit of a graph is checked faster.** The graph's text is parsed once for all its readers, where one setting
   parsed it a dozen times, and the graph is loaded a second time only when a top-level key can reach a card by its

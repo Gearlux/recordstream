@@ -23,6 +23,7 @@ def chain_links() -> List[Type[Any]]:
 
 def test_the_links_this_package_offers() -> None:
     assert {one.__name__ for one in chain_links()} == {
+        "DistinctSource",
         "FilterSource",
         "InterleavedSource",
         "RandomOrderSource",
