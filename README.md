@@ -132,6 +132,23 @@ changing anything the model's step wrote:
     - !class:recordstream.ops.predict.CutScores {threshold: 0.5}
 ```
 
+A detector trained on pieces of its pictures (`RandomCropDetection`, `PieceSource`) answers a whole picture through
+`recordstream.sliding.SlidingDetector`, which stands in the model's place: it cuts the picture into pieces overlapping
+by `overlap`, runs them all in one call, and merges the finds of neighbouring pieces that are the same thing — a
+rectangle across four pieces comes out as one box. A picture shorter than a piece is padded.
+
+```yaml
+    - !class:recordstream.ops.predict.ModelPredict
+        kind: detection
+        model: !class:recordstream.sliding.SlidingDetector
+          height: 819
+          width: 819
+          overlap: 0.5
+          merge_iou: 0.5
+          score_threshold: 0.05      # weaker finds take no part in a merge
+          model: !class:<your detector> {}
+```
+
 ### Stating a pipeline's interface (`RecordContract`)
 
 `recordstream.ops.contract.RecordContract` is a pass-through op that asserts what each

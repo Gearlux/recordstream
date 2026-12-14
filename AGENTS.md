@@ -25,7 +25,7 @@ A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record m
 | sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `where`, `interleaved`, `random_order`, `ordered`, `repeat`, `identified`, `picked`, `piece` (`PieceSource`), `selected`, `tagged`, `example` (`ExamplePicture`); `draws.py`; `formats.py` (the file-format registry) |
 | storage | `storage/`: `base`, `hdf5`, `zarr`, `directory`, `selected`, `grouped_files`, `query`, `cache`, `derived`, `tags` |
 | batching | `collate.py`, `batch.py` (read-back), `keras.py`, `loaders.py` |
-| boundaries | `projection.py`, `uri.py`, `record_id.py`, `parts.py` (+ `graphs/box.yaml`), `labels.py`, `outputs.py`, `predictions.py` |
+| boundaries | `projection.py`, `uri.py`, `record_id.py`, `parts.py` (+ `graphs/box.yaml`), `labels.py`, `outputs.py`, `predictions.py`, `sliding.py` (`SlidingDetector`: a detector trained on pieces, over whole pictures; §80) |
 | drawing | `describe.py`, `payloads.py` (`Raster`, `Overlay`, `Series`, `Scatter`, `Table`), `views.py` (`ImageView`, `schematic_svg`), `summaries.py` |
 | runnables | `runnable.py`, `workflow.py`, `processing.py`, `left_out.py` (the records a run leaves out), `convert.py` (`ConvertFiles`), `resources.py`, `cli.py`; `discovery.py`; `mcp_server.py` (`recordstream-mcp`, needs the `mcp` extra) |
 

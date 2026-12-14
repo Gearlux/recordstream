@@ -80,6 +80,30 @@ def test_a_key_or_setting_it_cannot_read_is_refused_by_name(config: Path, settin
         list(ConfigStreamSource(config=str(config), **settings))
 
 
+PIECES = """
+val_set: !class:recordstream.core.stream.Stream
+  source: !class:recordstream.sources.piece.PieceSource
+    height: 8
+    width: 8
+    source: !class:recordstream.sources.files.FilesSource
+      files: [whole.png, other.png]
+"""
+
+
+def test_a_dotted_key_reads_what_a_source_of_the_stream_is_made_from(tmp_path: Path) -> None:
+    """A validation set of pieces: ``val_set.source`` is the source that cuts them, read for what IT reads — the whole
+    pictures, whose records are never opened to say so."""
+    (tmp_path / "train.yaml").write_text(PIECES)
+    source = ConfigStreamSource(config=str(tmp_path / "train.yaml"), key="val_set.source")
+    assert [record["file"] for record in source] == ["whole.png", "other.png"]
+
+
+def test_a_dotted_key_that_leads_nowhere_names_what_is_there(tmp_path: Path) -> None:
+    (tmp_path / "train.yaml").write_text(PIECES)
+    with pytest.raises(ValueError, match=r"holds no 'val_set\.sauce' — its val_set holds: source"):
+        len(ConfigStreamSource(config=str(tmp_path / "train.yaml"), key="val_set.sauce"))
+
+
 #: A config whose top is a class, as a training run writes it (``config/final.yaml``): its streams are the class's
 #: settings, beside a model.
 RUN = """

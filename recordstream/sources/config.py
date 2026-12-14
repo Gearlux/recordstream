@@ -25,9 +25,13 @@ class ConfigStreamSource:
     reader of the pictures does not want: by default only the stream's source is read (the records as stored);
     ``apply_ops: true`` reads the stream as the config defines it, every op applied.
 
+    A dotted ``key`` goes on inside the stream: where ``val_set`` reads the pieces of pictures (``PieceSource``),
+    ``val_set.source`` is the source that cuts them, and its source, the whole pictures, is read.
+
     Args:
         config: The config file: a path, or ``pkg://<distribution>/<path>`` for a config a package ships.
-        key: The key the stream sits under in the config (``train_set``, ``val_set``, ``test_set``, ``stream``).
+        key: The key the stream sits under in the config (``train_set``, ``val_set``, ``test_set``, ``stream``),
+            dotted for one inside it (``val_set.source``).
         scopes: Scopes to activate while the config is loaded (``framework=lightning``) — as on its command line.
         apply_ops: Read the stream with its ops applied; ``False`` reads its source alone.
     """
@@ -60,11 +64,7 @@ class ConfigStreamSource:
             # Settled, not built: only the stream is built — never a class at the config's top (a training run's
             # config/final.yaml is its trainer), whose settings are then what the config holds.
             document = confluid.load(self.config, until="settled", scopes=self.scopes or None)
-            held = document if isinstance(document, dict) else getattr(document, "kwargs", None)
-            if not isinstance(held, dict) or self.key not in held:
-                names = ", ".join(str(k) for k in held) if isinstance(held, dict) else "nothing"
-                raise ValueError(f"ConfigStreamSource: {self.config} holds no {self.key!r} — it holds: {names}")
-            stream = confluid.load(held[self.key])
+            stream = confluid.load(self._held(document))
             if not self.apply_ops:
                 source = getattr(stream, "source", None)
                 if source is None:
@@ -80,6 +80,17 @@ class ConfigStreamSource:
             read = "with its ops" if self.apply_ops else "its source"
             logger.info(f"ConfigStreamSource: {self.config} → {self.key}, {read}")
         return self._records
+
+    def _held(self, document: Any) -> Any:
+        """What ``document`` holds at :attr:`key`, a part of the key at a time — refused naming what is there."""
+        value, behind = document, "it"
+        for part in self.key.split("."):
+            held = value if isinstance(value, dict) else getattr(value, "kwargs", None)
+            if not isinstance(held, dict) or part not in held:
+                names = ", ".join(str(k) for k in held) if isinstance(held, dict) else "nothing"
+                raise ValueError(f"ConfigStreamSource: {self.config} holds no {self.key!r} — {behind} holds: {names}")
+            value, behind = held[part], f"its {part}"
+        return value
 
     @property
     def source(self) -> Any:

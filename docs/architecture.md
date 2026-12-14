@@ -32,7 +32,7 @@ Maintenance rules:
 | Storage, derived values, tags | `storage/*` | The `typedrecord-v1` key-group layout over the codec; metadata scans without array loads; values kept by what computed them; tags by id | [§1](#1-the-record-data-model-and-the-type-dispatched-op-engine) (contracts), §36, §43, §45, §49 + [storage.md](storage.md), [tags.md](tags.md) |
 | Introspection & serialization | `discovery.py` | Callable↔string identity and registration-free module scans | [§4](#4-callablestring-serialization--passive-introspection-recordstreamdiscovery), §25 |
 | Runnables & workflows | `runnable.py`, `workflow.py`, `processing.py`, `resources.py`, `cli.py` | `run()` objects, entry-point markers, combinators, the one `recordstream run` runner | [§7](#7-the-entrypoint-markers-are-the-dispatch-table-run_entrypoint), [§8a](#8a-the-autograd-marker-is-named-for-the-framework-its-flag-for-what-it-decides), §28, §32 + [runnable.md](runnable.md), [workflow.md](workflow.md) |
-| Model boundary | `outputs.py`, `predictions.py`, `ops/predict.py`, `core.ensure_record_dataset`, `labels.py` | Dataset normalization in, prediction contracts and sinks out, class-balance statistics, the model's step | [§8b](#8b-the-model-boundary-belongs-to-the-package-that-reads-it), [§9](#9-torch-is-an-extra-the-engine-is-numpy), §30, §39, §51 + [predictions.md](predictions.md) |
+| Model boundary | `outputs.py`, `predictions.py`, `ops/predict.py`, `sliding.py`, `core.ensure_record_dataset`, `labels.py` | Dataset normalization in, prediction contracts and sinks out, class-balance statistics, the model's step | [§8b](#8b-the-model-boundary-belongs-to-the-package-that-reads-it), [§9](#9-torch-is-an-extra-the-engine-is-numpy), §30, §39, §51, §80 + [predictions.md](predictions.md) |
 | Describing and drawing | `describe.py`, `payloads.py`, `views.py`, `summaries.py`, `frames.py` | A record is drawn as a payload, coloured afterwards; a dataset is described from one record | §38, §42, §44, §46 + [views.md](views.md) |
 | Rust crate | `rust/recordstream` | The record model and the step kernel, following the Python kernel name by name; a graph file loaded with its settings, its ops built through confluid's registry; the trace and the graph tools over MCP; subgraphs | §54, §55, §56, §57, §60 + [rust.md](rust.md) |
 
@@ -4400,3 +4400,31 @@ val_set: !class:recordstream.sources.split.DatasetSplit
 name written before would change), an id taken apart, the kind of a link declared. Pins: `tests/test_chain_sources.py`,
 `tests/test_dataset_split_by_name.py`. Usage: [sources.md](sources.md#sources-offered-as-links-of-a-chain-rolechain),
 [sources.md](sources.md#train--val--test-splitting-datasetsplit).
+
+## 80. Sliding is a model around a model, not a setting of the predict step (`recordstream.sliding.SlidingDetector`)
+
+**Context.** A picture far larger than a detector's input is trained on in pieces, cut at random
+(`RandomCropDetection`) or side by side (`PieceSource`). Two places then need the answer on the WHOLE picture: the
+step that predicts, and the evaluation that scores the predictions. Scored piece by piece, a detector is measured on
+something nobody runs: a thing across a piece's edge counts twice, a find in two pieces is never merged, and a record
+of the evaluation is a piece, which opens nowhere.
+
+**Decision.** `SlidingDetector` has a detector inside it and has a detector's contract: pictures in, one
+`{boxes, scores, labels}` per picture out. The predict step, the evaluation and whatever else calls a model take it in
+the model's place and know nothing of pieces. The cut (`piece_starts`) and the merge (`merge_piece_predictions`) are
+functions of their own, because a package compiled for another runtime cuts inside its graph and merges outside it.
+
+Two finds of different pieces are one when they share a label and their boxes overlap by `merge_iou` inside the stretch
+both pieces cover; the rule is applied transitively. `score_threshold` drops a find before the merge. The merged score
+is the best member's, so a higher cut may be made afterwards (`CutScores`, an evaluation's sweep of the confidence).
+
+Rejected: piece settings on `ModelPredict` — it runs every kind of model, and five settings would mean something for
+one. Rejected: a source that cuts and a step that gathers — a stream is one record in, one record out.
+
+**Consequences.** Cutting after the merge is not exactly cutting before it: a weak find may stretch the box of the
+strong one it joins. On seven pictures holding 326 boxes, at a confidence of 0.5, the merge over all finds above 0.05
+found 312 with a precision of 0.86, the merge over the finds above 0.5 found 311 with 0.85. All pieces of a picture go
+to the model in one call, so the picture's size sets the memory.
+
+**What you may change.** The merge rule, with the numbers above measured again. Not: a second copy of it in a package
+that predicts. Pins: `tests/test_sliding.py`.

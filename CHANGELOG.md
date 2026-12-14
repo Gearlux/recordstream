@@ -35,6 +35,12 @@ All notable changes to this project are documented here. The format follows
   still gets `include: <graph>.settings.yaml`. The Rust crate writes and reads the same.
 
 ### Added
+- **A detector trained on pieces answers whole pictures: `recordstream.sliding`.** `SlidingDetector` stands in the
+  model's place of a predict step (`ModelPredict`, `kind: detection`): it cuts each picture into overlapping pieces,
+  runs them in one call and merges the finds of neighbouring pieces that are the same thing. `piece_starts` and
+  `merge_piece_predictions` are its two halves ([README](README.md#inference-as-an-op-modelpredict)).
+- **`ConfigStreamSource` reads inside a stream.** `key: val_set.source` reads the whole pictures a validation set of
+  pieces is cut from ([docs/sources.md](docs/sources.md#a-stream-another-config-defines-configstreamsource)).
 - **`Graph.set_settings({key: value, …})`: several settings as one edit.** The graph is derived and checked once for
   all of them, so a set of 36 settings takes 0.2 s where `set_param` in a loop took 4 s, and two settings that hold
   only together are taken ([docs/document.md](docs/document.md)).

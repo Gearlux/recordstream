@@ -641,6 +641,10 @@ By default it reads the stream's source alone — a training stream usually ends
 config is loaded on first use, never when the source is built; `len`, `source[i]` and `dataset_uri` answer what the
 config's stream answers. A key the config does not hold is refused naming the keys it does.
 
+A dotted `key` goes on inside the stream. A validation set that reads pieces of pictures (`PieceSource`) is read piece
+by piece with `key: val_set`; with `key: val_set.source` — the source that cuts them — the whole pictures they were cut
+from are read, which is what a detector slid over each picture is scored on.
+
 Only the stream under `key` is built. A config whose top is a class — a training run's `config/final.yaml` is the
 trainer it ran, `_target_:` at the top — is read the same way: `key` is one of that class's settings, and neither the
 trainer nor its model is built.
