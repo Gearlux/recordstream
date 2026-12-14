@@ -123,6 +123,8 @@ wlan = SelectedRecordsSource(folder="$DATA_ROOT/recordings-wlan")  # the WLAN re
 - The records are read back in the source's order, whatever order the run wrote them in: a split shuffles its parts.
   `ordered: true` says that the order written is the result (the classes taking turns, a random order): the file then
   holds `ordered: true` and its records are read back in the order of `ids`.
+- A reader that does not know which it is given, ids or records, names both:
+  `SelectedRecordsSource(folder, otherwise=<the source that reads the records>)`.
 - A run again replaces the file. An id the source no longer holds is refused when the records are first asked for.
 
 ## What a sink writes: its type

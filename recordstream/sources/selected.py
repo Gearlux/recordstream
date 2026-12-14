@@ -2,14 +2,16 @@
 
 import os
 from pathlib import Path
-from typing import Any, Collection, Iterator, List
+from typing import Any, Collection, Iterator, List, Optional
 
 import confluid
 from confluid import configurable
 
 from recordstream.items import Record
+from recordstream.projection import project
 from recordstream.record_id import record_ids, whole_ids
 from recordstream.sources.picked import PickedSource
+from recordstream.storage.base import DataSource
 from recordstream.storage.selected import SELECTED_FILE
 
 
@@ -31,22 +33,24 @@ class SelectedRecordsSource:
         folder: The folder a ``SelectedRecordsSink`` wrote (``~`` and ``$VAR`` expanded).
         split: The part of a split to read, a folder of that name in ``folder``; ``""`` for the folder's own file,
             else every part's.
+        otherwise: What is read where the folder holds no ids but records of its own — the source that reads those.
     """
 
-    def __init__(self, folder: str = "", split: str = "") -> None:
+    def __init__(self, folder: str = "", split: str = "", otherwise: Optional[DataSource] = None) -> None:
         # Lazy / zero-arg: store config only; the file is read on first use.
         self.folder = folder
         self.split = split
+        self.otherwise = otherwise
         self._selected: Any = None
 
     @property
-    def selected(self) -> Any:  # a PickedSource, or a ConcatSource of one per part
+    def selected(self) -> Any:  # a PickedSource, a ConcatSource of one per part, or ``otherwise``
         """The records named, of the source named — read from the folder's file once: a :class:`PickedSource`, or,
-        for every part of a split, a ``ConcatSource`` of one per part.
+        for every part of a split, a ``ConcatSource`` of one per part; for a folder without ids, ``otherwise``.
 
         Raises:
             ValueError: no folder is named.
-            FileNotFoundError: the folder holds no file of ids."""
+            FileNotFoundError: the folder holds no file of ids, and no ``otherwise`` is named."""
         if self._selected is None:
             if not self.folder:
                 raise ValueError(
@@ -62,6 +66,8 @@ class SelectedRecordsSource:
                 self._selected = ConcatSource(sources=[_selected_in(file) for file in parts])
             elif own.is_file():
                 self._selected = _selected_in(own)
+            elif self.otherwise is not None:
+                self._selected = confluid.flow(self.otherwise)
             else:
                 raise FileNotFoundError(f"SelectedRecordsSource: {own} is not there — the folder holds no ids written")
         return self._selected
@@ -77,7 +83,7 @@ class SelectedRecordsSource:
 
     def project(self, keys: Collection[str]) -> Iterator[Record]:
         """Yield the records carrying only ``keys``, through the source's own walk."""
-        yield from self.selected.project(keys)
+        yield from project(self.selected, keys)
 
     def __iter__(self) -> Iterator[Record]:
         yield from self.selected  # a ConcatSource is walked by index, to its IndexError

@@ -496,7 +496,8 @@ Each is a record of `docs/architecture.md`, by number.
   `tests/test_selected_records.py`) reads `record_id` and writes the kept ids and the source they name — less the filters in it,
   which change no id and may keep others when read anew —, never a record;
   `SelectedRecordsSource` reads it back through `PickedSource`, a split's parts as a folder each — in the order written
-  only where the sink was told it is the result (`ordered`).
+  only where the sink was told it is the result (`ordered`); a folder without ids is read by its `otherwise`, refused
+  where none is named.
 - **A sink that writes only what changed says so: `DatasetStorage.as_read`,** the entry `KeepAsRead` keeps the
   record as read under; what changed is `as_read_changes` alone — an entry that is another object, or gone — never a
   comparison of values or a rule of the sink's own (`tests/test_structure_ops.py::TestKeepAsRead`).

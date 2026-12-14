@@ -10,6 +10,8 @@ All notable changes to this project are documented here. The format follows
 - **The same thing read twice counts once.** `DistinctSource(source, by=[...])` keeps the first record of every value
   of the entries named, so two datasets read end to end that overlap are merged without the repeats. It is offered
   wherever a chain of sources is.
+- **One source reads a version whatever it holds.** `SelectedRecordsSource(folder, otherwise=...)` reads the ids a
+  folder holds, and where it holds none the source given reads the folder's own records.
 
 ### Changed
 - **A dataset and what was made of it can be moved together.** `SelectedRecordsSource` reads a `selected.yaml` that

@@ -233,6 +233,19 @@ class TestWhatCannotBeWrittenOrReadIsRefused:
         with pytest.raises(ValueError, match="folder"):
             len(SelectedRecordsSource())
 
+    def test_a_folder_holding_no_ids_is_read_by_the_source_named_for_it(
+        self, files: FilesSource, tmp_path: Path
+    ) -> None:
+        """A version is a folder of ids or of records of its own: one source reads either."""
+        own = [{"file": "x"}, {"file": "y"}]
+        records = SelectedRecordsSource(folder=str(tmp_path / "records"), otherwise=own)
+        assert (len(records), records[1], [record["file"] for record in records]) == (2, {"file": "y"}, ["x", "y"])
+        assert list(records.project(["file"])) == own
+        sink = SelectedRecordsSink(path=str(tmp_path / "ids"), source=files)
+        DatasetProcessor(stream=_kept(files), sink=sink).run()
+        kept = SelectedRecordsSource(folder=str(tmp_path / "ids"), otherwise=own)
+        assert _names(list(kept)) == ["b.txt", "c.txt"]
+
     def test_an_id_the_source_no_longer_holds_is_refused_when_read(self, files: FilesSource, tmp_path: Path) -> None:
         folder = tmp_path / "kept"
         DatasetProcessor(stream=_kept(files), sink=SelectedRecordsSink(path=str(folder), source=files)).run()
