@@ -90,6 +90,22 @@ class TestARunWritesTheIdsKeptAndTheSourceTheyName:
         assert len(read) == 2 and _names(list(read)) == ["b.txt", "c.txt"] and _names([read[1]]) == ["c.txt"]
         assert record_ids(read) == record_ids(files)[1:3], "a record keeps its id through the folder"
 
+    def test_a_source_named_from_the_files_own_folder_is_read_where_the_two_were_moved(self, tmp_path: Path) -> None:
+        held = tmp_path.resolve() / "held"
+        (held / "data").mkdir(parents=True)
+        for name in ("a.txt", "b.txt"):
+            (held / "data" / name).write_text(name)
+        files = FilesSource(root=str(held / "data"), pattern="*.txt")
+        sink = SelectedRecordsSink(path=str(held / "kept"), source=files)
+        DatasetProcessor(stream=Stream(source=IdentifiedSource(source=files)), sink=sink, workers=1).run()
+        file = held / "kept" / SELECTED_FILE
+        said = file.read_text()
+        assert str(held) in said
+        file.write_text(said.replace(str(held), "${here:..}"))
+        held.rename(tmp_path / "moved")
+        read = SelectedRecordsSource(folder=str(tmp_path / "moved" / "kept"))
+        assert _names(list(read)) == ["a.txt", "b.txt"]
+
     def test_ids_under_a_named_root_read_back_as_written(
         self, files: FilesSource, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

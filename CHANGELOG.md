@@ -12,6 +12,10 @@ All notable changes to this project are documented here. The format follows
   wherever a chain of sources is.
 
 ### Changed
+- **A dataset and what was made of it can be moved together.** `SelectedRecordsSource` reads a `selected.yaml` that
+  names its source from the file's own folder (confluid's `${here:../data}`), and `CloneFolder` keeps a clone whose
+  source lies where it lay seen from the clone: its marker holds that path too (`from_here`). Before, a run over the
+  moved clone was refused as a clone of another folder.
 - **An edit of a graph is checked faster.** The graph's text is parsed once for all its readers, where one setting
   parsed it a dozen times, and the graph is loaded a second time only when a top-level key can reach a card by its
   name. The drawing and its problems are the same.

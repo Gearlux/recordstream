@@ -162,6 +162,16 @@ class TestCloneFolder:
         assert (tmp_path / "other" / "keep.txt").read_text() == "mine"
         assert step.plan().checks[0].ok is False
 
+    def test_a_clone_moved_with_its_source_is_still_its_clone(self, tmp_path: Path) -> None:
+        (tmp_path / "held" / "out").mkdir(parents=True)
+        source = _dataset(tmp_path / "held" / "source", {})
+        CloneFolder(source=str(source), path=str(tmp_path / "held" / "out" / "clone")).run()
+        (tmp_path / "held" / "out" / "clone" / "a.out").write_text("A")
+        (tmp_path / "held").rename(tmp_path / "moved")
+        step = CloneFolder(source=str(tmp_path / "moved" / "source"), path=str(tmp_path / "moved" / "out" / "clone"))
+        step.run()
+        assert (tmp_path / "moved" / "out" / "clone" / "a.out").read_text() == "A"
+
     def test_a_clone_of_another_source_is_refused(self, tmp_path: Path) -> None:
         first, second = _dataset(tmp_path / "first", {}), _dataset(tmp_path / "second", {})
         CloneFolder(source=str(first), path=str(tmp_path / "clone")).run()

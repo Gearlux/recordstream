@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any, Collection, Iterator, List
 
 import confluid
-import yaml
 from confluid import configurable
 
 from recordstream.items import Record
@@ -93,11 +92,11 @@ class SelectedRecordsSource:
 def _selected_in(file: Path) -> PickedSource:
     """The records a ``selected.yaml`` names, of the source it names. The ids are read as written: an id naming its
     root by a variable (``$DATA_ROOT#a.txt``) keeps the variable — confluid would fill it in, so only the source is
-    built through confluid."""
-    text = file.read_text()
-    written = yaml.safe_load(text) or {}
+    built through confluid. A place either names from the file's own folder (``${here:../shop}``) is that folder."""
+    written = confluid.load(file, until="raw") or {}
     ids = [str(one) for one in written.get("ids") or []]
-    return PickedSource(source=confluid.load(text)["source"], ids=ids, as_listed=bool(written.get("ordered")))
+    source = confluid.load({"source": written["source"]})["source"]
+    return PickedSource(source=source, ids=ids, as_listed=bool(written.get("ordered")))
 
 
 __all__ = ["SelectedRecordsSource"]

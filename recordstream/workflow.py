@@ -923,7 +923,8 @@ class CloneFolder:
 
     Cloned where the file system can (APFS on macOS, btrfs/XFS reflinks on Linux: no space taken until a file is
     rewritten), else as ``fallback`` says (:func:`clone_tree`). The clone is made beside ``path`` and moved there
-    whole with its ``marker``, which names the source it is of: a ``path`` holding the marker of this ``source`` is
+    whole with its ``marker``, which names the source it is of, by its path and by where it lies from ``path`` (so the
+    two may be moved together): a ``path`` holding the marker of this ``source`` is
     kept — a re-run goes on in it — and anything else at ``path`` is refused, never deleted.
 
     Args:
@@ -977,7 +978,9 @@ class CloneFolder:
             shutil.rmtree(making)
         how = clone_tree(Path(self.source), making, self.fallback)
         (making / self.marker).unlink(missing_ok=True)  # a source's own marker is never this clone's
-        (making / self.marker).write_text(json.dumps({"of": str(Path(self.source).absolute()), "how": how}))
+        source = Path(self.source).absolute()
+        said = {"of": str(source), "from_here": _from(folder, source), "how": how}
+        (making / self.marker).write_text(json.dumps(said))
         making.rename(folder)
         logger.info(f"Cloned {self.source} into {folder} ({how}).")
 
@@ -990,8 +993,10 @@ class CloneFolder:
         return said if isinstance(said, dict) else {}
 
     def _made(self) -> bool:
-        """Whether ``path`` is the clone of ``source`` this step made."""
-        return self._said().get("of") == str(Path(self.source).absolute())
+        """Whether ``path`` is the clone of ``source`` this step made: the folder it names, or — both moved together —
+        the one that lies where it lay, seen from ``path``."""
+        said, source = self._said(), Path(self.source).absolute()
+        return said.get("of") == str(source) or said.get("from_here", "") == _from(Path(self.path), source)
 
     def _refusal(self) -> Optional[str]:
         """Why ``source`` may not be cloned into ``path``, or ``None``."""
@@ -1021,6 +1026,14 @@ class CloneFolder:
                 "set parents: true"
             )
         return None
+
+
+def _from(folder: Path, source: Path) -> str:
+    """Where ``source`` lies, seen from ``folder``; its path where no way leads there (another drive)."""
+    try:
+        return Path(os.path.relpath(source, folder.absolute())).as_posix()
+    except ValueError:
+        return str(source)
 
 
 def _size(folder: Path) -> str:
