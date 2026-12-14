@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **A folder of records is read by position.** `DirectorySource` answers `source[i]`, reading that record alone; a
+  training over one no longer holds the whole folder in memory.
 - **The same thing read twice counts once.** `DistinctSource(source, by=[...])` keeps the first record of every value
   of the entries named, so two datasets read end to end that overlap are merged without the repeats. It is offered
   wherever a chain of sources is.

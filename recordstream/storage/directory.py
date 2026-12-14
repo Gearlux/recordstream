@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-from typing import Any, ClassVar, Dict, Iterator, Union
+from typing import Any, ClassVar, Dict, Iterator, List, Optional, Union
 
 import confluid
 import numpy as np
@@ -118,7 +118,8 @@ class DirectorySink(DatasetStorage, DataSink):
 
 @confluid.configurable
 class DirectorySource(Storage, DataSource):
-    """Read records written by :class:`DirectorySink` (one ``fields.json`` + ``fields.npz`` per record).
+    """Read records written by :class:`DirectorySink` (one ``fields.json`` + ``fields.npz`` per record), in order or
+    by position.
 
     The matching source of the sink's record layout (one directory per record, sorted by the
     zero-padded name, so read order matches write order).
@@ -131,13 +132,16 @@ class DirectorySource(Storage, DataSource):
     node_kind: ClassVar[str] = "source"
 
     def __init__(self, path: Union[str, Path] = "") -> None:
-        # Partial / zero-arg: store config only; the directory is scanned lazily on iteration.
+        # Partial / zero-arg: store config only; the directory is scanned lazily on first use.
         self.path = Path(path)
+        self._dirs: Optional[List[Path]] = None
 
-    def _record_dirs(self) -> list:
+    def _record_dirs(self) -> List[Path]:
+        """The records' folders as they are now, kept for the reads by position that follow."""
         if not self.path.exists():
             raise FileNotFoundError(f"DirectorySource: {self.path} does not exist")
-        return sorted(p for p in self.path.iterdir() if p.is_dir() and (p / _FIELDS_JSON).exists())
+        self._dirs = sorted(p for p in self.path.iterdir() if p.is_dir() and (p / _FIELDS_JSON).exists())
+        return self._dirs
 
     def __iter__(self) -> Iterator[Record]:
         for record_dir in self._record_dirs():
@@ -145,6 +149,10 @@ class DirectorySource(Storage, DataSource):
 
     def __len__(self) -> int:
         return len(self._record_dirs())
+
+    def __getitem__(self, index: int) -> Record:
+        dirs = self._record_dirs() if self._dirs is None else self._dirs  # one scan, not one per record
+        return self._read(dirs[index])  # a list: a negative position counts from the end, one past it raises IndexError
 
     @staticmethod
     def _read(record_dir: Path) -> Record:

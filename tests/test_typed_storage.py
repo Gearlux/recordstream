@@ -246,6 +246,19 @@ class TestDirectory:
         assert len(source) == 2
         _assert_round_trip(list(source), _records())
 
+    def test_a_record_is_read_by_its_position_without_scanning_again(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        with DirectorySink(path=tmp_path) as sink:
+            for r in _records():
+                sink.write(r)
+        source = DirectorySource(path=tmp_path)
+        _assert_round_trip([source[0], source[-1]], _records())
+        monkeypatch.setattr(source, "_record_dirs", lambda: pytest.fail("scanned again"))
+        assert source[1]["source_file"] == "b.iq"
+        with pytest.raises(IndexError):
+            source[2]
+
     def test_missing_root_raises(self, tmp_path: Path) -> None:
         with pytest.raises(FileNotFoundError):
             len(DirectorySource(path=tmp_path / "nope"))
