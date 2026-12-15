@@ -32,6 +32,7 @@ from tests._subgraph_ops import (
     SgDoubled,
     SgExplode,
     SgGated,
+    SgMaskByType,
     SgMaskFraction,
     SgPut,
     SgRaiseBright,
@@ -338,7 +339,7 @@ class TestTheCheckLooksInside:
 
     def test_an_inner_check_on_incomplete_knowledge_reports_instead_of_raising(self) -> None:
         # a types-only node ahead of the subgraph: what reaches the inside is not known by name
-        graph = FlowGraph(flow={"mask": Threshold(low_level=0.5), "stats": Subgraph(steps={"twice": SgDoubled()})})
+        graph = FlowGraph(flow={"mask": SgMaskByType(), "stats": Subgraph(steps={"twice": SgDoubled()})})
         report = Tracer(graph).check(demo_record())
         by_node = {row["node"]: row for row in report}
         assert by_node["stats/twice"]["complete"] is False

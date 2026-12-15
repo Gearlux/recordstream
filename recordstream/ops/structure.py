@@ -15,6 +15,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
 from confluid import configurable, output
 
 from recordstream.items import Boxes, Label, Record, item_value
+from recordstream.matching import ANY_TYPE
 from recordstream.record_id import box_region, derive
 from recordstream.transform import ExpandTransform
 
@@ -52,6 +53,11 @@ class RenameField:
     def __init__(self, src: str = "", dst: str = "") -> None:
         self.src = src
         self.dst = dst
+
+    @property
+    def produces(self) -> Dict[str, str]:
+        """The entry written: the new key, whatever it holds."""
+        return {self.dst: ANY_TYPE} if self.dst else {}
 
     def __call__(self, record: Record) -> Record:
         if not self.src or not self.dst:
@@ -96,6 +102,11 @@ class CopyField:
     def __init__(self, src: str = "", dst: str = "") -> None:
         self.src = src
         self.dst = dst
+
+    @property
+    def produces(self) -> Dict[str, str]:
+        """The entry written: the copy, whatever it holds."""
+        return {self.dst: ANY_TYPE} if self.dst else {}
 
     def __call__(self, record: Record) -> Record:
         if not self.src or not self.dst:
@@ -218,6 +229,11 @@ class PutField:
         # `Any` because the whole point is accepting whatever produces the value -- a number,
         # a producer node, a model output. Naming a type would exclude the next source.
         self.value = value
+
+    @property
+    def produces(self) -> Dict[str, str]:
+        """The entry written: the value, as a ``Label``."""
+        return {self.key: "Label"} if self.key else {}
 
     def __call__(self, record: Record) -> Record:
         if not self.key:

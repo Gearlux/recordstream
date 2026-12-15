@@ -25,7 +25,7 @@ def test_its_one_record_is_a_picture_with_three_boxes() -> None:
 
 
 def test_it_declares_its_two_entries() -> None:
-    assert ExamplePicture.produces == {"image": Image, "target": Boxes}
+    assert ExamplePicture.produces == {"image": "Image", "target": "Boxes"}
 
 
 def test_a_resize_moves_its_boxes_with_it() -> None:

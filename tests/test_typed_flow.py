@@ -181,7 +181,7 @@ flow:
   masked:  !class:recordstream.ops.numpy.Threshold {low_level: 0.5, from: spec}
   thresh:  !class:recordstream.ops.formula.FormulaOp {formula: "amax(a) * 0.6", field: image, from: spec}
   gated:
-    op: !class:recordstream.ops.numpy.Threshold {output: gated_mask}
+    op: !class:recordstream.ops.numpy.Threshold {keys: {mask: gated_mask}}
     from: spec
     bind:
       low_level: thresh[image]

@@ -55,7 +55,7 @@ class TestRenaming:
 class TestTheNames:
     def test_boxes_without_a_vocabulary_are_named_by_classes(self) -> None:
         record = {"predictions": Boxes(boxes=[[0, 0, 1, 1]], labels=np.array([1]), scores=[0.4])}
-        out = RelabelBoxes(field="predictions", mapping={"dog": "animal"}, classes=["cat", "dog"])(record)
+        out = RelabelBoxes(keys={"target": "predictions"}, mapping={"dog": "animal"}, classes=["cat", "dog"])(record)
         assert out["predictions"].classes == ["animal", "cat"] and out["predictions"].labels == [0]
 
     def test_the_names_may_be_the_mapping_a_box_step_numbered_them_by(self) -> None:
@@ -81,13 +81,15 @@ class TestTheRecord:
         assert record["target"].labels == [0, 1, 2, 3] and len(record["target"].boxes) == 4
 
     def test_a_record_without_the_field_is_refused_unless_missing_is_ok(self) -> None:
-        with pytest.raises(KeyError, match="no field 'target'"):
+        with pytest.raises(ValueError, match="nor another entry of type Boxes"):
             RelabelBoxes()({"image": 1})
         assert RelabelBoxes(missing_ok=True)({"image": 1}) == {"image": 1}
+        other = {"predictions": Boxes(boxes=[[0, 0, 1, 1]], labels=[0], classes=["UND"])}
+        assert RelabelBoxes(missing_ok=True, mapping={"UND": None})(other) == other  # another entry's boxes are not its
 
     def test_an_unknown_unmapped_rule_is_refused(self) -> None:
         with pytest.raises(ValueError, match="unmapped"):
             RelabelBoxes(unmapped="ignore")  # type: ignore[arg-type]
 
     def test_it_builds_with_no_argument(self) -> None:
-        assert RelabelBoxes().mapping == {}
+        assert RelabelBoxes().mapping is None

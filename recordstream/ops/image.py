@@ -19,7 +19,7 @@ need it, so the pure-greyscale path stays matplotlib-free.
 
 import math
 from dataclasses import replace
-from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple, get_args
+from typing import Any, ClassVar, Dict, List, Literal, Optional, Sequence, Tuple, Union, get_args
 
 import numpy as np
 from confluid import configurable
@@ -27,8 +27,10 @@ from loggair import get_logger
 from PIL import Image, ImageDraw
 
 from recordstream._compat import is_torch_tensor
+from recordstream.algorithm import Algorithm, returns
 from recordstream.items import Boxes
 from recordstream.items import Image as ImageItem
+from recordstream.items import Label
 from recordstream.items import Mask as MaskItem
 from recordstream.items import NDArrayItem, Record, is_item, item_data, item_value, with_data
 from recordstream.ops.numpy import entries_to_change
@@ -679,44 +681,30 @@ BoxFormat = Literal["xyxy", "xywh", "cxcywh"]
 
 
 @configurable(category="op", group="image")
-class ConvertToBoxes:
+class ConvertToBoxes(Algorithm):
     """Any common box shape into THE canonical ``Boxes`` item — the boxes counterpart of
     :class:`ConvertToImage` / :class:`ConvertToMask`.
 
-    Reads the entry under ``field`` (or the first box-ish entry when blank): a detection
+    Takes a detection
     dict (``bbox``/``boxes`` rows with ``category``/``label(s)`` and optional scores — the
     HuggingFace ``objects`` layout, seen through a ``Label`` wrapper), a bare ``[N, 4]``
     array, or an existing ``Boxes`` whose rows were stated in another layout. Rows convert
     from ``format`` (``xywh`` = COCO corner+size, ``cxcywh`` = center+size, ``xyxy`` = the
-    identity), scaled up by the image size first when ``normalized``. The result lands under
-    ``output`` as ``Boxes(xyxy, labels, scores, canvas=(H, W), classes)`` — the ONE format
+    identity), scaled up by the image size first when ``normalized``. The result is a
+    ``Boxes(xyxy, labels, scores, canvas=(H, W), classes)`` — the ONE format
     the record model speaks; a consumer wanting another layout (a trainer's normalized
     cxcywh) converts at its own sink/collate, never by storing non-canonical rows here.
 
     Args:
-        field: Record entry holding the raw boxes; blank = the first box-ish entry.
-        output: Entry the canonical ``Boxes`` lands under (the contract's target by default).
         format: The SOURCE row layout. The target is always absolute-pixel xyxy.
         normalized: Rows are in [0, 1] of the image size — scaled up before converting.
         classes: Class-NAME vocabulary the integer labels index into; stamped onto the item
             so annotation surfaces and viewers can name the boxes.
     """
 
-    def __init__(
-        self,
-        field: str = "",
-        output: str = "target",
-        format: BoxFormat = "xyxy",
-        normalized: bool = False,
-        classes: Optional[List[str]] = None,
-    ) -> None:
-        if format not in get_args(BoxFormat):
-            raise ValueError(f"ConvertToBoxes format must be one of {get_args(BoxFormat)}, got {format!r}")
-        self.field = field
-        self.output = output
-        self.format: BoxFormat = format
-        self.normalized = bool(normalized)
-        self.classes = list(classes or [])
+    format: BoxFormat = "xyxy"
+    normalized: bool = False
+    classes: Optional[List[str]] = None
 
     @staticmethod
     def _unwrap(value: Any) -> Any:
@@ -737,24 +725,25 @@ class ConvertToBoxes:
                 return False
         return arr.ndim == 2 and arr.shape[-1] == 4
 
-    def __call__(self, record: Record) -> Record:
-        key = self.field
-        if key:
-            if key not in record or not self._boxish(record[key]):
-                raise ValueError(
-                    f"ConvertToBoxes: entry {key!r} holds no boxes "
-                    f"(a bbox/boxes container, an [N, 4] array, or a Boxes item)"
-                )
-        else:
-            key = next((k for k, v in record.items() if self._boxish(v)), "")
-            if not key:
-                raise ValueError(
-                    "ConvertToBoxes: no box-ish entry in the record "
-                    f"(entries: {sorted(record)}) — name one with 'field'"
-                )
-        raw = self._unwrap(record[key])
+    @returns("target")
+    def compute(self, objects: Union[Boxes, Label, Any], image: Optional[Union[ImageItem, Any]] = None) -> Boxes:
+        """Read the boxes as canonical rows.
+
+        Args:
+            objects: The raw boxes: a ``bbox`` / ``boxes`` container, an ``[N, 4]`` array or a ``Boxes``.
+            image: The picture they lie on; its size is their frame, and the scale of ``normalized`` rows.
+
+        Returns:
+            The boxes, in absolute pixels.
+        """
+        if not self._boxish(objects):
+            raise ValueError(
+                f"ConvertToBoxes: the input 'objects' holds no boxes, but a {type(self._unwrap(objects)).__name__} "
+                "(a bbox/boxes container, an [N, 4] array, or a Boxes item)"
+            )
+        raw = self._unwrap(objects)
         labels = scores = None
-        item_classes = list(self.classes)
+        item_classes = list(self.classes or [])
         if isinstance(raw, dict):
             rows = raw.get("bbox", raw.get("boxes"))
             labels = raw.get("category", raw.get("categories", raw.get("label", raw.get("labels"))))
@@ -767,24 +756,23 @@ class ConvertToBoxes:
         else:
             rows = raw
         arr = np.asarray(rows, dtype=float).reshape(-1, 4)
-        height, width = _record_image_hw(record)
+        height, width = _image_hw(image)
         if self.normalized:
+            if not (height and width):
+                raise ValueError("ConvertToBoxes: normalized boxes need the picture they lie on (the input 'image')")
             arr = arr * np.array([width, height, width, height], dtype=float)
         if self.format == "xywh":
             arr = np.stack([arr[:, 0], arr[:, 1], arr[:, 0] + arr[:, 2], arr[:, 1] + arr[:, 3]], axis=1)
         elif self.format == "cxcywh":
             half_w, half_h = arr[:, 2] / 2.0, arr[:, 3] / 2.0
             arr = np.stack([arr[:, 0] - half_w, arr[:, 1] - half_h, arr[:, 0] + half_w, arr[:, 1] + half_h], axis=1)
-        return {
-            **record,
-            self.output: Boxes(
-                boxes=arr.tolist(),
-                labels=None if labels is None else list(labels),
-                scores=None if scores is None else list(scores),
-                canvas=(height, width),
-                classes=item_classes or None,
-            ),
-        }
+        return Boxes(
+            boxes=arr.tolist(),
+            labels=None if labels is None else list(labels),
+            scores=None if scores is None else list(scores),
+            canvas=(height, width),
+            classes=item_classes or None,
+        )
 
 
 #: Container shapes :class:`ConvertFromBoxes` writes — the HF ``objects`` dict, or bare rows.
@@ -792,7 +780,7 @@ BoxContainer = Literal["objects", "array"]
 
 
 @configurable(category="op", group="image")
-class ConvertFromBoxes:
+class ConvertFromBoxes(Algorithm):
     """The INVERSE of :class:`ConvertToBoxes`: canonical ``Boxes`` back into a source's layout.
 
     What a SINK round trip needs — annotations reviewed in the one canonical format go back
@@ -802,56 +790,46 @@ class ConvertFromBoxes:
     ``bbox`` + ``category`` (+ ``score`` when the item carries scores), ``array`` = rows only.
 
     Args:
-        field: Record entry holding the canonical ``Boxes`` (the contract's target).
-        output: Entry the converted value lands under (the source's own key).
         format: The OUTPUT row layout.
-        normalized: Write rows in [0, 1] of the item's canvas (else the record's image size).
+        normalized: Write rows in [0, 1] of the item's canvas (else the picture's size).
         container: The wrapper around the rows.
     """
 
-    def __init__(
-        self,
-        field: str = "target",
-        output: str = "class",
-        format: BoxFormat = "xyxy",
-        normalized: bool = False,
-        container: BoxContainer = "objects",
-    ) -> None:
-        if format not in get_args(BoxFormat):
-            raise ValueError(f"ConvertFromBoxes format must be one of {get_args(BoxFormat)}, got {format!r}")
-        if container not in get_args(BoxContainer):
-            raise ValueError(f"ConvertFromBoxes container must be one of {get_args(BoxContainer)}, got {container!r}")
-        self.field = field
-        self.output = output
-        self.format: BoxFormat = format
-        self.normalized = bool(normalized)
-        self.container: BoxContainer = container
+    format: BoxFormat = "xyxy"
+    normalized: bool = False
+    container: BoxContainer = "objects"
 
-    def __call__(self, record: Record) -> Record:
-        item = record.get(self.field)
-        if item is None or not hasattr(item, "boxes"):
-            raise ValueError(
-                f"ConvertFromBoxes: entry {self.field!r} holds no Boxes item "
-                f"(entries: {sorted(record)}) — point 'field' at the canonical boxes"
-            )
-        arr = np.asarray(item.boxes, dtype=float).reshape(-1, 4)
+    @returns("objects")
+    def compute(self, target: Boxes, image: Optional[Union[ImageItem, Any]] = None) -> Any:
+        """Write the boxes in the source's layout.
+
+        Args:
+            target: The canonical boxes.
+            image: The picture they lie on: the scale of ``normalized`` rows where the boxes name no canvas.
+
+        Returns:
+            The container, or the bare rows.
+        """
+        arr = np.asarray(target.boxes, dtype=float).reshape(-1, 4)
         if self.format == "xywh":
             arr = np.stack([arr[:, 0], arr[:, 1], arr[:, 2] - arr[:, 0], arr[:, 3] - arr[:, 1]], axis=1)
         elif self.format == "cxcywh":
             width, height = arr[:, 2] - arr[:, 0], arr[:, 3] - arr[:, 1]
             arr = np.stack([arr[:, 0] + width / 2.0, arr[:, 1] + height / 2.0, width, height], axis=1)
         if self.normalized:
-            frame = getattr(item, "canvas", None) or _record_image_hw(record)
+            frame = target.canvas or _image_hw(image)
+            if not all(frame):
+                raise ValueError("ConvertFromBoxes: normalized rows need the boxes' canvas or the input 'image'")
             arr = arr / np.array([frame[1], frame[0], frame[1], frame[0]], dtype=float)
         rows = [[float(v) for v in row] for row in arr]
         if self.container == "array":
-            return {**record, self.output: rows}
+            return rows
         objects: Dict[str, Any] = {"bbox": rows}
-        if getattr(item, "labels", None) is not None:
-            objects["category"] = [int(v) if float(v).is_integer() else v for v in np.asarray(item.labels).tolist()]
-        if getattr(item, "scores", None) is not None:
-            objects["score"] = [float(v) for v in np.asarray(item.scores).tolist()]
-        return {**record, self.output: objects}
+        if target.labels is not None:
+            objects["category"] = [int(v) if float(v).is_integer() else v for v in np.asarray(target.labels).tolist()]
+        if target.scores is not None:
+            objects["score"] = [float(v) for v in np.asarray(target.scores).tolist()]
+        return objects
 
 
 def box_iou(a: Any, b: Any) -> np.ndarray:
@@ -930,16 +908,17 @@ def size_bucket(box: Any, thresholds: "Tuple[float, float]" = (1024.0, 9216.0)) 
     return "large"
 
 
-def _record_image_hw(record: Record) -> "Tuple[int, int]":
-    """The record's image (H, W) — the boxes' reference frame and the normalized scale."""
-    for value in record.values():
-        arr = np.asarray(value) if not hasattr(value, "shape") else value
-        shape = tuple(getattr(arr, "shape", ()))
-        if len(shape) >= 2 and not hasattr(value, "boxes"):
-            if len(shape) == 3 and shape[0] in (1, 3) and shape[-1] not in (1, 3):
-                return int(shape[1]), int(shape[2])
-            return int(shape[0]), int(shape[1])
-    return (0, 0)
+def _image_hw(image: Any) -> "Tuple[int, int]":
+    """A picture's (H, W) — its boxes' reference frame and the normalized scale; ``(0, 0)`` without one."""
+    if image is None:
+        return (0, 0)
+    arr = image if hasattr(image, "shape") else np.asarray(image)
+    shape = tuple(arr.shape)
+    if len(shape) < 2:
+        return (0, 0)
+    if len(shape) == 3 and shape[0] in (1, 3) and shape[-1] not in (1, 3):
+        return int(shape[1]), int(shape[2])
+    return int(shape[0]), int(shape[1])
 
 
 @configurable(category="op", group="image")
@@ -1046,12 +1025,8 @@ class ConvertMode(Transform):
 
 
 @configurable(category="op", group="image")
-class ConvertToImage(Transform):
-    """An array-bearing field → an ``Image`` item.
-
-    Reads an array-bearing field from the record and writes a fresh
-    :class:`~recordstream.Image` item (HWC ``uint8`` RGB) under ``output`` (it is the
-    pipeline's working image). Any other field passes through untouched.
+class ConvertToImage(Algorithm):
+    """An array → an ``Image`` item (HWC ``uint8`` RGB), the pipeline's working image.
 
     Rendering is byte-identical to the legacy op — it reuses the SAME
     :func:`value_to_image` core (:func:`_render_rgb` → optional flip → resize): a 2-D map is
@@ -1081,62 +1056,22 @@ class ConvertToImage(Transform):
         height: Output height in pixels; ``None`` keeps the source's height, ``0`` follows ``width`` (aspect kept).
         max_size: When ``width`` and ``height`` are both ``0``, bound the longest side to this many pixels.
         flip_vertical: Mirror the image top-to-bottom (e.g. spectrogram row 0 = f_min → display f_max at the top).
-        field: Name of the source field to render; blank (default) picks the first array-bearing item in the record.
-        output: Name of the key the ``Image`` item is written to (added if new).
         vmin: The value that becomes black; ``None`` (default) = the array's own finite minimum.
         vmax: The value that becomes white; ``None`` (default) = the array's own finite maximum. Given
             together, they pin the grey scale across records (a surface a step before already put
             on a chosen scale, ``0..1``, is not stretched again); values outside are clamped.
     """
 
-    handles = (NDArrayItem,)
-    consumes = (NDArrayItem,)
-    produces = (ImageItem,)
+    colormap: Colormap = "gray"
+    width: Optional[int] = 0
+    height: Optional[int] = 0
+    max_size: int = 512
+    flip_vertical: bool = False
+    vmin: Optional[float] = None
+    vmax: Optional[float] = None
 
-    def __init__(
-        self,
-        colormap: Colormap = "gray",
-        width: Optional[int] = 0,
-        height: Optional[int] = 0,
-        max_size: int = 512,
-        flip_vertical: bool = False,
-        field: str = "",
-        output: str = "image",
-        vmin: Optional[float] = None,
-        vmax: Optional[float] = None,
-    ) -> None:
-        super().__init__()
-        if (width is None) != (height is None) and (width == 0 or height == 0):
-            raise ValueError(
-                f"ConvertToImage: width={width!r}, height={height!r} — one side is kept (None) and the other asked "
-                f"to follow it (0), which has nothing to follow; give the 0 side a size or set it to None too."
-            )
-        if vmin is not None and vmax is not None and float(vmax) <= float(vmin):
-            raise ValueError(f"ConvertToImage: vmax must be above vmin; got vmin={vmin!r}, vmax={vmax!r}")
-        self.colormap: Colormap = colormap
-        self.vmin = None if vmin is None else float(vmin)
-        self.vmax = None if vmax is None else float(vmax)
-        self.width = None if width is None else int(width)
-        self.height = None if height is None else int(height)
-        self.max_size = int(max_size)
-        self.flip_vertical = bool(flip_vertical)
-        self.field = field
-        self.output = output
-        # Private, so it stays out of the config surface (it is not a knob) — see
-        # `_warn_if_it_desyncs_boxes`, which reports the configuration once, not per record.
-        self._warned_about_boxes = False
-
-    def _find_source(self, record: Record) -> Any:
-        """Resolve the payload to render (``self.field`` or the first array-bearing item)."""
-        if self.field:
-            if self.field not in record:
-                raise ValueError(f"ConvertToImage: field {self.field!r} not in record (keys: {list(record)})")
-            return item_data(record[self.field])
-        for _key, item in record.items():
-            arr = _coerce_to_ndarray(item_data(item))
-            if arr is not None and arr.ndim in (2, 3):
-                return item_data(item)
-        raise ValueError(f"ConvertToImage: no array-bearing field in record (keys: {list(record)})")
+    # No setting: whether `_warn_if_it_desyncs_boxes` spoke — it reports the configuration once, not per record.
+    _warned_about_boxes: ClassVar[bool] = False
 
     def _warn_if_it_desyncs_boxes(self, record: Record, before: Tuple[int, int], after: Tuple[int, int]) -> None:
         """Warn ONCE when this op resized the pixels of a record whose boxes describe them.
@@ -1157,7 +1092,7 @@ class ConvertToImage(Transform):
         keys = [key for key, value in record.items() if isinstance(value, Boxes)]
         if not keys:
             return
-        self._warned_about_boxes = True
+        setattr(self, "_warned_about_boxes", True)
         logger.warning(
             f"ConvertToImage resized {before} -> {after} (H, W) on a record whose {keys} "
             f"carries detection boxes — this op moves PIXELS ONLY, so those boxes now describe "
@@ -1172,7 +1107,7 @@ class ConvertToImage(Transform):
         if width is None and height is None:
             return rgb
         if not ((width or 0) > 0 or (height or 0) > 0):
-            return _bound_longest_side(rgb, self.max_size)
+            return _bound_longest_side(rgb, int(self.max_size))
         if width is not None and width > 0 and height is None:
             target = (width, height_px)
         elif height is not None and height > 0 and width is None:
@@ -1186,35 +1121,57 @@ class ConvertToImage(Transform):
             target = (max(1, int(round(width_px * height / height_px))), height)
         return np.array(Image.fromarray(rgb).resize(target, resample=Image.Resampling.BILINEAR))
 
-    def __call__(self, record: Record) -> Record:
-        rgb = _render_rgb(self._find_source(record), self.colormap, self.vmin, self.vmax)
+    def _check(self) -> None:
+        """Refuse settings that contradict each other."""
+        if (self.width is None) != (self.height is None) and (self.width == 0 or self.height == 0):
+            raise ValueError(
+                f"ConvertToImage: width={self.width!r}, height={self.height!r} — one side is kept (None) and the other "
+                f"asked to follow it (0), which has nothing to follow; give the 0 side a size or set it to None too."
+            )
+        if self.vmin is not None and self.vmax is not None and float(self.vmax) <= float(self.vmin):
+            raise ValueError(f"ConvertToImage: vmax must be above vmin; got vmin={self.vmin!r}, vmax={self.vmax!r}")
+
+    @returns("image")
+    def compute(self, array: Union[NDArrayItem, np.ndarray, Any]) -> ImageItem:
+        """Draw the array as a picture.
+
+        Args:
+            array: What to draw: a 2-D map, a picture or a mask.
+
+        Returns:
+            The picture.
+        """
+        self._check()
+        rgb = _render_rgb(item_data(array), self.colormap, self.vmin, self.vmax)
         if self.flip_vertical:
             rgb = rgb[::-1, :, :]
-        out_arr = self._sized(rgb)
-        self._warn_if_it_desyncs_boxes(record, rgb.shape[:2], out_arr.shape[:2])
-        return {**record, self.output: ImageItem(out_arr, layout="HWC")}
+        out = self._sized(rgb)
+        self._resized = (rgb.shape[:2], out.shape[:2])
+        return ImageItem(out, layout="HWC")
+
+    def __call__(self, record: Record) -> Record:
+        out = super().__call__(record)
+        self._warn_if_it_desyncs_boxes(record, *self._resized)
+        return out
 
 
 @configurable(category="op", group="image")
-class ConvertToMask(Transform):
-    """A mask-bearing field → a :class:`~recordstream.Mask` item of per-pixel class ids.
+class ConvertToMask(Algorithm):
+    """A mask-bearing value → a :class:`~recordstream.Mask` item of per-pixel class ids.
 
-    The segmentation counterpart of :class:`ConvertToImage`, and the same shape of op: it reads
-    ONE field and writes a differently-typed item under ``output``, leaving every other key
-    untouched. A segmentation dataset ships its target as a greyscale/paletted PNG whose pixel
-    values ARE the class ids (the Oxford-IIIT Pet trimap, Cityscapes label ids, a VOC
-    segmentation map); this turns that payload into the ``int64`` ``[H, W]`` array every
-    per-pixel loss expects.
+    The segmentation counterpart of :class:`ConvertToImage`. A segmentation dataset ships its target as a
+    greyscale/paletted PNG whose pixel values ARE the class ids (the Oxford-IIIT Pet trimap, Cityscapes label ids, a
+    VOC segmentation map); this turns that payload into the ``int64`` ``[H, W]`` array every per-pixel loss expects.
 
     **It converts and nothing else** — deliberately, because recordstream already owns the rest:
 
     * **remapping** the ids (1-based trimap → 0-based class ids, a Cityscapes id → trainId
-      table) is :class:`~recordstream.ops.formula.FormulaOp` over this op's ``output``
+      table) is :class:`~recordstream.ops.formula.FormulaOp` over the mask
       (``formula: a - 1``) or :class:`~recordstream.ops.target.EncodeTarget`;
     * **resizing / augmenting** it *together with the image* is a bare albumentations transform
       dropped into the same ops list — the engine's op-family dispatch hands it the ``image``
       and ``mask`` keys in ONE call, so a single joint draw moves both and the ``Mask`` type
-      survives the round trip. That is why ``output`` defaults to ``"mask"``: it is
+      survives the round trip. That is why the output is named ``mask``: it is
       albumentations' own key vocabulary, so the very next op in the chain finds it.
 
     ``int64`` is not a knob: a class-id mask is integer by definition, and it is the dtype
@@ -1222,48 +1179,22 @@ class ConvertToMask(Transform):
     Long or Byte, but got Int"*). A library that casts on the way past — albumentations returns
     int32 — is corrected at the model boundary by ``batch_tensor(..., dtype=...)``, where the
     caller names the contract.
-
-    Args:
-        field: Name of the source field to read; blank (default) picks the first array/PIL-bearing item.
-        output: Name of the key the ``Mask`` item is written to (added if new); defaults to ``mask``.
     """
 
-    handles = (NDArrayItem,)
-    consumes = (NDArrayItem,)
-    produces = (MaskItem,)
+    @returns("mask")
+    def compute(self, array: Union[NDArrayItem, np.ndarray, Any]) -> MaskItem:
+        """Read the value as class ids.
 
-    def __init__(self, field: str = "", output: str = "mask") -> None:
-        # Partial / zero-arg: store config only. A missing/unusable field is reported at call time.
-        super().__init__()
-        self.field = field
-        self.output = output
+        A source that does not know a column is a mask hands it over as a :class:`~recordstream.Label` around a PIL
+        image (``HuggingFaceSource`` does, for every metadata column): name its entry with ``keys``.
 
-    def _find_source(self, record: Record) -> Any:
-        """Resolve the payload to convert (``self.field``, else the first array/PIL-bearing item).
+        Args:
+            array: The mask as stored: an array, a tensor or a PIL image, a label around one included.
 
-        The "array or PIL" rule is :class:`~recordstream.ops.torch.ToTensor`'s, not a third
-        spelling: a mask arrives either already decoded (an ndarray) or as the PIL image a
-        source handed over, and both are equally normal.
-
-        Unwrapping goes through :func:`~recordstream.item_value` rather than
-        :func:`~recordstream.item_data`, and the difference is load-bearing here: a source that
-        does not know a column is a mask hands it over as a :class:`~recordstream.Label` (this
-        is what ``HuggingFaceSource`` does for every metadata column), whose payload slot is
-        ``value``, not ``data`` — ``item_data`` would return the ``Label`` itself and the PIL
-        image inside it would never be found.
+        Returns:
+            The class ids, ``[H, W]``.
         """
-        if self.field:
-            if self.field not in record:
-                raise ValueError(f"ConvertToMask: field {self.field!r} not in record (keys: {list(record)})")
-            return item_value(record[self.field])
-        for _key, item in record.items():
-            data = item_value(item)
-            if isinstance(data, np.ndarray) or is_torch_tensor(data) or hasattr(data, "convert"):
-                return data
-        raise ValueError(f"ConvertToMask: no array/PIL-bearing field in record (keys: {list(record)})")
-
-    def __call__(self, record: Record) -> Record:
-        value = self._find_source(record)
+        value = item_value(array)
         if hasattr(value, "convert"):  # a PIL image — an L / P mode plane is already the id map
             value = np.asarray(value)
         elif is_torch_tensor(value):
@@ -1279,11 +1210,11 @@ class ConvertToMask(Transform):
                 f"ConvertToMask: expected a 2-D [H, W] class-id map, got shape {tuple(np.shape(value))}. "
                 "An RGB-encoded mask needs a channel/palette decode first (e.g. select_channel)."
             )
-        return {**record, self.output: MaskItem(arr.astype(np.int64))}
+        return MaskItem(arr.astype(np.int64))
 
 
 @configurable(category="op", group="image")
-class PadImage(Transform):
+class PadImage(Algorithm):
     """Pad a picture to a fixed size with one value — rows added at the bottom, columns at the right.
 
     A picture made of a capture shorter than the picture's time span is padded where the capture ENDS: the added rows
@@ -1298,55 +1229,46 @@ class PadImage(Transform):
         height: The picture's height after the pad, in pixels; 0 keeps the height.
         width: The picture's width after the pad, in pixels; 0 keeps the width.
         value: The value of every added pixel, in the picture's own scale (0 is black for uint8 and [0, 1] pictures).
-        input_key: Record key of the picture (an ``Image`` or an array, HWC or 2-D).
-        target_key: Record key of its ``Boxes``; a record without one is padded alone.
     """
 
-    handles = (ImageItem,)
+    height: int = 0
+    width: int = 0
+    value: float = 0.0
 
-    def __init__(
-        self,
-        height: int = 0,
-        width: int = 0,
-        value: float = 0.0,
-        input_key: str = "image",
-        target_key: str = "target",
-    ) -> None:
-        super().__init__()
-        if int(height) < 0 or int(width) < 0:
+    @returns("image", "target")
+    def compute(
+        self, image: Union[ImageItem, Any], target: Optional[Union[Boxes, Any]] = None
+    ) -> Tuple[Union[ImageItem, Any], Optional[Union[Boxes, Any]]]:
+        """Pad the picture and restate its boxes in the new size.
+
+        Args:
+            image: The picture (an ``Image`` or an array, HWC or 2-D).
+            target: Its boxes; a record without them is padded alone.
+
+        Returns:
+            image: The padded picture.
+            target: The same boxes, on the new canvas.
+        """
+        if self.height < 0 or self.width < 0:
             raise ValueError(
-                f"PadImage: height and width are sizes in pixels (0 keeps an axis); got {height} x {width}"
+                f"PadImage: height and width are sizes in pixels (0 keeps an axis); got {self.height} x {self.width}"
             )
-        self.height = int(height)
-        self.width = int(width)
-        self.value = float(value)
-        self.input_key = str(input_key)
-        self.target_key = str(target_key)
-
-    def __call__(self, record: Record) -> Record:
-        if self.input_key not in record:
-            raise ValueError(f"PadImage: no {self.input_key!r} in the record (keys: {list(record)})")
-        item = record[self.input_key]
-        if isinstance(item, ImageItem) and getattr(item, "layout", "HWC") == "CHW":
+        if isinstance(image, ImageItem) and getattr(image, "layout", "HWC") == "CHW":
             raise ValueError("PadImage: a CHW picture — pad it before it is tensorized (HWC or 2-D)")
-        pixels = np.asarray(item_data(item))
+        pixels = np.asarray(item_data(image))
         rows, columns = int(pixels.shape[0]), int(pixels.shape[1])
         height = self.height or rows
         width = self.width or columns
         if rows > height or columns > width:
             raise ValueError(
-                f"PadImage: the picture at {self.input_key!r} is {rows} x {columns} (height x width), larger than the "
-                f"{height} x {width} it is padded to — a pad never cuts"
+                f"PadImage: the picture is {rows} x {columns} (height x width), larger than the {height} x {width} it "
+                f"is padded to — a pad never cuts"
             )
-        out = dict(record)
         if (rows, columns) != (height, width):
             padded = np.full((height, width) + pixels.shape[2:], self.value, dtype=pixels.dtype)
             padded[:rows, :columns] = pixels
-            out[self.input_key] = with_data(item, padded) if isinstance(item, NDArrayItem) else padded
-        target = record.get(self.target_key)
-        if isinstance(target, Boxes):
-            out[self.target_key] = replace(target, canvas=(height, width))
-        return out
+            image = with_data(image, padded) if isinstance(image, NDArrayItem) else padded
+        return image, replace(target, canvas=(height, width)) if isinstance(target, Boxes) else target
 
 
 #: How :class:`StitchImages` lays its panels out.
@@ -1392,8 +1314,6 @@ class StitchImages(Transform):
     """
 
     handles = (ImageItem,)
-    consumes = (ImageItem,)
-    produces = (ImageItem,)
 
     def __init__(
         self,
@@ -1415,6 +1335,11 @@ class StitchImages(Transform):
         self.title_color = title_color
         self.font_size = int(font_size)
         self.output = output
+
+    @property
+    def produces(self) -> Dict[str, str]:  # type: ignore[override]  # by entry name, where a Transform says types
+        """The entry written: the stitched picture."""
+        return {self.output: "Image"}
 
     def _check(self) -> List[str]:
         """The fields to lay out — every setting refused here, when the op first runs (built as ``Cls()``)."""

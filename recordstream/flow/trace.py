@@ -54,6 +54,7 @@ inside with what reaches the subgraph and the flags raised before it, which the 
 """
 
 import math
+import numbers
 import time
 from copy import deepcopy
 from dataclasses import dataclass, field, fields, is_dataclass
@@ -65,6 +66,7 @@ from typing import (
     FrozenSet,
     List,
     Literal,
+    Mapping,
     NamedTuple,
     Optional,
     Sequence,
@@ -91,8 +93,9 @@ from recordstream.flow.steps import (
     _is_subgraph,
     _open_subgraph,
 )
-from recordstream.items import Boxes, NDArrayItem, Record, is_item
-from recordstream.ops.contract import ChainContractError, check_chain
+from recordstream.items import Boxes, NDArrayItem, Record, is_item, item_types
+from recordstream.matching import ANY_TYPE, NUMBER, EntryMatch
+from recordstream.ops.contract import ChainContractError, check_chain, makes_type, match_entries
 
 if TYPE_CHECKING:  # the annotation only — a module-level import of core.stream would invert the core -> flow layering
     from recordstream.core.stream import Stream
@@ -224,6 +227,16 @@ def _declared_entries(op: Op, name: str) -> Optional[Union[Dict[str, str], List[
     if isinstance(value, (tuple, list)) and value:
         return [getattr(kind, "__name__", str(kind)) for kind in value]
     return None
+
+
+def _type_of(value: Any) -> str:  # any record value
+    """The type's name a seed's value is matched by (:func:`recordstream.matching.fits_type`)."""
+    item = next((klass.__name__ for klass in type(value).__mro__ if klass in item_types()), None)
+    if item is not None:
+        return item
+    if isinstance(value, (bool, np.bool_, str)):
+        return "bool" if not isinstance(value, str) else "str"
+    return NUMBER if isinstance(value, numbers.Number) else ANY_TYPE
 
 
 def _parameter_names(op: Op) -> Tuple[str, ...]:
@@ -482,7 +495,9 @@ class Tracer:
 
     # -- the static check -------------------------------------------------------------------------
 
-    def check(self, seed: Record) -> List[Dict[str, Any]]:
+    def check(
+        self, seed: Optional[Record] = None, *, provided: Optional[Mapping[str, str]] = None
+    ) -> List[Dict[str, Any]]:
         """Refuse an unmet need BEFORE anything runs; one JSON row per node, in schedule order.
 
         Each node is checked with :func:`check_chain` over the nodes whose records reach it — its
@@ -506,12 +521,18 @@ class Tracer:
         Row: ``{node, op, available, consumes, produces, complete, verdict}`` plus ``note`` (why a
         node is unverifiable) or ``error`` (the refusal); an inner node's row carries ``parent`` and a
         subgraph's row ``inner`` (its inner nodes).
-        """
-        provided: Optional[FrozenSet[str]] = frozenset(str(key) for key in seed) if isinstance(seed, dict) else None
-        return self._check(provided, frozenset(), provided is not None)
 
-    def _check(self, provided: Optional[FrozenSet[str]], raised: FrozenSet[str], known: bool) -> List[Dict[str, Any]]:
-        """:meth:`check` over what reaches this graph: ``provided`` entries (``None`` = unknown), the flags
+        Args:
+            seed: The record the run would start from. One that is no mapping says nothing about its entries.
+            provided: Instead of a seed, its entries with their types' names — for a check with no record at hand.
+        """
+        if provided is None and isinstance(seed, dict):
+            provided = {str(key): _type_of(value) for key, value in seed.items()}
+        return self._check(None if provided is None else dict(provided), frozenset(), provided is not None)
+
+    def _check(self, provided: Optional[Dict[str, str]], raised: FrozenSet[str], known: bool) -> List[Dict[str, Any]]:
+        """:meth:`check` over what reaches this graph: ``provided`` entries, each with its
+        type's name (``None`` = unknown), the flags
         ``raised`` before it, and whether that much is ``known`` completely (a parent's lineage may not be)."""
         plan = self._plan()
         report: List[Dict[str, Any]] = []
@@ -519,21 +540,31 @@ class Tracer:
         # Read once per node, reused by every node downstream: an op's declaration may be a PROPERTY
         # (an Algorithm derives its consumes/produces on each read), and each lineage re-visits it.
         declared: Dict[str, _Declaration] = {}
-        produced: Dict[str, FrozenSet[str]] = {}
+        produced: Dict[str, Dict[str, str]] = {}
+        # What a node finds by the type a node before it makes, under a name that one does not declare.
+        unnamed: Dict[str, Dict[str, str]] = {}
         previous: Optional[str] = None
         for step in plan.steps:
             upstream = _lineage(step, previous, lineage, plan.positions)
             lineage[step.name] = upstream
             declared[step.name] = _declaration(step.op)
-            produced[step.name] = (
-                frozenset(str(key) for key in (getattr(step.op, "produces", None) or {}))
-                if declared[step.name] == "names"
-                else frozenset()
-            )
             with_op = [name for name in upstream if plan.steps[plan.positions[name]].op is not None]
             by_name = [plan.steps[plan.positions[name]].op for name in with_op if declared[name] != "types"]
             complete = known and len(by_name) == len(with_op)
-            available = set(provided or ()).union(*(produced[name] for name in with_op))
+            available = dict(provided or {})
+            for name in sorted(with_op, key=plan.positions.__getitem__):
+                available.update(produced[name])
+            found = match_entries(step.op, available) if declared[step.name] == "names" else EntryMatch({}, {})
+            produced[step.name] = found.writes
+            makers = [plan.steps[plan.positions[name]].op for name in with_op if declared[name] == "types"]
+            unnamed[step.name] = {
+                entry: kind
+                for entry, kind in found.missing.items()
+                if callable(getattr(step.op, "match_entries", None)) and any(makes_type(op, kind) for op in makers)
+            }
+            given = dict(provided or {})
+            for name in [*with_op, step.name]:
+                given.update(unnamed[name])
             verdict: Verdict = "ok"
             row: Dict[str, Any] = {
                 "node": step.name,
@@ -553,9 +584,7 @@ class Tracer:
                 )
             elif step.op is not None:
                 try:
-                    check_chain(
-                        [*by_name, step.op], provided=provided or (), raised=raised, where=self._locate(step.name)
-                    )
+                    check_chain([*by_name, step.op], provided=given, raised=raised, where=self._locate(step.name))
                 except ChainContractError as error:
                     if complete:
                         row["verdict"] = "refused"
@@ -564,13 +593,25 @@ class Tracer:
                     else:
                         row["verdict"] = "unverifiable"
                         row["note"] = str(error)
+                if unnamed[step.name] and row["verdict"] == "ok":
+                    row["verdict"] = "unverifiable"
+                    row["note"] = (
+                        f"{type(step.op).__name__} finds {', '.join(map(repr, unnamed[step.name]))} by its type, which "
+                        "a node before it makes without declaring the entry — the run shows which one it read"
+                    )
+                if found.undecided and row["verdict"] == "ok":
+                    row["verdict"] = "unverifiable"
+                    row["note"] = (
+                        f"{type(step.op).__name__} finds {', '.join(map(repr, found.undecided))} by its type, and "
+                        "what an entry before it holds is not declared — the run shows which one it read"
+                    )
             child = self._child(step.name)
             inner_rows: List[Dict[str, Any]] = []
             if child is not None:
                 row["inner"] = [f"{step.name}{SUBGRAPH_SEPARATOR}{name}" for name in child._plan().names]
                 before = raised.union(str(flag) for op in by_name for flag in (getattr(op, "flags", None) or ()))
                 try:
-                    child._check(frozenset(available) if provided is not None else None, frozenset(before), complete)
+                    child._check(available if provided is not None else None, frozenset(before), complete)
                 except ChainContractError:
                     # the inside names the node that needs it — that refusal is the one raised
                     self._report = [*report, row, *_nested_rows(step.name, child._report)]

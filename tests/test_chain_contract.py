@@ -88,6 +88,13 @@ class TestAWellFormedChainPasses:
 
 
 class TestAnUnsatisfiableChainIsRefused:
+    def test_an_op_is_never_told_to_move_before_itself(self) -> None:
+        from recordstream.ops.numpy import ConnectedComponents, OpenMask
+
+        chain = [OpenMask(keys={"mask": "lit", "opened": "lit"}), ConnectedComponents()]
+        with pytest.raises(ChainContractError, match="'lit', which nothing before it produces — the chain has image"):
+            check_chain(chain, provided={"image": "Image"})
+
     def test_a_need_nothing_produces_names_the_node_and_the_key(self) -> None:
         with pytest.raises(ChainContractError) as exc:
             check_chain([Classify()], provided={"signal"})

@@ -19,7 +19,7 @@ A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record m
 
 | area | modules (`recordstream/`) |
 |---|---|
-| data model | `items.py`, `io.py` (the codec), `dispatch.py`, `transform.py` (`Transform`, `Pipeline`), `algorithm.py`, `frames.py`, `quantity.py`, `exceptions.py`, `_compat.py` |
+| data model | `items.py`, `io.py` (the codec), `dispatch.py`, `transform.py` (`Transform`, `Pipeline`), `algorithm.py`, `matching.py` (which entry an input reads), `frames.py`, `quantity.py`, `exceptions.py`, `_compat.py` |
 | engine | `core/` (`families` → `mapstyle` → `wrappers` → `stream`), `flow/` (`steps` → `parse` → `execute` → `graph`; `subgraph`, `trace`, `picture`; a graph's settings file: `settings`, `yamltext`, `classes`; its model and edits: `document`; a graph on one record: `session`), `compute.py` (kernels, backends, tracks) |
 | ops | `ops/`: `numpy`, `image`, `torch`, `target`, `structure`, `formula`, `formats` (`ReadFile`), `contract`, `predict`, `sink`, `debug`, `crop` (`RandomCropDetection`), `flip` (`FlipDetection`), `keep_where` (`KeepWhere`), `augmentations` (the albumentations transforms registered as augmentation steps); composing: `configure`, `enable`, `random_apply`, `parallel`, `derive` |
 | sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `where`, `interleaved`, `random_order`, `ordered`, `repeat`, `identified`, `picked`, `piece` (`PieceSource`), `selected`, `tagged`, `example` (`ExamplePicture`); `draws.py`; `formats.py` (the file-format registry) |
@@ -106,9 +106,13 @@ Each is a record of `docs/architecture.md`, by number.
 
 - **Three shapes:** `Transform` + `@Op.kernel(ItemType)` for "every value of a type" (params drawn once per
   record); `Algorithm` for a new op that reads and writes named entries (§21); a bare library transform, as-is.
-- **`Algorithm` (`tests/test_algorithm.py`):** never write `__init__`; outputs are read-only and `compute()` returns
-  them; inputs are found by name, so a pipeline with another name sets `keys` or adds a `RenameField`; `replaces`
-  is declared in the class; `run()` works on a shallow copy; slots are field specifiers, not annotation markers.
+- **`Algorithm` (`tests/test_algorithm.py`):** settings are typed fields, inputs the arguments of `compute`, outputs
+  its return value, named by `@returns(...)` (a tuple for several); never write `__init__`; outputs are read-only. `keys` pins an
+  entry where the name or the type would find another. A setting the class does not declare is refused where the
+  graph is loaded, never ignored. An input whose default entry another step writes has that entry's name (`CutScores`
+  reads `predict`, what `ModelPredict` writes): found by type alone it would take the first `Boxes`, the truth.
+- **A step whose entry names are settings** (`RenameField`, `PutField`, `StitchImages`, `ModelPredict`) says what it
+  writes in a `produces` property (`tests/test_declared_entries.py`); it declares no read a source may not have said.
 - **Libraries run as-is through `core.families._apply_op`**, never an adapter class. A new library is one
   `register_op_family(name, matcher, invoker)` with module-level functions (spawn workers re-register them) that
   match by MRO name without importing (`tests/test_op_families.py`).
@@ -126,7 +130,7 @@ Each is a record of `docs/architecture.md`, by number.
   and `ensure_materialized` guard different fork crashes; a forking consumer needs both.
 - **Conversions convert only (§20):** `ToTensor` changes neither range, layout nor type — `Scale`, `ConvertMode`,
   `ToType` before it do, on the entries `ops.numpy.entries_to_change` picks (blank `field` = every `Image`, never a
-  `Mask`); `Scale` gets no data-driven default. `ConvertToMask` writes an `int64 [H, W] Mask` under `output="mask"`,
+  `Mask`); `Scale` gets no data-driven default. `ConvertToMask` writes an `int64 [H, W] Mask` as `mask`,
   has no `offset` / `mapping` / `dtype` knob (`FormulaOp`, `EncodeTarget`, `batch_tensor(dtype=)` do those) and
   refuses an RGB mask (`tests/test_scale_and_to_type.py`, `tests/test_convert_mode.py`,
   `tests/test_typed_target_ops.py::TestToTensor`, `tests/test_convert_to_mask.py`).
@@ -142,7 +146,7 @@ Each is a record of `docs/architecture.md`, by number.
 - **A knob a front end must set is a declared, defaulted, `Args:`-documented constructor parameter (§6)**, never an
   undeclared attribute; a derived value is declared too (`None` derives). `Enable` is the reference
   (`tests/test_enable.py::TestIntrospectionContract`). Every node-facing class documents each `__init__` param on
-  one line of an `Args:` block; an `Algorithm` gets it from `doc=` (`tests/test_node_docs.py`).
+  one line of an `Args:` block; an `Algorithm`'s inputs have it in `compute`'s `Args:` (`tests/test_node_docs.py`).
 - **Every `@configurable` here builds as `Cls()`**, stricter than the workspace rule: an op validates in `__call__`,
   a view source in a cached property, storage in `.open()` (`tests/test_lazy_construction.py`).
 - A `source:` slot holding a deferred marker (`_partial_: true`, a hand-built `PartialClass`) raises with guidance
@@ -600,7 +604,8 @@ Usage: [`docs/views.md`](docs/views.md). Say which "view" is meant: a view SOURC
 
 - The layout is `typedrecord-v1` with no legacy read path. Only shape-generic, parameter-free collates register. A
   `source:` slot holding a deferred marker raises and is never flowed.
-- An `Algorithm`'s inputs are found by name only, `replaces` is declared in the class, `ToTensor` converts only.
+- An `Algorithm`'s input is found by its name, else — a required number or item — by its type, by ONE function for the
+  run and every check (`matching.match_inputs`); an output named like an input replaces it. `ToTensor` converts only.
 - `HuggingFaceSource.produces` keeps `image` / `class` whatever the dataset calls its columns.
 - A graph root's slot the host answers itself is `optional`, a record entry `optional_records`.
 - A `Grid`'s unit is in the value, never a `unit` knob; a graph takes one as a `Quantity`.

@@ -23,7 +23,7 @@ Because the parameters are sampled once and shared, an op that handles several t
 Two smaller shapes round it out:
 
 - **A plain function** becomes an op via `as_transform(fn, handles=(Image,), field="image")` — `field=` pins the op to one named key (still type-gated).
-- **A type-changing op** — read one key, write a differently-typed item (`Threshold`: array → `Mask`, `ConvertToImage`: array → `Image`, `ConnectedComponents`: `Mask` → `Boxes`) — subclasses `Transform` and overrides `__call__` instead of registering a same-type kernel.
+- **A type-changing op** — read one key, write a differently-typed item (`Threshold`: array → `Mask`, `ConvertToImage`: array → `Image`) — is an [`Algorithm`](algorithm.md): its settings are fields, what it reads are the arguments of `compute`, what it gives is the return value.
 
 Bare library transforms (torchvision `transforms.v2` walking the dict natively, albumentations dispatching by keyword name) drop straight into any ops list **as-is** — the engine's op-family dispatch invokes each one the way its own library expects. See [record-model.md](record-model.md#mixing-libraries--as-is-no-adapters) and [augmentation.md](augmentation.md).
 

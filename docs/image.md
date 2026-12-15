@@ -11,9 +11,8 @@ op = ConvertToImage(
     width=1024, height=512,  # exact resize when both > 0; None keeps that side as it is; 0 follows the other side
                              # (aspect kept); 0 and 0 (the default) bound the longest side by max_size
     flip_vertical=True,      # e.g. a spectrogram stores row 0 = f_min but display wants f_max on top
-    field="spec",            # source key; blank picks the first array-bearing value
-    output="image",          # key the HWC-uint8 Image item is written to
     vmin=0.0, vmax=1.0,      # pin the grey scale: 0 is black, 1 is white, for every record (None = the array's own min/max)
+    keys={"array": "spec"},  # the entry it reads; without it the first array of the record. The result is `image`
 )
 record = op(record)          # adds record["image"]; the pixel dimensions live in its array shape
 
@@ -95,10 +94,11 @@ conversion pair varies only the OTHER side:
 ```yaml
 ops:
   - !class:recordstream.ops.image.ConvertToBoxes    # any source layout -> the canonical
-    field: class          # a HF `objects` dict (seen through its Label wrapper),
-    format: xywh          # a bare [N, 4] array, or a mis-made Boxes; rows in COCO
-                          # xywh / cxcywh / xyxy, `normalized: true` for [0, 1] rows
+    keys: {objects: class}  # a HF `objects` dict (seen through its Label wrapper), a bare [N, 4] array, or a
+                            # mis-made Boxes; a Label or Boxes is found without it, a bare dict or array is not
+    format: xywh            # rows in COCO xywh / cxcywh / xyxy, `normalized: true` for [0, 1] rows
   - !class:recordstream.ops.image.ConvertFromBoxes  # the canonical -> a sink's layout
+    keys: {objects: class}  # the entry the dataset keeps them under
     format: xywh          # e.g. write reviewed annotations back in the dataset's shape
     container: objects    # {'bbox', 'category', 'score'} — or `array` for rows only
 ```
@@ -125,9 +125,9 @@ their `canvas` becomes the new size, which a writer normalizes them by. Run it a
 | --- | --- |
 | `height`, `width` | the size after the pad, in pixels; `0` keeps that side |
 | `value` | every added pixel, in the picture's own scale |
-| `input_key`, `target_key` | the picture (HWC or 2-D) and its `Boxes` (`image`, `target`); a record without boxes is padded alone |
+| `keys` | the entries, where they are not `image` (HWC or 2-D) and `target` (its `Boxes`): `{image: picture, target: truth}`; a record without boxes is padded alone |
 
-A picture already larger than the size is refused — `PadImage: the picture at 'image' is 3 x 4 (height x width),
+A picture already larger than the size is refused — `PadImage: the picture is 3 x 4 (height x width),
 larger than the 2 x 4 it is padded to — a pad never cuts` — and so is a CHW picture (pad before `ToTensor`).
 
 ## Stitching pictures into one (`StitchImages`)
@@ -160,15 +160,14 @@ over records that carry some pictures and not others stitches what each has. A f
 
 ## Masks (`ConvertToMask`)
 
-The segmentation counterpart, and the same shape of op — read one field, write a differently-typed item under `output`. A segmentation dataset ships its target as a greyscale/paletted PNG whose pixel values *are* the class ids (an Oxford-IIIT Pet trimap, Cityscapes label ids, a VOC segmentation map); this turns that payload into the `int64` `[H, W]` `Mask` every per-pixel loss expects.
+The segmentation counterpart, and the same shape of op — read one value, write a differently-typed item. A segmentation dataset ships its target as a greyscale/paletted PNG whose pixel values *are* the class ids (an Oxford-IIIT Pet trimap, Cityscapes label ids, a VOC segmentation map); this turns that payload into the `int64` `[H, W]` `Mask` every per-pixel loss expects.
 
 ```python
 from recordstream.ops.image import ConvertToMask
 
 op = ConvertToMask(
-    field="segmentation_mask",  # source key; blank picks the first array/PIL-bearing value
-    output="mask",              # key the int64 Mask item is written to
-)
+    keys={"array": "segmentation_mask"},  # the entry it reads; without it the first array of the record
+)                                         # writes the int64 Mask as `mask`
 ```
 
 It converts and **nothing else**, because the rest of the chain is ops that already exist:
@@ -180,11 +179,11 @@ It converts and **nothing else**, because the rest of the chain is ops that alre
 | resize / augment it **together with the image** | a bare `albumentations` transform in the same ops list |
 | drop the source column | `DropField(key="segmentation_mask")` |
 
-That fourth row is why `output` defaults to `"mask"`: it is albumentations' own key vocabulary, so the engine's op-family dispatch hands `image` **and** `mask` to one call — a single joint draw moves both, and the `Mask` type survives the round trip. An image-only transform (`Normalize`) still touches the image alone.
+That fourth row is why it writes `mask`: it is albumentations' own key vocabulary, so the engine's op-family dispatch hands `image` **and** `mask` to one call — a single joint draw moves both, and the `Mask` type survives the round trip. An image-only transform (`Normalize`) still touches the image alone.
 
 ```yaml
 # the target half of a segmentation `preprocess` chain
-- !class:recordstream.ops.image.ConvertToMask {field: segmentation_mask, output: mask}
+- !class:recordstream.ops.image.ConvertToMask {keys: {array: segmentation_mask}}
 - !class:recordstream.ops.formula.FormulaOp   {field: mask, formula: a - 1}
 - !class:recordstream.ops.structure.DropField {key: segmentation_mask}
 - !class:albumentations.Resize                {height: 224, width: 224}   # image AND mask

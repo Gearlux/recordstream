@@ -8,6 +8,7 @@ from confluid import configurable
 from loggair import get_logger
 
 from recordstream._compat import is_torch_tensor
+from recordstream.algorithm import Algorithm, returns
 from recordstream.items import Boxes, Image, Mask, NDArrayItem, Record, item_data, with_data
 from recordstream.transform import Transform
 
@@ -122,14 +123,12 @@ def threshold_array(
 
 
 @configurable(category="op", group="numpy")
-class Threshold(Transform):
+class Threshold(Algorithm):
     """An array-bearing field → a boolean ``Mask`` item.
 
-    Reads the array at ``field`` (blank = the first array-bearing item in the record) and thresholds
-    it into a boolean mask with the bound / comparison / expression math (:func:`threshold_array`),
-    writing a :class:`~recordstream.Mask` item under ``output`` (a threshold mask is an
-    intermediate that a later op — e.g. :class:`ConnectedComponents` — consumes). Any other key
-    passes through untouched.
+    The array is thresholded into a boolean mask with the bound / comparison / expression math
+    (:func:`threshold_array`); the mask is an intermediate that a later op — e.g.
+    :class:`ConnectedComponents` — consumes.
 
     Each bound is a numeric literal or a ``resolve_expression`` string — ``5.5`` / ``"5.5"``
     (literal) or ``"$REF_SNR"`` (environment variable). NOTE: ``{meta_key}`` expressions have no
@@ -142,50 +141,27 @@ class Threshold(Transform):
             ``None`` disables the upper bound.
         low_op: Lower-bound comparison — ``">"`` (strict, default) or ``">="`` (inclusive).
         high_op: Upper-bound comparison — ``"<"`` (strict, default) or ``"<="`` (inclusive).
-        field: Name of the array field to threshold; blank (default) picks the first array-bearing item.
-        output: Name of the key the boolean ``Mask`` item is written to (added if new).
     """
 
-    handles = (NDArrayItem,)
-    consumes = (NDArrayItem,)
-    produces = (Mask,)
+    low_level: Optional[Union[float, int, str]] = None
+    high_level: Optional[Union[float, int, str]] = None
+    low_op: LowComparison = ">"
+    high_op: HighComparison = "<"
 
-    def __init__(
-        self,
-        low_level: Optional[Union[float, int, str]] = None,
-        high_level: Optional[Union[float, int, str]] = None,
-        low_op: LowComparison = ">",
-        high_op: HighComparison = "<",
-        field: str = "",
-        output: str = "mask",
-    ) -> None:
-        super().__init__()
-        self.low_level = low_level
-        self.high_level = high_level
-        self.low_op = low_op
-        self.high_op = high_op
-        self.field = field
-        self.output = output
+    @returns("mask")
+    def compute(self, array: Union[NDArrayItem, np.ndarray, Any]) -> Mask:
+        """Compare every value with the bounds.
 
-    def _find_array(self, record: Record) -> np.ndarray:
-        """Resolve the array to threshold (``self.field`` or the first array-bearing item)."""
-        if self.field:
-            if self.field not in record:
-                raise ValueError(f"Threshold: field {self.field!r} not in record (keys: {list(record)})")
-            data = item_data(record[self.field])
-            if not isinstance(data, np.ndarray):
-                raise TypeError(f"Threshold: field {self.field!r} payload is {type(data).__name__}, expected an array")
-            return data
-        for _key, item in record.items():
-            data = item_data(item)
-            if isinstance(data, np.ndarray):
-                return data
-        raise ValueError(f"Threshold: no array-bearing field in record (keys: {list(record)})")
+        Args:
+            array: The array to threshold.
 
-    def __call__(self, record: Record) -> Record:
-        arr = self._find_array(record)
-        mask = threshold_array(arr, self.low_level, self.high_level, self.low_op, self.high_op)
-        return {**record, self.output: Mask(mask)}
+        Returns:
+            True where the value passes.
+        """
+        data = item_data(array)
+        if not isinstance(data, np.ndarray):
+            raise TypeError(f"Threshold: the input 'array' holds a {type(data).__name__}, expected an array")
+        return Mask(threshold_array(data, self.low_level, self.high_level, self.low_op, self.high_op))
 
 
 def connected_component_boxes(
@@ -274,133 +250,80 @@ def open_cells(mask: np.ndarray, rows: int, cols: int) -> np.ndarray:
 
 
 @configurable(category="op", group="numpy")
-class OpenMask(Transform):
+class OpenMask(Algorithm):
     """A 2-D boolean ``Mask`` → the same mask OPENED by a ``rows`` x ``cols`` rectangle (:func:`open_cells`).
 
     Erosion then dilation: the ``True`` cells a rectangle of that size does not fit inside are dropped — a lone cell a
     threshold lit, a one-pixel stripe — and every shape it does fit keeps its size. ``rows`` runs down the array's first
-    axis, ``cols`` along its second. Requires ``scipy`` (``pip install recordstream[vision]``).
+    axis, ``cols`` along its second. The mask read stays as it was; ``keys: {opened: <its entry>}`` replaces it.
+    Requires ``scipy`` (``pip install recordstream[vision]``).
 
     Args:
         rows: The rectangle's height in cells (the array's first axis); 0 or 1 leaves that axis alone.
         cols: The rectangle's width in cells (the second axis); 0 or 1 leaves that axis alone — both skip the step.
-        field: The record key of the ``Mask`` to open; blank picks the first ``Mask``.
-        output: The record key the opened ``Mask`` is written to; blank (default) replaces ``field``.
     """
 
-    handles = (Mask,)
+    rows: int = 3
+    cols: int = 3
 
-    def __init__(self, rows: int = 3, cols: int = 3, field: str = "", output: str = "") -> None:
-        super().__init__()
-        self.rows = int(rows)
-        self.cols = int(cols)
-        self.field = field
-        self.output = output
+    @returns("opened")
+    def compute(self, mask: Mask) -> Mask:
+        """Open the mask.
 
-    @property
-    def consumes(self) -> Any:  # type: ignore[override]  # a Transform's attribute, per instance: by name when named
-        """The mask it opens — by NAME when ``field`` names it, so a chain declaring its entries by name checks it."""
-        return {self.field: "Mask"} if self.field else (Mask,)
+        Args:
+            mask: The boolean cells to open.
 
-    @property
-    def produces(self) -> Any:  # type: ignore[override]  # the same shape as consumes
-        """The opened mask, under ``output`` (blank: over ``field``)."""
-        return {self.output or self.field: "Mask"} if self.field else (Mask,)
-
-    def __call__(self, record: Record) -> Record:
+        Returns:
+            The cells that stand after the opening.
+        """
         if self.rows < 0 or self.cols < 0:
             raise ValueError(f"OpenMask: rows and cols must be at least 0; got {self.rows} and {self.cols}")
-        key = self.field or next((name for name, item in record.items() if isinstance(item, Mask)), "")
-        if not key or key not in record:
-            raise ValueError(f"OpenMask: no Mask {self.field!r} in the record (keys: {list(record)})")
-        item = record[key]
-        cells = item_data(item)
-        if not isinstance(cells, np.ndarray) or cells.ndim != 2:
-            raise ValueError(f"OpenMask: {key!r} is no 2-D mask (shape {getattr(cells, 'shape', None)})")
-        opened = open_cells(cells, self.rows, self.cols)
-        out = with_data(item, opened) if isinstance(item, Mask) else Mask(opened)
-        return {**record, (self.output or key): out}
+        return with_data(mask, open_cells(_mask_cells("OpenMask", mask), self.rows, self.cols))
 
 
 @configurable(category="op", group="numpy")
-class ConnectedComponents(Transform):
+class ConnectedComponents(Algorithm):
     """A boolean ``Mask`` → a ``Boxes`` item.
 
-    Reads the :class:`~recordstream.Mask` at ``field`` (blank = the first ``Mask`` in the record, else the
-    first array-bearing item) as a 2-D boolean array and labels its connected ``True`` regions into
-    HALF-OPEN pixel xyxy ``(x0, y0, x1, y1)`` tuples via :func:`connected_component_boxes`,
-    writing them as a :class:`~recordstream.Boxes` item under ``output`` with ``canvas`` set to
-    the mask's shape (RAW detections, not model predictions). Any other key passes through.
-
-    Components smaller than ``min_area_bins`` are dropped; ``connectivity`` selects the 4- or
-    8-neighborhood. Requires ``scipy`` (``pip install recordstream[vision]``).
+    Labels the mask's connected ``True`` regions into HALF-OPEN pixel xyxy ``(x0, y0, x1, y1)`` tuples via
+    :func:`connected_component_boxes`; the boxes' ``canvas`` is the mask's shape (RAW detections, not model
+    predictions). Components smaller than ``min_area_bins`` are dropped (:func:`small_component_cells` gives their
+    cells); ``connectivity`` selects the 4- or 8-neighborhood. Requires ``scipy`` (``pip install
+    recordstream[vision]``).
 
     Args:
         min_area_bins: Minimum component area in bins; smaller connected regions are dropped (``>= 1``).
         connectivity: Pixel neighborhood — ``4`` (orthogonal only) or ``8`` (orthogonal + diagonal).
-        field: Name of the ``Mask`` field to label; blank (default) picks the first ``Mask`` (else first array).
-        output: Name of the key the ``Boxes`` item is written to (added if new).
-        dropped_output: Name of the key a ``Mask`` of the cells of the DROPPED components (smaller than
-            ``min_area_bins``, :func:`small_component_cells`) is written to — what a viewer shows as "too small".
-            Blank (default) writes none.
     """
 
-    handles = (Mask,)
-    consumes = (Mask,)
-    produces = (Boxes, Mask)
+    min_area_bins: int = 1
+    connectivity: int = 4
 
-    def __init__(
-        self,
-        min_area_bins: int = 1,
-        connectivity: int = 4,
-        field: str = "",
-        output: str = "boxes",
-        dropped_output: str = "",
-    ) -> None:
-        super().__init__()
-        self.min_area_bins = int(min_area_bins)
-        self.connectivity = int(connectivity)
-        self.field = field
-        self.output = output
-        self.dropped_output = dropped_output
+    @returns("boxes")
+    def compute(self, mask: Mask) -> Boxes:
+        """Box each connected group of cells.
 
-    def _find_mask(self, record: Record) -> np.ndarray:
-        """Resolve the mask to label (``self.field``, else the first ``Mask``, else the first array)."""
-        if self.field:
-            if self.field not in record:
-                raise ValueError(f"ConnectedComponents: field {self.field!r} not in record (keys: {list(record)})")
-            data = item_data(record[self.field])
-        else:
-            data = None
-            for _key, item in record.items():
-                if isinstance(item, Mask):
-                    data = item_data(item)
-                    break
-            if data is None:
-                for _key, item in record.items():
-                    payload = item_data(item)
-                    if isinstance(payload, np.ndarray):
-                        data = payload
-                        break
-            if data is None:
-                raise ValueError(
-                    f"ConnectedComponents: no Mask or array-bearing field in record (keys: {list(record)})"
-                )
-        if not isinstance(data, np.ndarray):
-            raise TypeError(f"ConnectedComponents expects an np.ndarray mask, got {type(data).__name__}")
-        if data.ndim != 2:
-            raise ValueError(f"ConnectedComponents expects a 2-D mask; got shape {data.shape}")
-        return data
+        Args:
+            mask: The boolean cells to group.
 
-    def __call__(self, record: Record) -> Record:
-        mask = self._find_mask(record)
-        boxes = connected_component_boxes(mask, self.min_area_bins, self.connectivity)
+        Returns:
+            One box per group, on the mask's own frame.
+        """
+        cells = _mask_cells("ConnectedComponents", mask)
+        boxes = connected_component_boxes(cells, self.min_area_bins, self.connectivity)
         # canvas is filled in even for an EMPTY box set — a frame check that silently skips
         # exactly the records with nothing to check reports a clean bill for the wrong reason.
-        out = {**record, self.output: Boxes(boxes=list(boxes), canvas=(mask.shape[0], mask.shape[1]))}
-        if self.dropped_output:
-            out[self.dropped_output] = Mask(small_component_cells(mask, self.min_area_bins, self.connectivity))
-        return out
+        return Boxes(boxes=list(boxes), canvas=(cells.shape[0], cells.shape[1]))
+
+
+def _mask_cells(owner: str, mask: Mask) -> np.ndarray:
+    """A mask's cells as a 2-D numpy array, or ``owner``'s refusal naming what it holds instead."""
+    cells = item_data(mask)
+    if not isinstance(cells, np.ndarray):
+        raise TypeError(f"{owner} expects an np.ndarray mask, got {type(cells).__name__}")
+    if cells.ndim != 2:
+        raise ValueError(f"{owner} expects a 2-D mask; got shape {cells.shape}")
+    return cells
 
 
 def entries_to_change(op_name: str, record: Record, field: Optional[str]) -> List[str]:

@@ -188,7 +188,9 @@ class TestAtMostASize:
         )
         assert raster.kind == "values" and (raster.low, raster.high) == (low, high)
         assert np.array_equal(raster.data, resized)
-        paint = ConvertToImage(colormap="viridis", vmin=low, vmax=high, width=None, height=None, field="v", output="o")
+        paint = ConvertToImage(
+            colormap="viridis", vmin=low, vmax=high, width=None, height=None, keys={"array": "v", "image": "o"}
+        )
         assert np.array_equal(raster.rgb("viridis"), np.asarray(paint({"v": resized})["o"]))
 
     def test_a_grey_picture_is_resized_as_grey(self) -> None:

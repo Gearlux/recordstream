@@ -155,7 +155,7 @@ def test_it_builds_with_no_arguments_and_refuses_a_missing_size_when_used() -> N
 
 
 def test_a_record_without_its_picture_is_refused_naming_the_key() -> None:
-    with pytest.raises(ValueError, match=r"RandomCropDetection: no 'image' in the record \(keys: \['target'\]\)"):
+    with pytest.raises(ValueError, match=r"RandomCropDetection needs the input 'image' .* \(it has: target\)"):
         CENTRE({"target": _record(20, 20, [])["target"]})
 
 
@@ -287,7 +287,11 @@ def test_densest_keeps_as_many_boxes_as_any_piece_can() -> None:
         x1, y1 = rng.uniform(0, 110, 12), rng.uniform(0, 70, 12)
         boxes = np.stack([x1, y1, x1 + rng.uniform(1, 30, 12), y1 + rng.uniform(1, 30, 12)], axis=1)
         record = _record(100, 140, boxes.tolist())
-        best = max(len(brute.cut_at(record, top, left)["target"].labels) for top in range(61) for left in range(101))
+        best = max(
+            len(brute.cut(record["image"], record["target"], top, left)[1].labels)
+            for top in range(61)
+            for left in range(101)
+        )
         assert len(DENSEST(record)["target"].labels) == best
 
 
@@ -377,10 +381,10 @@ def test_a_piece_is_the_crops_own_cut_at_its_place() -> None:
     """The piece at columns 10-19 is what ``RandomCropDetection`` cuts there: one cut, written once."""
     record = _record(10, 30, [[5, 2, 15, 8]], polygons=[[[[5, 2], [15, 2], [15, 8], [5, 8]]]])
     piece = PieceSource(source=_Pictures([record]), height=10, width=10)[1]
-    cut = RandomCropDetection(height=10, width=10).cut_at(record, 0, 10)
-    assert np.array_equal(_pixels(piece), _pixels(cut))
-    np.testing.assert_allclose(piece["target"].boxes, cut["target"].boxes)
-    assert piece["target"].extras[POLYGONS] == cut["target"].extras[POLYGONS]
+    image, target = RandomCropDetection(height=10, width=10).cut(record["image"], record["target"], 0, 10)
+    assert np.array_equal(_pixels(piece), _pixels({"image": image}))
+    np.testing.assert_allclose(piece["target"].boxes, target.boxes)
+    assert piece["target"].extras[POLYGONS] == target.extras[POLYGONS]
 
 
 def test_a_picture_is_read_once_to_count_its_pieces_and_once_for_its_pieces_in_order() -> None:

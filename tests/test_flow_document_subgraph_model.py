@@ -218,13 +218,14 @@ class TestTheSubgraphNode:
     def test_one_node_of_kind_subgraph_record_in_record_and_op_out(self, tmp_path: Path) -> None:
         document = _doc(tmp_path, DEMO_TEXT)
         model = document.model
-        assert _rows(model) == [("prep", "subgraph"), ("mask", "op")]
+        assert _rows(model) == [("prep", "subgraph"), ("mask", "algorithm"), ("<host>", "host")]
         prep = model.node("prep")
         assert prep.class_path == SUBGRAPH
         assert prep.loc == f"{tmp_path / 'demo.yaml'}:3:9"
         assert [s.name for s in prep.inputs] == ["record"]
         assert [s.name for s in prep.outputs] == ["record", "op"]
-        assert _wires(model) == ["prep.record -> mask.record [record]"]
+        # nothing says what prep's record carries, so the array the threshold reads is the host's to bring
+        assert _wires(model) == ["prep.record -> mask.record [record]", "<host>.array -> mask.array [entry]"]
         assert document.check() == []
 
     def test_result_is_its_only_parameter_and_steps_is_not_a_form_field(self, tmp_path: Path) -> None:
@@ -271,10 +272,10 @@ class TestTheInside:
 
     def test_the_names_of_every_level_and_the_levels(self, tmp_path: Path) -> None:
         model = _doc(tmp_path, DEMO_TEXT).model
-        assert model.names() == ["prep", "mask"]
-        assert model.all_names() == ["prep", "prep/<in>", "prep/grey", "prep/scaled", "prep/<out>", "mask"]
+        assert model.names() == ["prep", "mask", "<host>"]
+        assert model.all_names() == ["prep", "prep/<in>", "prep/grey", "prep/scaled", "prep/<out>", "mask", "<host>"]
         assert [level.names() for level in model.levels()] == [
-            ["prep", "mask"],
+            ["prep", "mask", "<host>"],
             ["prep/<in>", "prep/grey", "prep/scaled", "prep/<out>"],
         ]
 
@@ -304,7 +305,11 @@ class TestTheInside:
 
     def test_a_stream_member_is_a_subgraph_node_too(self, tmp_path: Path) -> None:
         model = _doc(tmp_path, PIPE_TEXT).model
-        assert _rows(model) == [("stream", "engine"), ("stream.ops[0]", "subgraph"), ("stream.ops[1]", "op")]
+        assert _rows(model) == [
+            ("stream", "engine"),
+            ("stream.ops[0]", "subgraph"),
+            ("stream.ops[1]", "algorithm"),
+        ]
         assert _rows(model.inside["stream.ops[0]"]) == [
             ("stream.ops[0]/<in>", "boundary"),
             ("stream.ops[0]/grey", "op"),
@@ -358,7 +363,13 @@ class TestUsingOneStepsFileTwice:
 
     def test_two_subgraph_nodes_each_with_its_own_inside(self, document: Graph, tmp_path: Path) -> None:
         model = document.model
-        assert _rows(model) == [("read", "op"), ("prep", "subgraph"), ("mask", "op"), ("prep2", "subgraph")]
+        assert _rows(model) == [
+            ("read", "op"),
+            ("prep", "subgraph"),
+            ("mask", "algorithm"),
+            ("prep2", "subgraph"),
+            ("<host>", "host"),
+        ]
         assert list(model.inside) == ["prep", "prep2"]
         assert [n.name for n in model.inside["prep2"].nodes] == [
             "prep2/<in>",

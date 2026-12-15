@@ -1089,11 +1089,11 @@ Eight lanes were asked of each road; each got as many as its own width holds.
 
 ```python
 from dataclasses import dataclass
-from typing import Dict, List, Literal, Optional
+from typing import List, Literal, Optional
 
 from confluid import configurable
 
-from recordstream import Algorithm, Output, Param
+from recordstream import Algorithm, returns
 from recordstream.draws import Choice, Repeat, Uniform
 from recordstream.sources import DrawSource
 
@@ -1121,12 +1121,12 @@ class Road:
 
 @configurable
 class Traffic(Algorithm):
-    road: Road = Param(default=Road(), doc="The road.")
-    speed: float = Param(default=50.0, doc="The speed in km/h.")
-    load: int = Output(doc="Lanes in use.")
+    road: Road = Road()
+    speed: float = 50.0  # km/h
 
-    def compute(self) -> Dict[str, int]:
-        return {"load": len(self.road.lanes or [])}
+    @returns("load")
+    def compute(self) -> int:  # lanes in use
+        return len(self.road.lanes or [])
 
 
 source = DrawSource(

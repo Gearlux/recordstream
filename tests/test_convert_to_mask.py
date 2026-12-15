@@ -64,7 +64,7 @@ class TestItemValue:
 # --------------------------------------------------------------------------- #
 class TestConvertToMask:
     def test_a_pil_mask_becomes_an_int64_mask_item(self) -> None:
-        out = ConvertToMask(field="segmentation_mask")({"segmentation_mask": _trimap()})
+        out = ConvertToMask(keys={"array": "segmentation_mask"})({"segmentation_mask": _trimap()})
         mask = out["mask"]
         assert isinstance(mask, Mask)
         assert mask.shape == (30, 20)
@@ -77,7 +77,7 @@ class TestConvertToMask:
         ``item_data`` (which hands the Label straight back) found nothing at all.
         """
         record = {"image": Image(np.zeros((30, 20, 3), np.uint8)), "segmentation_mask": Label(_trimap())}
-        out = ConvertToMask(field="segmentation_mask")(record)
+        out = ConvertToMask(keys={"array": "segmentation_mask"})(record)
         assert isinstance(out["mask"], Mask)
         assert set(np.unique(np.asarray(out["mask"]))) <= {1, 2, 3}
 
@@ -87,20 +87,20 @@ class TestConvertToMask:
 
     def test_the_output_key_defaults_to_the_albumentations_vocabulary(self) -> None:
         """``mask`` by default — so a bare albumentations transform finds it with no rename."""
-        assert ConvertToMask().output == "mask"
+        assert ConvertToMask().produces == {"mask": "Mask"}
         assert "mask" in ConvertToMask()({"seg": np.zeros((4, 5))})
 
     def test_the_output_key_is_configurable(self) -> None:
-        out = ConvertToMask(field="seg", output="target")({"seg": np.zeros((4, 5))})
+        out = ConvertToMask(keys={"array": "seg", "mask": "target"})({"seg": np.zeros((4, 5))})
         assert "target" in out and "mask" not in out
 
     def test_the_source_field_survives_so_a_later_op_can_read_it(self) -> None:
-        out = ConvertToMask(field="seg")({"seg": np.zeros((4, 5))})
+        out = ConvertToMask(keys={"array": "seg"})({"seg": np.zeros((4, 5))})
         assert "seg" in out  # dropping it is DropField's job, not this op's
 
     def test_other_keys_pass_through_untouched(self) -> None:
         image = Image(np.zeros((4, 5, 3), np.uint8))
-        out = ConvertToMask(field="seg")({"seg": np.zeros((4, 5)), "image": image, "id": 7})
+        out = ConvertToMask(keys={"array": "seg"})({"seg": np.zeros((4, 5)), "image": image, "id": 7})
         assert out["image"] is image
         assert out["id"] == 7
 
@@ -115,20 +115,20 @@ class TestConvertToMask:
 
     def test_a_torch_tensor_payload_is_accepted(self) -> None:
         torch = pytest.importorskip("torch")
-        out = ConvertToMask()({"seg": torch.randint(0, 3, (4, 5))})
+        out = ConvertToMask(keys={"array": "seg"})({"seg": torch.randint(0, 3, (4, 5))})
         assert isinstance(out["mask"], Mask)
         assert out["mask"].dtype == np.int64
 
     # ---- lazy / zero-arg construction (workspace mandate) ------------------- #
     def test_zero_arg_construction_works(self) -> None:
-        assert ConvertToMask().field == ""
+        assert ConvertToMask().keys is None
 
     def test_a_missing_named_field_is_reported_at_call_time(self) -> None:
-        with pytest.raises(ValueError, match="not in record"):
-            ConvertToMask(field="nope")({"seg": np.zeros((4, 5))})
+        with pytest.raises(ValueError, match="record entry 'nope', which this record does not carry"):
+            ConvertToMask(keys={"array": "nope"})({"seg": np.zeros((4, 5))})
 
     def test_a_record_with_no_candidate_is_reported_at_call_time(self) -> None:
-        with pytest.raises(ValueError, match="no array/PIL-bearing field"):
+        with pytest.raises(ValueError, match="nor another entry of type NDArrayItem or ndarray"):
             ConvertToMask()({"note": "text"})
 
 
@@ -151,7 +151,7 @@ class TestTheSegmentationTargetPipeline:
             "segmentation_mask": Label(_trimap()),
         }
         chain = [
-            ConvertToMask(field="segmentation_mask"),
+            ConvertToMask(keys={"array": "segmentation_mask"}),
             FormulaOp(field="mask", formula="a - 1"),  # 1-based trimap -> 0-based class ids
             DropField(key="segmentation_mask"),  # a PIL left in the record would break collate
             albumentations.Resize(height=16, width=16),  # ONE joint draw over image AND mask
@@ -276,7 +276,7 @@ class TestBoxesKnowTheirFrame:
             "image": Image(np.zeros((300, 400, 3), dtype="uint8")),
             "objects": Label({"bbox": [[10.0, 10.0, 20.0, 20.0]], "category": [1]}),
         }
-        out = CocoToTorchVisionDetection(field="objects")(record)
+        out = CocoToTorchVisionDetection()(record)
         assert out["target"].canvas == (300, 400), "the annotation's frame is the image's"
 
     def test_mask_derived_boxes_record_the_mask(self) -> None:
@@ -291,9 +291,7 @@ class TestBoxesKnowTheirFrame:
         """`None` is an ordinary answer — the lookup failing must not fail the op."""
         from recordstream.ops.target import CocoToTorchVisionDetection
 
-        out = CocoToTorchVisionDetection(field="objects")(
-            {"objects": Label({"bbox": [[1.0, 2.0, 3.0, 4.0]], "category": [0]})}
-        )
+        out = CocoToTorchVisionDetection()({"objects": Label({"bbox": [[1.0, 2.0, 3.0, 4.0]], "category": [0]})})
         assert out["target"].canvas is None
 
     def test_a_regions_box_array_is_never_mistaken_for_a_raster(self) -> None:
@@ -305,7 +303,7 @@ class TestBoxesKnowTheirFrame:
             "objects": Label({"bbox": [[1.0, 2.0, 3.0, 4.0]], "category": [0]}),
             "other": Boxes(boxes=np.zeros((7, 4), dtype="float32"), labels=np.zeros((7,), dtype="int64")),
         }
-        assert CocoToTorchVisionDetection(field="objects")(record)["target"].canvas is None
+        assert CocoToTorchVisionDetection()(record)["target"].canvas is None
 
     def test_an_EMPTY_target_is_re_framed_too(self) -> None:
         """A negative example must not be the one record whose frame is unknown."""
@@ -325,7 +323,7 @@ class TestBoxesKnowTheirFrame:
             "image": Image(np.zeros((200, 200, 3), dtype="uint8")),
             "target": Boxes(boxes=np.array([[10.0, 10.0, 50.0, 50.0]]), labels=np.array([1])),
         }
-        op = ConvertToImage(field="image", width=64, height=64)
+        op = ConvertToImage(keys={"array": "image"}, width=64, height=64)
         with _captured_warnings() as warnings:
             op(record)
         assert len(warnings) == 1
@@ -342,6 +340,6 @@ class TestBoxesKnowTheirFrame:
         image = Image(np.zeros((200, 200, 3), dtype="uint8"))
         boxes = Boxes(boxes=np.array([[1.0, 2.0, 3.0, 4.0]]), labels=np.array([1]))
         with _captured_warnings() as warnings:
-            ConvertToImage(field="image", width=64, height=64)({"image": image})  # resized, no boxes
-            ConvertToImage(field="image", max_size=999)({"image": image, "target": boxes})  # boxes, no resize
+            ConvertToImage(keys={"array": "image"}, width=64, height=64)({"image": image})  # resized, no boxes
+            ConvertToImage(keys={"array": "image"}, max_size=999)({"image": image, "target": boxes})  # boxes, no resize
         assert warnings == []

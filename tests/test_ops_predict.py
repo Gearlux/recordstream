@@ -546,30 +546,33 @@ class TestCutScoresKeepsTheBoxesThatScoreEnough:
 
     def test_a_box_scoring_under_the_threshold_is_dropped_and_one_scoring_it_is_kept(self) -> None:
         found = self._found(classes=["a", "b"])
-        out = CutScores(field="predictions", threshold=0.5)({"predictions": found, "image": 1})
-        kept = out["predictions"]
+        out = CutScores(threshold=0.5)({"predict": found, "image": 1})
+        kept = out["predict"]
         assert kept.boxes == [[0.0, 0.0, 2.0, 2.0], [2.0, 2.0, 4.0, 4.0]]
         assert kept.labels == [4, 6] and kept.scores == [0.9, 0.5]
         assert kept.canvas == (8, 12) and kept.classes == ["a", "b"] and out["image"] == 1
         assert len(found.boxes) == 3 and found.scores == [0.9, 0.2, 0.5]  # the prediction handed in is left as it was
 
     def test_the_threshold_decides_how_many_are_kept(self) -> None:
-        counts = [len(CutScores(field="p", threshold=cut)({"p": self._found()})["p"].boxes) for cut in (0.0, 0.3, 0.95)]
+        counts = [
+            len(CutScores(keys={"predict": "p"}, threshold=cut)({"p": self._found()})["p"].boxes)
+            for cut in (0.0, 0.3, 0.95)
+        ]
         assert counts == [3, 2, 0]
-        nothing = CutScores(field="p", threshold=0.95)({"p": self._found()})["p"]
+        nothing = CutScores(keys={"predict": "p"}, threshold=0.95)({"p": self._found()})["p"]
         assert nothing.boxes == [] and nothing.scores == [] and nothing.canvas == (8, 12)
 
     def test_what_is_kept_beside_each_box_follows_it_and_what_is_said_of_the_set_stays(self) -> None:
         found = self._found(
             extras={"area": [4.0, 4.0, 4.0], "level": np.array([0, 1, 2]), "checked": True, "note": "abc"}
         )
-        kept = CutScores(field="p", threshold=0.5)({"p": found})["p"]
+        kept = CutScores(keys={"predict": "p"}, threshold=0.5)({"p": found})["p"]
         assert kept.extras["area"] == [4.0, 4.0] and kept.extras["level"].tolist() == [0, 2]
         assert kept.extras["checked"] is True and kept.extras["note"] == "abc"
 
     def test_arrays_stay_arrays(self) -> None:
         found = Boxes(boxes=np.zeros((3, 4)), labels=np.array([4, 5, 6]), scores=np.array([0.9, 0.2, 0.5]))
-        kept = CutScores(field="p", threshold=0.5)({"p": found})["p"]
+        kept = CutScores(keys={"predict": "p"}, threshold=0.5)({"p": found})["p"]
         assert isinstance(kept.boxes, np.ndarray) and kept.boxes.shape == (2, 4)
         assert kept.labels.tolist() == [4, 6] and kept.scores.tolist() == [0.9, 0.5]
 
@@ -584,9 +587,9 @@ class TestCutScoresKeepsTheBoxesThatScoreEnough:
         assert out["raw"]["scores"].tolist() == [0.9, 0.1]  # the model's own answer is not cut
 
     def test_what_cannot_be_cut_is_refused(self) -> None:
-        with pytest.raises(ValueError, match=r"record has no field 'predict' \(fields: \['image'\]\)"):
+        with pytest.raises(ValueError, match=r"CutScores needs the input 'predict' \(Boxes\) .* \(it has: image\)"):
             CutScores()({"image": 1})
-        with pytest.raises(ValueError, match="'predict' holds a Label, not the Boxes"):
+        with pytest.raises(ValueError, match="must be of type Boxes, but the record entry 'predict' is of type Label"):
             CutScores()({"predict": Label(1)})
         with pytest.raises(ValueError, match="carry no scores"):
             CutScores()({"predict": Boxes(boxes=[[0.0, 0.0, 1.0, 1.0]])})

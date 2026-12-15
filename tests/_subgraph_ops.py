@@ -8,14 +8,14 @@ The ops declare their record entries BY NAME, so ``Tracer.check`` can reason abo
 ops of recordstream declare TYPES (or nothing), which turns a verdict into ``unverifiable``.
 """
 
-from typing import Any, ClassVar, Dict, List, Tuple
+from typing import Any, ClassVar, Dict, List, Tuple, TypedDict
 
 import numpy as np
 from confluid import configurable
 
-from recordstream.algorithm import Algorithm, Input, Output
-from recordstream.items import Image, Mask, Record
-from recordstream.transform import ExpandTransform
+from recordstream.algorithm import Algorithm, returns
+from recordstream.items import Image, Mask, NDArrayItem, Record
+from recordstream.transform import ExpandTransform, Transform
 
 #: The two rectangles of the demo image, as ``(x0, y0, x1, y1)`` half-open pixel boxes.
 DEMO_BOXES = [(15, 20, 61, 71), (90, 50, 146, 106)]
@@ -167,37 +167,76 @@ class SgExplode:
         return {**record, "survived": True}
 
 
+class Fraction(TypedDict):
+    """What :class:`SgMaskFraction` computes.
+
+    Attributes:
+        fraction: Fraction of True pixels.
+    """
+
+    fraction: float
+
+
+@configurable(category="op", group="test")
+class SgMaskByType(Transform):
+    """A boolean mask of every array item, declared by TYPE alone: the entry it writes is in no declaration."""
+
+    consumes = (NDArrayItem,)
+    produces = (Mask,)
+
+    def __call__(self, record: Record) -> Record:
+        return {**record, "mask": Mask(np.asarray(record["image"]) >= 0.5)}
+
+
 @configurable(category="op", group="test")
 class SgMaskFraction(Algorithm):
     """The fraction of True pixels in a mask (declares its entries by name)."""
 
-    mask: Mask = Input(doc="The boolean mask to read.")
-    fraction: float = Output(doc="Fraction of True pixels.")
+    @returns("fraction")
+    def compute(self, mask: Mask) -> float:
+        """One record's ``fraction``.
 
-    def compute(self) -> Dict[str, Any]:
-        return {"fraction": float(np.asarray(self.mask).mean())}
+        Args:
+            mask: The boolean mask to read.
+
+        Returns:
+            fraction: Fraction of True pixels.
+        """
+        return float(np.asarray(mask).mean())
 
 
 @configurable(category="op", group="test")
 class SgDoubled(Algorithm):
     """Twice a number (a second named-declaration op, to chain inside and after a subgraph)."""
 
-    fraction: float = Input(doc="The number to double.")
-    doubled: float = Output(doc="Twice the number.")
+    @returns("doubled")
+    def compute(self, fraction: float) -> float:
+        """One record's ``doubled``.
 
-    def compute(self) -> Dict[str, Any]:
-        return {"doubled": 2.0 * float(self.fraction)}
+        Args:
+            fraction: The number to double.
+
+        Returns:
+            doubled: Twice the number.
+        """
+        return 2.0 * float(fraction)
 
 
 @configurable(category="op", group="test")
 class SgMeanLevel(Algorithm):
     """The image mean / 255 as a DECLARED ``@output`` — what ``bind: step.level`` reads."""
 
-    image: Image = Input(doc="The image to measure.")
-    level: float = Output(doc="Mean pixel value / 255.")
+    @returns("level")
+    def compute(self, image: Image) -> float:
+        """One record's ``level``.
 
-    def compute(self) -> Dict[str, Any]:
-        return {"level": float(np.asarray(self.image).mean()) / 255.0}
+        Args:
+            image: The image to measure.
+
+        Returns:
+            level: Mean pixel value / 255.
+        """
+        return float(np.asarray(image).mean()) / 255.0
 
 
 @configurable(category="op", group="test")

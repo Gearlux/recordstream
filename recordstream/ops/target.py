@@ -18,48 +18,19 @@ it into a framework tensor downstream (e.g. a collate function) when a loss need
 
 import fnmatch
 from dataclasses import replace
-from typing import Any, Dict, List, Literal, Optional, Tuple, Union
+from typing import Any, Dict, List, Literal, Mapping, Optional, Tuple, Union, cast
 
 import numpy as np
 from confluid import configurable
 
-from recordstream.items import Boxes, Label, Mask, MultiLabel, Record, item_data, resolve_item
-from recordstream.transform import Transform
+from recordstream.algorithm import Algorithm, returns
+from recordstream.frames import FRAMES, Frames, add_step
+from recordstream.items import Boxes, Image, Label, Mask, MultiLabel, NDArrayItem, item_data, with_data
+from recordstream.matching import EntryMatch
 
 #: COCO / HuggingFace bounding-box layouts (all in absolute pixels). Closed set so a typo
 #: fails at the call site and UIs / form-specs enumerate the choices.
 BBoxFormat = Literal["xywh", "xyxy", "cxcywh"]
-
-
-def _source_frame(record: Record) -> Optional[Tuple[int, int]]:
-    """The ``(H, W)`` raster a record's boxes are stated in, or ``None`` when it cannot be read.
-
-    An annotation gives coordinates in the pixel space of the image it annotates, so the frame
-    is the IMAGE's — which the record carries but the annotation does not. It is looked up under
-    the ``"image"`` key first (this engine's declared key vocabulary — what the op-family
-    dispatch hands to a library, what the coupled resize defaults to, what the dataset sources
-    yield), then as the first :class:`~recordstream.Image` item.
-
-    It is deliberately narrow: only a declared image is trusted. A generic "first array with two
-    dimensions" search would happily read a ``Boxes``' own ``[N, 4]`` box array as an ``N x 4``
-    raster and record a confident lie. ``None`` is an ordinary answer — it leaves ``canvas``
-    exactly as it was before this was recorded at all, so nothing depends on the lookup
-    succeeding.
-    """
-    from recordstream.items import Image as ImageItem
-    from recordstream.ops.image import image_frame
-
-    candidate = record.get("image")
-    if candidate is not None:
-        frame = image_frame(candidate)
-        if frame is not None:
-            return frame
-    for value in record.values():
-        if isinstance(value, ImageItem):
-            frame = image_frame(value)
-            if frame is not None:
-                return frame
-    return None
 
 
 def _lookup(value: Any, mapping: Dict[Any, Any], ignore_unknown: bool, default: Any, op_name: str) -> Any:
@@ -79,26 +50,14 @@ def _lookup(value: Any, mapping: Dict[Any, Any], ignore_unknown: bool, default: 
     )
 
 
-def _find_label_key(record: Record, field: Optional[str], op_name: str) -> str:
-    """Resolve the KEY of the label field to shape (``field`` or the first label item).
-
-    Matches a :class:`~recordstream.Label` OR a :class:`~recordstream.MultiLabel` — both are
-    label items, and a multi-label target must be shaped through the same op. Shared by
-    :class:`EncodeTarget` / :class:`DecodeTarget`, which carried byte-parallel copies.
-    Deliberately NOT :func:`~recordstream.resolve_entry`: the gate is a type TUPLE and the
-    wrong-type miss is a ``TypeError`` (the callers' pinned API contract), both outside the
-    one-type/``ValueError`` shape the shared resolver pins.
-    """
-    if field:
-        if field not in record:
-            raise ValueError(f"{op_name}: field {field!r} not in record (keys: {list(record)})")
-        item = record[field]
-        if not isinstance(item, (Label, MultiLabel)):
-            raise TypeError(f"{op_name}: field {field!r} is {type(item).__name__}, expected a Label or MultiLabel")
-        return field
-    for key, _item in ((k, v) for k, v in record.items() if isinstance(v, (Label, MultiLabel))):
-        return key
-    raise ValueError(f"{op_name}: no Label/MultiLabel field in record (keys: {list(record)})")
+def _shaped(label: Any, mapping: Optional[Dict[Any, Any]], ignore_unknown: bool, default: Any, op_name: str) -> Any:
+    """``label`` (a ``Label`` or ``MultiLabel``) with its value, or each of its values, looked up in ``mapping``."""
+    if not mapping:
+        raise ValueError(f"{op_name}: mapping must contain at least one entry.")
+    if isinstance(label, MultiLabel):
+        values = [_lookup(one, mapping, ignore_unknown, default, op_name) for one in label.values]
+        return MultiLabel(values, classes=label.classes)
+    return Label(_lookup(label.value, mapping, ignore_unknown, default, op_name), classes=label.classes)
 
 
 def coco_to_detection(
@@ -192,124 +151,81 @@ def masks_to_detection(
 
 
 @configurable(category="op", group="structure")
-class EncodeTarget(Transform):
+class EncodeTarget(Algorithm):
     """A class-NAME ``Label`` → a class-ID ``Label``.
 
-    Reads a :class:`~recordstream.Label` field (``field``; blank picks the first ``Label``)
-    whose ``.value`` is a raw class name and maps it to its class id through the config-pinned
+    Maps the raw class name a :class:`~recordstream.Label` holds to its class id through the config-pinned
     ``mapping`` — the declarative ``LabelEncoder`` analogue. The result is a new
-    :class:`~recordstream.Label` (carrying the source label's ``classes`` vocabulary) written
-    under ``output`` — blank (default) replaces the source field in place.
+    :class:`~recordstream.Label` (carrying the source label's ``classes`` vocabulary) in the entry it was read from.
+    To keep the name as well, copy the entry first (``CopyField``).
 
     Args:
         mapping: Lookup from raw label name → class id, e.g. ``{"DJI AVATA2": 2, ...}``. Must be non-empty.
         ignore_unknown: When ``False`` (default), raise on a label missing from ``mapping``; when
             ``True``, substitute ``default``.
         default: Value written for an unknown label when ``ignore_unknown=True`` (default ``0``).
-        field: ``Label`` field to encode; blank (default) picks the first ``Label`` field.
-        output: Key the encoded ``Label`` is written to; blank (default) replaces the source field in place.
     """
 
-    handles = (Label, MultiLabel)
-    consumes = (Label, MultiLabel)
-    produces = (Label, MultiLabel)
+    mapping: Optional[Dict[Any, Any]] = None
+    ignore_unknown: bool = False
+    default: Any = 0
 
-    def __init__(
-        self,
-        mapping: Optional[Dict[Any, Any]] = None,
-        ignore_unknown: bool = False,
-        default: Any = 0,
-        field: str = "",
-        output: str = "",
-    ) -> None:
-        super().__init__()
-        # Partial / zero-arg: store config only; the non-empty requirement is validated lazily in __call__.
-        self.mapping = dict(mapping) if mapping else {}
-        self.ignore_unknown = bool(ignore_unknown)
-        self.default = default
-        self.field = str(field)
-        self.output = str(output)
+    @returns("label")
+    def compute(self, label: Union[Label, MultiLabel]) -> Union[Label, MultiLabel]:
+        """Look the class name up.
 
-    def _find_label(self, record: Record) -> str:
-        """Resolve the KEY of the label field to encode (via the shared :func:`_find_label_key`)."""
-        return _find_label_key(record, self.field, "EncodeTarget")
+        Args:
+            label: The label holding a class name, or several.
 
-    def __call__(self, record: Record) -> Record:
-        if not self.mapping:
-            raise ValueError("EncodeTarget: mapping must contain at least one entry.")
-        key = self._find_label(record)
-        label = record[key]
-        out_key = self.output or key
-        if isinstance(label, MultiLabel):
-            values = [_lookup(v, self.mapping, self.ignore_unknown, self.default, "EncodeTarget") for v in label.values]
-            return {**record, out_key: MultiLabel(values, classes=label.classes)}
-        encoded = _lookup(label.value, self.mapping, self.ignore_unknown, self.default, "EncodeTarget")
-        return {**record, out_key: Label(encoded, classes=label.classes)}
+        Returns:
+            The label with what the mapping gives, in the entry it was read from.
+        """
+        return cast(
+            Union[Label, MultiLabel], _shaped(label, self.mapping, self.ignore_unknown, self.default, "EncodeTarget")
+        )
 
 
 @configurable(category="op", group="structure")
-class DecodeTarget(Transform):
+class DecodeTarget(Algorithm):
     """A class-ID ``Label`` → a class-NAME ``Label`` (inverse of :class:`EncodeTarget`).
 
-    Reads a :class:`~recordstream.Label` field (``field``; blank picks the first ``Label``)
-    whose ``.value`` is an encoded class id and maps it back to its label name through
+    Maps the class id a :class:`~recordstream.Label` holds back to its label name through
     ``mapping`` — the readback half used in prediction / reporting. The result is a new
-    :class:`~recordstream.Label` written under ``output`` (blank replaces in place).
+    :class:`~recordstream.Label` in the entry it was read from.
 
     Args:
         mapping: Lookup from class id → label name, e.g. ``{2: "DJI AVATA2", ...}``. Must be non-empty.
         ignore_unknown: When ``False`` (default), raise on an id missing from ``mapping``; when
             ``True``, substitute ``default``.
         default: Value written for an unknown id when ``ignore_unknown=True`` (default ``None``).
-        field: ``Label`` field to decode; blank (default) picks the first ``Label`` field.
-        output: Key the decoded ``Label`` is written to; blank (default) replaces the source field in place.
     """
 
-    handles = (Label, MultiLabel)
-    consumes = (Label, MultiLabel)
-    produces = (Label, MultiLabel)
+    mapping: Optional[Dict[Any, Any]] = None
+    ignore_unknown: bool = False
+    default: Any = None
 
-    def __init__(
-        self,
-        mapping: Optional[Dict[Any, Any]] = None,
-        ignore_unknown: bool = False,
-        default: Any = None,
-        field: str = "",
-        output: str = "",
-    ) -> None:
-        super().__init__()
-        # Partial / zero-arg: store config only; the non-empty requirement is validated lazily in __call__.
-        self.mapping = dict(mapping) if mapping else {}
-        self.ignore_unknown = bool(ignore_unknown)
-        self.default = default
-        self.field = str(field)
-        self.output = str(output)
+    @returns("label")
+    def compute(self, label: Union[Label, MultiLabel]) -> Union[Label, MultiLabel]:
+        """Look the class id up.
 
-    def _find_label(self, record: Record) -> str:
-        """Resolve the KEY of the label field to decode (via the shared :func:`_find_label_key`)."""
-        return _find_label_key(record, self.field, "DecodeTarget")
+        Args:
+            label: The label holding a class id, or several.
 
-    def __call__(self, record: Record) -> Record:
-        if not self.mapping:
-            raise ValueError("DecodeTarget: mapping must contain at least one entry.")
-        key = self._find_label(record)
-        label = record[key]
-        out_key = self.output or key
-        if isinstance(label, MultiLabel):
-            values = [_lookup(v, self.mapping, self.ignore_unknown, self.default, "DecodeTarget") for v in label.values]
-            return {**record, out_key: MultiLabel(values, classes=label.classes)}
-        decoded = _lookup(label.value, self.mapping, self.ignore_unknown, self.default, "DecodeTarget")
-        return {**record, out_key: Label(decoded, classes=label.classes)}
+        Returns:
+            The label with what the mapping gives, in the entry it was read from.
+        """
+        return cast(
+            Union[Label, MultiLabel], _shaped(label, self.mapping, self.ignore_unknown, self.default, "DecodeTarget")
+        )
 
 
 @configurable(category="op", group="structure")
-class CocoToTorchVisionDetection(Transform):
+class CocoToTorchVisionDetection(Algorithm):
     """A COCO / HF ``objects`` annotation → a target ``Boxes``.
 
-    Reads a source field (``field``; blank picks the first :class:`~recordstream.Label`, else the
-    first field) carrying a HuggingFace / COCO ``objects`` mapping and rewrites it to the
-    torchvision detection target, riding as a :class:`~recordstream.Boxes` item under
-    ``output`` (``boxes`` = the ``[N, 4]`` float32 xyxy tensor, ``labels`` = the ``[N]`` int64
+    Rewrites a HuggingFace / COCO ``objects`` mapping (as a source hands it over: a
+    :class:`~recordstream.Label` around it) to the torchvision detection target, riding as a
+    :class:`~recordstream.Boxes` item (``boxes`` = the ``[N, 4]`` float32 xyxy tensor, ``labels`` = the ``[N]`` int64
     class-id tensor). An empty annotation yields empty ``[0,4]`` / ``[0]``
     tensors (the negative-example contract).
 
@@ -318,144 +234,77 @@ class CocoToTorchVisionDetection(Transform):
         category_key: Key holding the per-box integer class ids (default ``"category"``).
         bbox_format: Box layout in pixels — ``xywh`` (COCO, default), ``xyxy``, or ``cxcywh``; output is xyxy.
         label_offset: Added to each class id (default ``0``). Set ``1`` to reserve class ``0`` for background.
-        field: Source field with the objects mapping; blank (default) picks the first ``Label``, else the first field.
-        output: Key the target ``Boxes`` is written to (added if new).
     """
 
-    handles = (Label,)
-    consumes = (Label,)
-    produces = (Boxes,)
+    bbox_key: str = "bbox"
+    category_key: str = "category"
+    bbox_format: BBoxFormat = "xywh"
+    label_offset: int = 0
 
-    def __init__(
-        self,
-        bbox_key: str = "bbox",
-        category_key: str = "category",
-        bbox_format: BBoxFormat = "xywh",
-        label_offset: int = 0,
-        field: str = "",
-        output: str = "target",
-    ) -> None:
-        super().__init__()
-        self.bbox_key = str(bbox_key)
-        self.category_key = str(category_key)
-        self.bbox_format = bbox_format
-        self.label_offset = int(label_offset)
-        self.field = str(field)
-        self.output = str(output)
+    @returns("target")
+    def compute(self, objects: Union[Label, Any], image: Optional[Union[Image, Any]] = None) -> Boxes:
+        """Read the annotation as boxes.
 
-    def _find_source(self, record: Record) -> str:
-        """Resolve the KEY of the source field (``self.field``, else the first ``Label``, else the first field)."""
-        if self.field:
-            if self.field not in record:
-                raise ValueError(
-                    f"CocoToTorchVisionDetection: field {self.field!r} not in record (keys: {list(record)})"
-                )
-            return self.field
-        for key, _item in ((k, v) for k, v in record.items() if isinstance(v, Label)):
-            return key
-        for key in record:
-            return key
-        raise ValueError("CocoToTorchVisionDetection: record is empty — no source field to read")
+        Args:
+            objects: The annotation: a mapping of box rows and their class ids.
+            image: The picture it annotates; its size is the boxes' ``canvas``.
 
-    def __call__(self, record: Record) -> Record:
-        key = self._find_source(record)
-        item = record[key]
-        objects = item.value if isinstance(item, Label) else item_data(item)
-        target = coco_to_detection(objects, self.bbox_key, self.category_key, self.bbox_format, self.label_offset)
-        # `canvas` IS the frame the boxes are stated in — a COCO box is in the source image's
-        # pixel space, so it is knowable here and recording it costs one lookup. Left None when
-        # no image is in the record, which is what every Boxes carried before this.
-        return {
-            **record,
-            self.output: Boxes(boxes=target["boxes"], labels=target["labels"], canvas=_source_frame(record)),
-        }
+        Returns:
+            The boxes, as corners in the picture's pixels.
+        """
+        from recordstream.ops.image import image_frame
+
+        value = objects.value if isinstance(objects, Label) else item_data(objects)
+        target = coco_to_detection(value, self.bbox_key, self.category_key, self.bbox_format, self.label_offset)
+        return Boxes(
+            boxes=target["boxes"], labels=target["labels"], canvas=None if image is None else image_frame(image)
+        )
 
 
 @configurable(category="op", group="structure")
-class MasksToDetectionBoxes(Transform):
+class MasksToDetectionBoxes(Algorithm):
     """A segmentation ``Mask`` → a target ``Boxes``.
 
-    Reads the :class:`~recordstream.Mask` at ``field`` (blank = the first ``Mask`` in the record,
-    else the first array-bearing item) as a 2-D integer mask and derives one tight
-    ``[x0,y0,x1,y1]`` box per object. The target rides as a :class:`~recordstream.Boxes` item
-    under ``output``. An empty mask yields empty ``[0,4]`` / ``[0]`` tensors.
+    Reads a 2-D integer mask and derives one tight ``[x0,y0,x1,y1]`` box per object, as a
+    :class:`~recordstream.Boxes` item on the mask's own canvas. An empty mask yields empty ``[0,4]`` / ``[0]`` tensors.
 
     Args:
         label: Foreground class id assigned to every derived box (default ``1``; class 0 = background).
         connected: True = connected-components on a binary mask; False (default) = each non-zero value is one instance.
         min_area: Drop objects whose mask area (in pixels) is below this (default ``1``).
         connectivity: Connected-components neighborhood when ``connected=True`` — ``4`` or ``8`` (default ``4``).
-        field: Name of the ``Mask`` field to read; blank (default) picks the first ``Mask`` (else the first array).
-        output: Key the target ``Boxes`` is written to (added if new).
     """
 
-    handles = (Mask,)
-    consumes = (Mask,)
-    produces = (Boxes,)
+    label: int = 1
+    connected: bool = False
+    min_area: int = 1
+    connectivity: int = 4
 
-    def __init__(
-        self,
-        label: int = 1,
-        connected: bool = False,
-        min_area: int = 1,
-        connectivity: int = 4,
-        field: str = "",
-        output: str = "target",
-    ) -> None:
-        super().__init__()
-        self.label = int(label)
-        self.connected = bool(connected)
-        self.min_area = int(min_area)
-        self.connectivity = int(connectivity)
-        self.field = str(field)
-        self.output = str(output)
+    @returns("target")
+    def compute(self, mask: Union[Mask, Any]) -> Boxes:
+        """Box the mask's objects.
 
-    def _find_mask(self, record: Record) -> np.ndarray:
-        """Resolve the mask array (``self.field``, else the first ``Mask``, else the first array-bearing item)."""
-        if self.field:
-            if self.field not in record:
-                raise ValueError(f"MasksToDetectionBoxes: field {self.field!r} not in record (keys: {list(record)})")
-            data = item_data(record[self.field])
-        else:
-            data = None
-            for _key, item in ((k, v) for k, v in record.items() if isinstance(v, Mask)):
-                data = item_data(item)
-                break
-            if data is None:
-                for _key, item in record.items():
-                    payload = item_data(item)
-                    if isinstance(payload, np.ndarray):
-                        data = payload
-                        break
-            if data is None:
-                raise ValueError(
-                    f"MasksToDetectionBoxes: no Mask or array-bearing field in record (keys: {list(record)})"
-                )
+        Args:
+            mask: The mask.
+
+        Returns:
+            One box per object.
+        """
+        data = item_data(mask)
         if not isinstance(data, np.ndarray):
             raise TypeError(f"MasksToDetectionBoxes: expected an np.ndarray mask, got {type(data).__name__}")
-        return data
-
-    def __call__(self, record: Record) -> Record:
-        mask = self._find_mask(record)
-        target = masks_to_detection(mask, self.label, self.connected, self.min_area, self.connectivity)
-        # The boxes were derived FROM this mask, so its shape is the frame exactly — no lookup,
-        # no fallback, nothing to be wrong about.
-        height, width = int(mask.shape[0]), int(mask.shape[1])
-        return {
-            **record,
-            self.output: Boxes(boxes=target["boxes"], labels=target["labels"], canvas=(height, width)),
-        }
+        target = masks_to_detection(data, self.label, self.connected, self.min_area, self.connectivity)
+        return Boxes(boxes=target["boxes"], labels=target["labels"], canvas=(int(data.shape[0]), int(data.shape[1])))
 
 
 @configurable(category="op", group="structure", role="preprocess")
-class ResizeDetection(Transform):
+class ResizeDetection(Algorithm):
     """Resize an image AND scale its detection-target boxes in ONE coupled step.
 
     The detection twin of the joint image+mask draw: a fixed-input-size detector needs the image
     resized, and a resize that moved the pixels without moving the boxes would silently train on
-    misplaced targets. Reads the image under ``input_key`` (PIL or a uint8 HWC/2-D array),
-    resizes it to ``(height, width)`` (bilinear, PIL), and scales the
-    :class:`~recordstream.Boxes` under ``target_key`` by the same factors — torch boxes
+    misplaced targets. Resizes the image (PIL or a uint8 HWC/2-D array) to ``(height, width)``
+    (bilinear, PIL), and scales its :class:`~recordstream.Boxes` by the same factors — torch boxes
     stay torch, numpy stays numpy. The resized ``Boxes`` records the new frame in ``canvas``.
 
     Ops that need no fixed size (torchvision detectors resize internally) simply omit this op —
@@ -464,30 +313,14 @@ class ResizeDetection(Transform):
     Args:
         width: Target width in pixels; required at use (validated lazily, ``0`` = unset).
         height: Target height in pixels; required at use (validated lazily, ``0`` = unset).
-        input_key: Record key carrying the image (default ``"image"``).
-        target_key: Record key carrying the target ``Boxes``; a record without it resizes the image alone.
         frame: The name of the frame the resized image is in (``model``). When set, the mapping from the frame the
             image came in is written into the record's ``frames`` entry (``recordstream.frames``), so a box can be
             taken back to the picture as stored. Blank (default) writes none.
     """
 
-    consumes = (Boxes,)
-    produces = (Boxes,)
-
-    def __init__(
-        self,
-        width: int = 0,
-        height: int = 0,
-        input_key: str = "image",
-        target_key: str = "target",
-        frame: str = "",
-    ) -> None:
-        super().__init__()
-        self.width = int(width)
-        self.height = int(height)
-        self.input_key = str(input_key)
-        self.target_key = str(target_key)
-        self.frame = str(frame)
+    width: int = 0
+    height: int = 0
+    frame: str = ""
 
     def _resize_image(self, payload: Any) -> Any:
         from PIL import Image as PILImage
@@ -497,7 +330,7 @@ class ResizeDetection(Transform):
         array = np.asarray(payload)
         if array.dtype != np.uint8:
             raise TypeError(
-                f"ResizeDetection: expected a PIL image or a uint8 array under {self.input_key!r}; "
+                f"ResizeDetection: expected a PIL image or a uint8 array as its image; "
                 f"got dtype {array.dtype}. Run it BEFORE any float conversion (e.g. before Scale or ToType)."
             )
         resized = PILImage.fromarray(array).resize((self.width, self.height), PILImage.Resampling.BILINEAR)
@@ -514,45 +347,54 @@ class ResizeDetection(Transform):
             return boxes * torch.tensor([sx, sy, sx, sy], dtype=boxes.dtype)
         return np.asarray(boxes, dtype=np.float64).reshape(-1, 4) * np.array([sx, sy, sx, sy])
 
-    def __call__(self, record: Record) -> Record:
+    def match_entries(self, available: Mapping[str, str]) -> EntryMatch:
+        found = super().match_entries(available)
+        entry = (self.keys or {}).get("frames", FRAMES)
+        return found._replace(writes={**found.writes, entry: "*"}) if self.frame else found
+
+    @returns("image", "target", "frames")
+    def compute(
+        self,
+        image: Union[Image, Any],
+        target: Optional[Boxes] = None,
+        frames: Optional[Frames] = None,
+    ) -> Tuple[Union[Image, Any], Optional[Boxes], Optional[Frames]]:
+        """Resize the picture and what lies on it.
+
+        Args:
+            image: The picture (PIL or a uint8 array).
+            target: Its boxes; a record without them has its picture resized alone.
+            frames: The mappings earlier steps wrote.
+
+        Returns:
+            image: The resized picture.
+            target: The boxes, scaled, on the new canvas.
+            frames: The mappings with ``frame`` added; unchanged where ``frame`` is blank.
+        """
+        from recordstream.ops.image import image_frame
+
         if self.width < 1 or self.height < 1:
             raise ValueError(f"ResizeDetection needs positive width/height (got {self.width}x{self.height}).")
-        if self.input_key not in record:
-            raise ValueError(f"ResizeDetection: field {self.input_key!r} not in record (keys: {list(record)})")
-        item = record[self.input_key]
-        payload = item_data(item)
-        frame = _source_frame({"image": item})
-        if frame is None:
+        payload = item_data(image)
+        came_in = image_frame(image)
+        if came_in is None:
             raise ValueError(
-                f"ResizeDetection: the value under {self.input_key!r} is not an image "
-                f"(got {type(payload).__name__}) — it has no raster to resize."
+                f"ResizeDetection: the value given as its image is not one (got {type(payload).__name__}) — it has no "
+                "raster to resize."
             )
-        orig_h, orig_w = frame
+        sx, sy = float(self.width) / float(came_in[1]), float(self.height) / float(came_in[0])
         resized = self._resize_image(payload)
-        merged = dict(record)
-        from recordstream.items import NDArrayItem, with_data
-
-        merged[self.input_key] = with_data(item, resized) if isinstance(item, NDArrayItem) else resized
         if self.frame:
-            from recordstream.frames import add_step
-
-            step = (float(self.width) / float(orig_w), float(self.height) / float(orig_h), 0.0, 0.0)
-            merged = add_step(merged, self.frame, step)
-
-        target = resolve_item(
-            record, self.target_key, Boxes, owner="ResizeDetection", param="target_key", fallback=False, required=False
-        )
+            held = {} if frames is None else {FRAMES: frames}
+            frames = cast(Frames, add_step(held, self.frame, (sx, sy, 0.0, 0.0))[FRAMES])
         if target is not None:
-            import dataclasses
-
             # An EMPTY target is re-framed too. Scaling no boxes is a no-op, but leaving the
             # canvas behind would make a negative example the ONE record in a set whose frame is
             # unknown — and a frame check that silently skips exactly the records with nothing
             # to check is a check that reports a clean bill for the wrong reason.
-            sx, sy = float(self.width) / float(orig_w), float(self.height) / float(orig_h)
             boxes = self._scale_boxes(target.boxes, sx, sy) if len(target.boxes) else target.boxes
-            merged[self.target_key] = dataclasses.replace(target, boxes=boxes, canvas=(self.height, self.width))
-        return merged
+            target = replace(target, boxes=boxes, canvas=(self.height, self.width))
+        return with_data(image, resized) if isinstance(image, NDArrayItem) else resized, target, frames
 
 
 #: What ``RelabelBoxes`` does with a box whose class no name of its ``mapping`` matches.
@@ -560,7 +402,7 @@ Unmapped = Literal["keep", "drop", "refuse"]
 
 
 @configurable(category="op", group="structure")
-class RelabelBoxes:
+class RelabelBoxes(Algorithm):
     """A box set's classes renamed BY NAME — the class remapping a dataset tool offers, as a step.
 
     Each box's class name (its label, or the name its id has in the set's ``classes``) is looked up in ``mapping``:
@@ -579,59 +421,62 @@ class RelabelBoxes:
     .. code-block:: yaml
 
         - !class:recordstream.ops.target.RelabelBoxes
-          field: predictions
+          keys: {target: predictions}
           mapping: {"802.11*": WLAN, "BLE*": BTE, background: null}
 
     Args:
-        field: The record entry holding the boxes.
         mapping: Each class name, or shell pattern, → its new name; an empty name drops the boxes of the class.
         classes: The names the boxes' ids stand for, for boxes that carry none (``Boxes.classes`` wins): a list in id
             order, or the mapping a box step numbered them by (``{name: id}``; several names of one id: the first).
         unmapped: A name no key matches: ``keep`` it, ``drop`` its boxes, or ``refuse`` the record (``KeyError``).
-        missing_ok: A record without ``field`` passes through unchanged; else it is refused.
+        missing_ok: A record without the boxes passes through unchanged; else it is refused.
     """
 
-    def __init__(
-        self,
-        field: str = "target",
-        mapping: Optional[Dict[str, Optional[str]]] = None,
-        classes: Optional[Union[List[str], Dict[str, int]]] = None,
-        unmapped: Unmapped = "keep",
-        missing_ok: bool = False,
-    ) -> None:
-        self.field = field
-        self.mapping = {str(k): (str(v) if v not in (None, "") else None) for k, v in (mapping or {}).items()}
-        self.classes = _names_by_id(classes) if classes else None
-        self.unmapped = unmapped
-        self.missing_ok = bool(missing_ok)
+    mapping: Optional[Dict[str, Optional[str]]] = None
+    classes: Optional[Union[List[str], Dict[str, int]]] = None
+    unmapped: Unmapped = "keep"
+    missing_ok: bool = False
+
+    def _names(self) -> Dict[str, Optional[str]]:
+        """``mapping`` with its names as text and an empty new name as ``None``."""
+        return {str(k): (str(v) if v not in (None, "") else None) for k, v in (self.mapping or {}).items()}
 
     def renamed(self, name: str) -> Tuple[bool, Optional[str]]:
         """Whether a key matches ``name``, and its new name (``None``: dropped)."""
-        if name in self.mapping:
-            return True, self.mapping[name]
-        for key, value in self.mapping.items():
+        names = self._names()
+        if name in names:
+            return True, names[name]
+        for key, value in names.items():
             if fnmatch.fnmatchcase(name, key):
                 return True, value
         return False, name
 
     def vocabulary(self, names: List[str]) -> List[str]:
         """The classes of a set of the vocabulary ``names``: the mapping's names, then those kept as they were."""
-        out = [name for name in self.mapping.values() if name is not None]
+        out = [name for name in self._names().values() if name is not None]
         if self.unmapped == "keep":
             out += [name for name in names if not self.renamed(name)[0]]
         return list(dict.fromkeys(out))
 
-    def __call__(self, record: Record) -> Record:
+    def __call__(self, record: Dict[str, Any]) -> Dict[str, Any]:
+        if self.missing_ok and (self.keys or {}).get("target", "target") not in record:
+            return record
+        return super().__call__(record)
+
+    @returns("target")
+    def compute(self, target: Boxes) -> Boxes:
+        """Rename the classes.
+
+        Args:
+            target: The box set.
+
+        Returns:
+            The boxes under their new names, in the entry they were read from.
+        """
         from recordstream.ops.predict import _kept, _rows
 
-        if self.field not in record:
-            if self.missing_ok:
-                return record
-            raise KeyError(f"RelabelBoxes: record has no field {self.field!r} (fields: {sorted(record)})")
-        found = record[self.field]
-        if not isinstance(found, Boxes):
-            raise ValueError(f"RelabelBoxes: {self.field!r} holds a {type(found).__name__}, not Boxes")
-        names_of = list(found.classes or self.classes or [])
+        found = target
+        names_of = list(found.classes or (_names_by_id(self.classes) if self.classes else []))
         labels = [] if found.labels is None else list(np.asarray(_numpy(found.labels)).reshape(-1).tolist())
         as_names = bool(labels) and all(isinstance(label, str) for label in labels)
         named: List[str] = []
@@ -642,7 +487,7 @@ class RelabelBoxes:
                 named.append(names_of[int(label)])
             else:
                 raise ValueError(
-                    f"RelabelBoxes: class id {int(label)} under {self.field!r} has no name — the boxes carry "
+                    f"RelabelBoxes: class id {int(label)} has no name — the boxes carry "
                     f"{len(names_of)} class names; give the names their ids stand for (classes)"
                 )
         new_names: List[Optional[str]] = []
@@ -672,7 +517,7 @@ class RelabelBoxes:
             extras=extras,
             classes=vocabulary,
         )
-        return {**record, self.field: relabelled}
+        return relabelled
 
 
 def _names_by_id(classes: Union[List[str], Dict[str, int]]) -> List[str]:

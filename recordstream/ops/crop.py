@@ -20,14 +20,14 @@ a data loader reads a validation set by index.
 
 import dataclasses
 import random
-from typing import Any, List, Literal, Optional, Sequence, Tuple
+from typing import Any, List, Literal, Optional, Sequence, Tuple, Union
 
 import numpy as np
 from confluid import configurable
 
 from recordstream._compat import is_torch_tensor
-from recordstream.items import POLYGONS, Boxes, Image, NDArrayItem, Record, item_data, with_data
-from recordstream.transform import Transform
+from recordstream.algorithm import Algorithm, returns
+from recordstream.items import POLYGONS, Boxes, Image, NDArrayItem, item_data, with_data
 
 #: Where the piece is cut: anywhere (training), the middle (validation — the same piece every epoch), or where it
 #: keeps the most boxes (the same piece every call).
@@ -81,7 +81,7 @@ def _area(ring: Ring) -> float:
 
 
 @configurable(category="op", group="detection", role="augment")
-class RandomCropDetection(Transform):
+class RandomCropDetection(Algorithm):
     """Cut a picture to a ``height`` x ``width`` piece with its boxes and mask outlines (module docstring).
 
     ``random`` draws the piece's place from Python's ``random`` module, which a data loader seeds per worker and per
@@ -95,30 +95,12 @@ class RandomCropDetection(Transform):
             both ways), every call the same one. Pieces keeping as many are told apart by the box area they keep,
             then by how near the picture's middle they start. A picture without boxes gets the middle piece.
         min_size_px: A box the cut leaves narrower or lower than this many pixels is dropped with its label.
-        input_key: Record key carrying the picture (default ``"image"``).
-        target_key: Record key carrying the ``Boxes``; a record without it has its picture cut alone.
     """
 
-    consumes = (Boxes,)
-    produces = (Boxes,)
-
-    def __init__(
-        self,
-        height: int = 0,
-        width: int = 0,
-        placement: Placement = "random",
-        min_size_px: float = 3.0,
-        input_key: str = "image",
-        target_key: str = "target",
-    ) -> None:
-        super().__init__()
-        # Store only (zero-arg construction); the size is checked at use — the placement by confluid, when built.
-        self.height = int(height)
-        self.width = int(width)
-        self.placement: Placement = placement
-        self.min_size_px = float(min_size_px)
-        self.input_key = str(input_key)
-        self.target_key = str(target_key)
+    height: int = 0
+    width: int = 0
+    placement: Placement = "random"
+    min_size_px: float = 3.0
 
     def _start(self, size: int, piece: int) -> int:
         """Where the piece starts along an axis of ``size`` pixels (0 when the picture is no larger)."""
@@ -227,37 +209,40 @@ class RandomCropDetection(Transform):
             return torch.as_tensor(values, dtype=original.dtype)
         return np.asarray(values, dtype=np.asarray(original).dtype)
 
-    def _picture(self, record: Record) -> Tuple[Any, np.ndarray]:
-        """The record's picture item and its pixels, refused when the piece size is unset or the picture is missing
-        or already tensorized."""
+    def pixels_of(self, image: Any) -> np.ndarray:
+        """The picture's pixels, refused when the piece size is unset or the picture is already tensorized."""
         if self.height < 1 or self.width < 1:
             raise ValueError(f"RandomCropDetection: height and width must be set (got {self.height} x {self.width})")
-        if self.input_key not in record:
-            raise ValueError(f"RandomCropDetection: no {self.input_key!r} in the record (keys: {list(record)})")
-        item = record[self.input_key]
-        pixels = np.asarray(item_data(item))
-        if isinstance(item, Image) and item.layout == "CHW":
+        if isinstance(image, Image) and image.layout == "CHW":
             raise ValueError("RandomCropDetection: a CHW picture — cut it before it is tensorized (HWC or 2-D)")
-        return item, pixels
+        return np.asarray(item_data(image))
 
-    def cut_at(self, record: Record, top: int, left: int) -> Record:
-        """``record`` with its picture cut to the piece whose top-left pixel is ``(top, left)`` and its boxes and
-        outlines cut with it — the one cut this step and :class:`PieceSource` make."""
-        item, pixels = self._picture(record)
-        out = dict(record)
-        piece = self._cut(pixels, top, left)
-        out[self.input_key] = with_data(item, piece) if isinstance(item, NDArrayItem) else piece
-        target = record.get(self.target_key)
-        if isinstance(target, Boxes):
-            out[self.target_key] = self._cut_boxes(target, top, left)
-        return out
+    def cut(self, image: Any, target: Any, top: int, left: int) -> Tuple[Any, Any]:
+        """The picture cut to the piece whose top-left pixel is ``(top, left)`` and its boxes and outlines cut with
+        it — the one cut this step and :class:`PieceSource` make."""
+        piece = self._cut(self.pixels_of(image), top, left)
+        return (
+            with_data(image, piece) if isinstance(image, NDArrayItem) else piece,
+            self._cut_boxes(target, top, left) if isinstance(target, Boxes) else target,
+        )
 
-    def __call__(self, record: Record) -> Record:
-        _, pixels = self._picture(record)
-        rows, columns = pixels.shape[:2]
-        target = record.get(self.target_key)
+    @returns("image", "target")
+    def compute(
+        self, image: Union[Image, Any], target: Optional[Union[Boxes, Any]] = None
+    ) -> Tuple[Union[Image, Any], Optional[Union[Boxes, Any]]]:
+        """Cut the picture and what lies on it.
+
+        Args:
+            image: The picture (HWC or 2-D).
+            target: Its boxes; a record without them has its picture cut alone.
+
+        Returns:
+            image: The piece.
+            target: The boxes the piece keeps, in its pixels.
+        """
+        rows, columns = self.pixels_of(image).shape[:2]
         if self.placement == "densest" and isinstance(target, Boxes):
             top, left = self._densest(target, rows, columns)
         else:
             top, left = self._start(rows, self.height), self._start(columns, self.width)
-        return self.cut_at(record, top, left)
+        return self.cut(image, target, top, left)

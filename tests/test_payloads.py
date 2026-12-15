@@ -60,7 +60,9 @@ class TestARasterIsColoured:
     def test_another_range_colours_the_same_data_again(self) -> None:
         plane = _plane(2)
         raster = Raster(data=plane, kind="values", low=float(plane.min()), high=float(plane.max()))
-        paint = ConvertToImage(colormap="magma", vmin=-0.5, vmax=1.5, width=None, height=None, field="v", output="out")
+        paint = ConvertToImage(
+            colormap="magma", vmin=-0.5, vmax=1.5, width=None, height=None, keys={"array": "v", "image": "out"}
+        )
         expected = np.asarray(paint({"v": plane})["out"])
         assert np.array_equal(raster.rgb("magma", low=-0.5, high=1.5), expected)
         assert not np.array_equal(raster.rgb("magma"), expected)

@@ -14,7 +14,6 @@ from typing import Any, Dict, Optional, Sequence, Tuple
 
 from PIL import Image as PILImage
 
-from recordstream.describe import raster_of
 from recordstream.items import Boxes
 from recordstream.payloads import BOX_COLOURS, Raster
 
@@ -26,6 +25,8 @@ _ENTRY = "picture"
 
 def pictured(value: Any) -> bool:  # any record value
     """Whether ``value`` has a picture: it has a raster (:func:`recordstream.describe.raster_of`)."""
+    from recordstream.describe import raster_of  # describe imports the ops, the ops this package
+
     return raster_of(value) is not None
 
 

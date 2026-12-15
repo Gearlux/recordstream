@@ -1,26 +1,24 @@
-"""An ``Algorithm`` declares its settings, inputs and outputs; the recordstream op is derived.
+"""An ``Algorithm`` is its settings as fields and one typed ``compute``; the recordstream op is derived.
 
-The author writes three kinds of slot and one method::
+The author writes::
 
     class BackgroundLevel(Algorithm):
-        percentile: float = Param(default=25.0, doc="...")   # a setting (constructor argument)
-        image: Image = Input(doc="...")                       # read from the record entry "image"
-        background: float = Output(doc="...")                 # written to the record entry "background"
+        percentile: float = 25.0                                  # a setting (constructor argument)
 
-        def compute(self):
-            return {"background": ...}
+        @returns("background")                                     # what it gives, by name
+        def compute(self, image: Image) -> float: ...             # an input, and the value given
 
-and never sees a record: reading the inputs out of one, checking them, and writing the outputs back
-is the base class's job, done once for every algorithm. Everything else a tool needs — the
-constructor, the settings schema, the output sockets, the chain checker's ``consumes`` /
-``produces`` — is derived from the same three declarations.
+and never sees a record: finding the inputs in one — by name, then by type — checking them, and writing the
+outputs back is the base class's job, done once for every algorithm. Everything else a tool needs — the
+constructor, the settings schema, the output sockets, the chain checker's ``consumes`` / ``produces`` — is
+derived from the same class.
 """
 
 import inspect
 import os
 import pickle
 import re
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, ClassVar, Dict, List, Optional, Tuple, TypedDict
 
 import confluid
 import numpy as np
@@ -31,7 +29,7 @@ from typing_extensions import Annotated
 
 import recordstream
 from recordstream import Boxes, FlowGraph, Image, Mask, Stream
-from recordstream.algorithm import Algorithm, Input, Output, Param, algorithm_spec
+from recordstream.algorithm import Algorithm, algorithm_spec, returns
 from recordstream.ops.contract import ANY_TYPE, ChainContractError, check_chain
 from recordstream.ops.numpy import Threshold
 
@@ -40,63 +38,78 @@ Percent = Annotated[float, Interval(ge=0.0, le=100.0)]
 
 @configurable(category="op", group="test")
 class BackgroundLevel(Algorithm):
-    """Estimate an image's background level: a low percentile of its per-row medians."""
+    """Estimate an image's background level: a low percentile of its per-row medians.
 
-    percentile: Percent = Param(default=25.0, doc="Percentile rank in [0, 100] across the per-row medians.")
-    image: Image = Input(doc="The image to read.")
-    background: float = Output(doc="The background level, in the image's own units.")
+    Args:
+        percentile: Percentile rank in [0, 100] across the per-row medians.
+    """
 
-    def compute(self) -> Dict[str, Any]:
-        per_row = np.median(np.asarray(self.image, dtype=np.float64), axis=1)
-        return {"background": float(np.percentile(per_row, self.percentile))}
+    percentile: Percent = 25.0
+
+    @returns("background")
+    def compute(self, image: Image) -> float:
+        """Read one image.
+
+        Args:
+            image: The image to read.
+
+        Returns:
+            background: The background level, in the image's own units.
+        """
+        per_row = np.median(np.asarray(image, dtype=np.float64), axis=1)
+        return float(np.percentile(per_row, self.percentile))
 
 
 @configurable(category="op", group="test")
 class KeepCentredBoxes(Algorithm):
     """Keep the boxes whose centre pixel is ON in a mask."""
 
-    mask: Mask = Input(doc="The mask to test against.")
-    boxes: Boxes = Input(doc="The boxes to filter.")
-    kept: Boxes = Output(doc="The boxes whose centre is ON.")
-
-    def compute(self) -> Dict[str, Any]:
-        return {"kept": _centred(self.mask, self.boxes)}
+    @returns("kept")
+    def compute(self, mask: Mask, boxes: Boxes) -> Boxes:
+        return _centred(mask, boxes)
 
 
 @configurable(category="op", group="test")
 class DropOffMaskBoxes(Algorithm):
-    """The same filter, written back over the boxes it read — ``replaces`` declared once, in the class."""
+    """The same filter, written back over the boxes it read: the result is named as the input is."""
 
-    mask: Mask = Input(doc="The mask to test against.")
-    boxes: Boxes = Input(doc="The boxes to filter.")
-    kept: Boxes = Output(replaces="boxes", doc="The boxes whose centre is ON.")
-
-    def compute(self) -> Dict[str, Any]:
-        return {"kept": _centred(self.mask, self.boxes)}
+    def compute(self, mask: Mask, boxes: Boxes) -> Boxes:
+        return _centred(mask, boxes)
 
 
 class WhereWasIRun(Algorithm):
     """Report the process that computed the record — proves a record crossed into a worker."""
 
-    tag: int = Input(doc="Any value; the record needs one input.")
-    pid: int = Output(doc="The computing process's id.")
-
-    def compute(self) -> Dict[str, Any]:
-        return {"pid": os.getpid()}
+    @returns("pid")
+    def compute(self, tag: int) -> int:
+        return os.getpid()
 
 
 class ScaleWithOptionalMask(Algorithm):
     """Multiply an image; where a mask is given, only under the mask."""
 
-    factor: float = Param(default=2.0, doc="The multiplier.")
-    image: Image = Input(doc="The image.")
-    mask: Optional[Mask] = Input(default=None, doc="Where to apply it; absent = everywhere.")
-    scaled: np.ndarray = Output(doc="The scaled pixels.")
+    factor: float = 2.0
 
-    def compute(self) -> Dict[str, Any]:
-        pixels = np.asarray(self.image, dtype=np.float64)
-        where = np.ones(pixels.shape, bool) if self.mask is None else np.asarray(self.mask, bool)
-        return {"scaled": np.where(where, pixels * self.factor, pixels)}
+    @returns("scaled")
+    def compute(self, image: Image, mask: Optional[Mask] = None) -> np.ndarray:
+        pixels = np.asarray(image, dtype=np.float64)
+        where = np.ones(pixels.shape, bool) if mask is None else np.asarray(mask, bool)
+        return np.where(where, pixels * self.factor, pixels)
+
+
+class Sum(Algorithm):
+    """Two numbers, the second one scaling the first."""
+
+    offset: float = 0.0
+
+    @returns("sum")
+    def compute(self, a: float, scale: float) -> float:
+        """Add them up.
+
+        Returns:
+            The scaled number and the offset.
+        """
+        return a * scale + self.offset
 
 
 def _centred(mask: Mask, boxes: Boxes) -> Boxes:
@@ -133,9 +146,9 @@ class TestStandalone:
 
     def test_the_output_is_readable_after_a_run_and_none_before(self) -> None:
         algo = BackgroundLevel()
-        assert algo.background is None
+        assert getattr(algo, "background") is None
         algo.run(image=_image())
-        assert algo.background == _expected_background(_image(), 25.0)
+        assert getattr(algo, "background") == _expected_background(_image(), 25.0)
 
     def test_run_refuses_an_input_that_is_not_declared(self) -> None:
         with pytest.raises(
@@ -153,59 +166,85 @@ class TestStandalone:
         mask = Mask(np.array([[True, False], [False, False]]))
         assert ScaleWithOptionalMask().run(image=image, mask=mask)["scaled"].tolist() == [[2.0, 1.0], [1.0, 1.0]]
 
-    def test_the_shared_instance_keeps_no_input_values(self) -> None:
-        """Inputs live on a per-run copy, so the configured object never holds a record's arrays."""
+    def test_the_instance_keeps_no_input_values(self) -> None:
+        """An input is an argument, so the configured object never holds a record's arrays."""
         algo = BackgroundLevel()
         algo.run(image=_image())
         algo({"image": _image()})
         assert "image" not in vars(algo)
-        with pytest.raises(AttributeError):
-            algo.image  # noqa: B018 — the read IS the assertion
+
+    def test_a_result_that_is_one_value_is_an_output_too(self) -> None:
+        assert Sum(offset=1.0).run(a=2.0, scale=3.0) == {"sum": 7.0}
 
 
 class TestCompute:
-    def test_forgetting_an_output_is_refused(self) -> None:
+    def test_several_outputs_are_the_values_of_a_tuple_in_order(self) -> None:
+        class Levels(Algorithm):
+            @returns("floor", "level")
+            def compute(self, x: float) -> Tuple[float, float]:
+                return x, x + 6.0
+
+        assert Levels().run(x=1.0) == {"floor": 1.0, "level": 7.0}
+        assert Levels()({"x": 1.0}) == {"x": 1.0, "floor": 1.0, "level": 7.0}
+
+    def test_returning_too_few_values_is_refused(self) -> None:
         class Two(Algorithm):
-            x: float = Input()
-            a: float = Output()
-            b: float = Output()
-
-            def compute(self) -> Dict[str, Any]:
-                return {"a": self.x}
-
-        with pytest.raises(TypeError, match=r"Two\.compute\(\) returned \['a'\]; it must return exactly \['a', 'b'\]"):
-            Two().run(x=1.0)
-
-    def test_an_undeclared_output_is_refused(self) -> None:
-        class One(Algorithm):
-            x: float = Input()
-            a: float = Output()
-
-            def compute(self) -> Dict[str, Any]:
-                return {"a": self.x, "extra": 1}
+            @returns("a", "b")
+            def compute(self, x: float) -> Tuple[float, float]:
+                return (x,)  # type: ignore[return-value]
 
         with pytest.raises(
-            TypeError, match=r"One\.compute\(\) returned \['a', 'extra'\]; it must return exactly \['a'\]"
+            TypeError, match=r"Two\.compute\(\) returned a tuple of 1; it must return a tuple of 2: a, b"
         ):
-            One().run(x=1.0)
+            Two().run(x=1.0)
 
-    def test_returning_something_other_than_a_mapping_is_refused(self) -> None:
+    def test_returning_too_many_values_is_refused(self) -> None:
+        class More(Algorithm):
+            @returns("a", "b")
+            def compute(self, x: float) -> Tuple[float, float]:
+                return x, x, 1.0  # type: ignore[return-value]
+
+        with pytest.raises(TypeError, match=r"More\.compute\(\) returned a tuple of 3; it must return a tuple of 2"):
+            More().run(x=1.0)
+
+    def test_returning_one_value_where_several_are_named_is_refused(self) -> None:
         class Bare(Algorithm):
-            x: float = Input()
-            a: float = Output()
+            @returns("a", "b")
+            def compute(self, x: float) -> Tuple[float, float]:
+                return x  # type: ignore[return-value]
 
-            def compute(self) -> Any:
-                return self.x
-
-        with pytest.raises(TypeError, match=r"Bare\.compute\(\) returned float; it must return exactly \['a'\]"):
+        with pytest.raises(TypeError, match=r"Bare\.compute\(\) returned a float; it must return a tuple of 2: a, b"):
             Bare().run(x=1.0)
+
+    def test_a_single_named_result_may_itself_be_a_tuple_or_a_mapping(self) -> None:
+        class Pair(Algorithm):
+            @returns("span")
+            def compute(self, x: float) -> Tuple[float, float]:
+                return x, x
+
+        class Table(Algorithm):
+            @returns("table")
+            def compute(self, x: float) -> Dict[str, float]:
+                return {"x": x}
+
+        assert Pair().run(x=1.0) == {"span": (1.0, 1.0)}
+        assert Table().run(x=1.0) == {"table": {"x": 1.0}}
 
     def test_an_algorithm_without_compute_says_so(self) -> None:
         class Unwritten(Algorithm):
-            a: float = Output()
+            level: float = 1.0
 
         with pytest.raises(NotImplementedError, match=r"Unwritten must implement compute\(\)"):
             Unwritten().run()
+
+    def test_one_that_returns_nothing_writes_nothing(self) -> None:
+        seen: List[float] = []
+
+        class Looks(Algorithm):
+            def compute(self, x: float) -> None:
+                seen.append(x)
+
+        assert Looks()({"x": 1.0}) == {"x": 1.0} and seen == [1.0]
 
 
 # --------------------------------------------------------------------------------------------
@@ -222,25 +261,25 @@ class TestSettings:
             p.kind is inspect.Parameter.KEYWORD_ONLY for p in inspect.signature(BackgroundLevel).parameters.values()
         )
 
-    def test_a_param_without_default_is_required(self) -> None:
+    def test_a_setting_without_default_is_required(self) -> None:
         class NeedsPath(Algorithm):
-            path: str = Param(doc="Where to read from.")
-            out: str = Output()
+            path: str
 
-            def compute(self) -> Dict[str, Any]:
-                return {"out": self.path}
+            @returns("needs_path")
+            def compute(self) -> str:
+                return self.path
 
-        assert NeedsPath(path="x").run() == {"out": "x"}
+        assert NeedsPath(path="x").run() == {"needs_path": "x"}
         with pytest.raises(TypeError, match=r"NeedsPath\(\) missing parameter 'path'"):
             NeedsPath()  # type: ignore[call-arg]
 
     def test_a_mutable_default_is_not_shared_between_instances(self) -> None:
         class Collects(Algorithm):
-            names: List[str] = Param(default=[], doc="Names.")
-            out: int = Output()
+            names: List[str] = []
 
-            def compute(self) -> Dict[str, Any]:
-                return {"out": len(self.names)}
+            @returns("collects")
+            def compute(self) -> int:
+                return len(self.names)
 
         first, second = Collects(), Collects()
         first.names.append("a")
@@ -248,11 +287,11 @@ class TestSettings:
 
     def test_an_unknown_parameter_is_refused(self) -> None:
         class Plain(Algorithm):
-            level: float = Param(default=1.0)
-            out: float = Output()
+            level: float = 1.0
 
-            def compute(self) -> Dict[str, Any]:
-                return {"out": self.level}
+            @returns("plain")
+            def compute(self) -> float:
+                return self.level
 
         with pytest.raises(TypeError, match=r"Plain\(\) got unknown parameter\(s\) \['levle'\]"):
             Plain(levle=2.0)  # type: ignore[call-arg]
@@ -260,6 +299,26 @@ class TestSettings:
     def test_an_unknown_parameter_is_refused_by_confluid_too(self) -> None:
         with pytest.raises(ValueError, match="percentil"):
             BackgroundLevel(percentil=30.0)  # type: ignore[call-arg]
+
+    def test_a_class_variable_a_private_name_and_an_unannotated_one_are_no_settings(self) -> None:
+        class Plain(Algorithm):
+            level: float = 1.0
+            rated_power: ClassVar[float] = 2.0
+            _cache: Optional[int] = None
+            reports = "plain"
+
+            @returns("plain")
+            def compute(self) -> float:
+                return self.level
+
+        assert [slot.name for slot in algorithm_spec(Plain).params] == ["level"]
+
+    def test_a_subclass_may_give_a_setting_another_default(self) -> None:
+        class Lower(BackgroundLevel):
+            percentile = 5.0
+
+        assert Lower().percentile == 5.0 and BackgroundLevel().percentile == 25.0
+        assert algorithm_spec(Lower).params[0].doc == algorithm_spec(BackgroundLevel).params[0].doc
 
     def test_an_input_is_not_a_constructor_argument(self) -> None:
         with pytest.raises(ValueError, match="image"):
@@ -303,52 +362,87 @@ class TestAsAnOp:
         """Only a registered ITEM type is checked; a float input accepts a numpy float32."""
 
         class Double(Algorithm):
-            x: float = Input()
-            y: float = Output()
+            @returns("double")
+            def compute(self, x: float) -> float:
+                return x * 2
 
-            def compute(self) -> Dict[str, Any]:
-                return {"y": self.x * 2}
-
-        assert Double()({"x": np.float32(1.5)})["y"] == 3.0
+        assert Double()({"x": np.float32(1.5)})["double"] == 3.0
+        assert Double()({"x": np.array(1.5)})["double"] == 3.0  # a 0-d array serves as a number under the name
 
 
-class TestReplacingOutputs:
-    def test_a_replacing_output_writes_back_where_its_input_was_read(self) -> None:
+class TestFindingAnInput:
+    """The entry of the input's name, else the first of its type that no other input takes."""
+
+    def test_the_name_first_then_the_type_in_record_order(self) -> None:
+        assert Sum()({"level": 2.0, "scale": 3.0})["sum"] == 6.0
+        assert Sum()({"scale": 3.0, "level": 2.0})["sum"] == 6.0  # scale is taken by its name, wherever it stands
+        noted = Sum(offset=-1.0)({"x": 5.0, "y": 2.0, "z": 100.0})
+        assert noted["sum"] == 9.0  # neither name is there: the first number, then the next
+
+    def test_an_item_stored_under_another_name_is_found(self) -> None:
+        image = _image()
+        assert BackgroundLevel()({"id": "r1", "photo": image})["background"] == _expected_background(image, 25.0)
+
+    def test_an_entry_of_the_name_but_another_type_is_passed_over(self) -> None:
+        image = _image()
+        record = {"image": np.zeros((4, 4)), "photo": image}
+        assert BackgroundLevel()(record)["background"] == _expected_background(image, 25.0)
+
+    def test_an_entry_keys_names_is_never_taken_by_another_input(self) -> None:
+        assert Sum(keys={"scale": "x"})({"x": 3.0, "y": 2.0})["sum"] == 6.0
+
+    def test_an_input_left_without_an_entry_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="Sum needs the input 'a'.*nor another entry of type float.*it has: scale"):
+            Sum()({"scale": 3.0})
+
+    def test_a_flag_is_no_number(self) -> None:
+        with pytest.raises(ValueError, match="Sum needs the input 'a'"):
+            Sum()({"valid": True, "scale": 3.0})
+
+    def test_an_optional_input_is_taken_by_its_name_only(self) -> None:
+        """Not carrying it is its other answer: a mask about something else must not become this one."""
+        record = {"image": Image(np.ones((1, 2)), layout="HWC"), "other": Mask(np.array([[True, False]]))}
+        assert ScaleWithOptionalMask()(record)["scaled"].tolist() == [[2.0, 2.0]]
+
+    def test_a_text_is_taken_by_its_name_only(self) -> None:
+        class Reads(Algorithm):
+            @returns("reads")
+            def compute(self, folder: str) -> str:
+                return folder
+
+        with pytest.raises(ValueError, match="Reads needs the input 'folder'"):
+            Reads()({"id": "r1"})
+
+
+class TestNamingAnOutput:
+    def test_an_item_result_is_named_by_its_type_and_any_other_by_returns(self) -> None:
+        assert list(DropOffMaskBoxes().produces) == ["boxes"]
+        assert list(KeepCentredBoxes().produces) == ["kept"]  # @returns names an item result too
+        assert list(Sum().produces) == ["sum"]
+
+    def test_one_named_like_an_input_writes_back_where_that_was_read(self) -> None:
         out = DropOffMaskBoxes()(_mask_and_boxes())
         assert set(out) == {"mask", "boxes"}
         assert out["boxes"].boxes == [[0, 0, 4, 4]]
 
-    def test_it_follows_the_input_when_keys_moves_the_input(self) -> None:
+    def test_it_follows_the_input_to_the_entry_it_was_found_in(self) -> None:
         record = _mask_and_boxes()
         record = {"mask": record["mask"], "predictions": record["boxes"]}
-        out = DropOffMaskBoxes(keys={"boxes": "predictions"})(record)
-        assert set(out) == {"mask", "predictions"}
-        assert out["predictions"].boxes == [[0, 0, 4, 4]]
-
-    def test_keys_on_the_output_itself_still_wins(self) -> None:
-        out = DropOffMaskBoxes(keys={"kept": "filtered"})(_mask_and_boxes())
-        assert out["filtered"].boxes == [[0, 0, 4, 4]]
-        assert out["boxes"].boxes == [[0, 0, 4, 4], [6, 6, 9, 9]]
-
-    def test_replaces_must_name_an_input(self) -> None:
-        with pytest.raises(
-            TypeError,
-            match=r"Wrong: the output 'kept' replaces 'box', which is not an input; the inputs are \['boxes'\]",
-        ):
-
-            class Wrong(Algorithm):
-                boxes: Boxes = Input()
-                kept: Boxes = Output(replaces="box")
+        for op in (DropOffMaskBoxes(keys={"boxes": "predictions"}), DropOffMaskBoxes()):
+            out = op(record)
+            assert set(out) == {"mask", "predictions"}
+            assert out["predictions"].boxes == [[0, 0, 4, 4]]
 
 
 class TestWhatTheUserReadsWhenTheRecordIsWrong:
-    def test_the_entry_is_stored_under_another_name(self) -> None:
+    def test_no_entry_can_feed_the_input(self) -> None:
         message = (
             "BackgroundLevel needs the input 'image' (Image) from the record entry 'image', which this record "
-            "does not carry (it has: photo) — if it is stored under another name, set keys: {image: <entry>}"
+            "does not carry, nor another entry of type Image (it has: photo) — if it is stored under another name, set "
+            "keys: {image: <entry>}"
         )
         with pytest.raises(ValueError, match=f"^{_escaped(message)}$"):
-            BackgroundLevel()({"photo": _image()})
+            BackgroundLevel()({"photo": np.zeros((4, 4))})
 
     def test_keys_names_an_entry_the_record_does_not_carry(self) -> None:
         message = (
@@ -360,7 +454,8 @@ class TestWhatTheUserReadsWhenTheRecordIsWrong:
 
     def test_the_entry_has_the_wrong_item_type(self) -> None:
         message = (
-            "BackgroundLevel: the input 'image' must be of type Image, but the record entry 'image' is of type ndarray"
+            "BackgroundLevel: the input 'image' must be of type Image, but the record entry 'image' is of type "
+            "ndarray, and no other entry is of that type (it has: image)"
         )
         with pytest.raises(ValueError, match=f"^{_escaped(message)}$"):
             BackgroundLevel()({"image": np.zeros((4, 4))})
@@ -394,32 +489,133 @@ def _escaped(text: str) -> str:
 
 class TestDeclaring:
     def test_a_hand_written_constructor_is_refused(self) -> None:
-        with pytest.raises(TypeError, match=r"Custom: an Algorithm's constructor is generated from its Param slots"):
+        with pytest.raises(TypeError, match=r"Custom: an Algorithm's constructor is generated from its fields"):
 
             class Custom(Algorithm):
-                level: float = Param(default=1.0)
+                level: float = 1.0
 
                 def __init__(self, level: float = 1.0) -> None:
                     self.level = level
 
-    def test_a_slot_may_not_shadow_the_base_class(self) -> None:
-        with pytest.raises(TypeError, match=r"Shadow: the slot name\(s\) \['run'\] are taken by Algorithm itself"):
+    def test_a_setting_may_not_shadow_the_base_class(self) -> None:
+        with pytest.raises(TypeError, match=r"Shadow: the name\(s\) \['run'\] are taken by Algorithm itself"):
 
             class Shadow(Algorithm):
-                run: float = Input()  # type: ignore[assignment]
+                run: float = 1.0  # type: ignore[assignment]
 
-    def test_a_subclass_inherits_the_slots_and_may_add_more(self) -> None:
+    def test_a_name_is_a_setting_or_an_input_never_both(self) -> None:
+        with pytest.raises(TypeError, match=r"Twice: \['level'\] name both a setting and an input or output"):
+
+            class Twice(Algorithm):
+                level: float = 1.0
+
+                @returns("twice")
+                def compute(self, level: float) -> float:
+                    return level
+
+    def test_what_compute_takes_and_gives_must_be_said(self) -> None:
+        with pytest.raises(TypeError, match=r"Untyped\.compute\(\): say the type of the input 'x'"):
+
+            class Untyped(Algorithm):
+                @returns("untyped")
+                def compute(self, x) -> float:  # type: ignore[no-untyped-def]
+                    return 1.0
+
+        with pytest.raises(TypeError, match=r"Silent\.compute\(\): say what it returns"):
+
+            class Silent(Algorithm):
+                def compute(self, x: float):  # type: ignore[no-untyped-def]
+                    return x
+
+        with pytest.raises(TypeError, match=r"Loose\.compute\(\): the result type .*Dict.* names no outputs"):
+
+            class Loose(Algorithm):
+                def compute(self, x: float) -> Dict[str, Any]:
+                    return {"a": x}
+
+        with pytest.raises(TypeError, match=r"Star\.compute\(\): write each input as an argument of its own"):
+
+            class Star(Algorithm):
+                @returns("star")
+                def compute(self, **inputs: float) -> float:
+                    return 1.0
+
+    def test_a_result_that_is_no_item_needs_a_name(self) -> None:
+        with pytest.raises(
+            TypeError, match=r'Loose\.compute\(\): a result of type float needs a name — write @returns\("<name>"\)'
+        ):
+
+            class Loose(Algorithm):
+                def compute(self, x: float) -> float:
+                    return x
+
+        with pytest.raises(TypeError, match=r"Pairs\.compute\(\): a tuple result names no outputs"):
+
+            class Pairs(Algorithm):
+                def compute(self, x: float) -> Tuple[float, float]:
+                    return x, x
+
+    def test_a_typed_dict_result_is_refused(self) -> None:
+        class Levels(TypedDict):
+            a: float
+
+        with pytest.raises(TypeError, match=r"Gives\.compute\(\): the result type Levels names no outputs — name each"):
+
+            class Gives(Algorithm):
+                def compute(self, x: float) -> Levels:
+                    return {"a": x}
+
+    def test_returns_names_one_output_per_value_of_the_tuple(self) -> None:
+        with pytest.raises(
+            TypeError, match=r"@returns names 2 outputs \(a, b\), so it returns Tuple\[\.\.\.\] of 2 types"
+        ):
+
+            class Three(Algorithm):
+                @returns("a", "b")
+                def compute(self, x: float) -> Tuple[float, float, float]:
+                    return x, x, x
+
+        with pytest.raises(TypeError, match=r"@returns names 2 outputs"):
+
+            class Open(Algorithm):
+                @returns("a", "b")
+                def compute(self, x: float) -> Tuple[float, ...]:
+                    return x, x
+
+        with pytest.raises(TypeError, match=r"@returns names a, but compute returns None"):
+
+            class Nothing(Algorithm):
+                @returns("a")
+                def compute(self, x: float) -> None:
+                    return None
+
+    def test_returns_refuses_a_name_that_is_no_identifier_or_given_twice(self) -> None:
+        with pytest.raises(TypeError, match=r"each output name must be an identifier, not 'a b'"):
+            returns("a b")
+        with pytest.raises(TypeError, match=r"the output name\(s\) \['a'\] are given twice"):
+            returns("a", "a")
+        with pytest.raises(TypeError, match="name at least one output"):
+            returns()
+
+    def test_a_subclass_inherits_the_settings_and_may_add_more(self) -> None:
         class Tuned(BackgroundLevel):
-            gain: float = Param(default=1.0, doc="Multiplier on the level.")
+            gain: float = 1.0
 
-            def compute(self) -> Dict[str, Any]:
-                return {"background": super().compute()["background"] * self.gain}
+            @returns("background")
+            def compute(self, image: Image) -> float:
+                """What it gives.
+
+                Returns:
+                    background: The background level, in the image's own units.
+                """
+                return super().compute(image) * self.gain
 
         image = _image()
         assert list(inspect.signature(Tuned).parameters) == ["percentile", "gain", "keys"]
+        assert algorithm_spec(Tuned).inputs[0].doc == "The image to read."  # the parent documented it
         assert Tuned(gain=2.0)({"image": image})["background"] == 2.0 * _expected_background(image, 25.0)
 
-    def test_a_subclass_without_new_slots_keeps_the_parent_constructor(self) -> None:
+    def test_a_subclass_without_new_settings_keeps_the_parent_constructor(self) -> None:
         """Regenerating it would drop confluid's validation wrapper around the parent's constructor."""
 
         class Renamed(BackgroundLevel):
@@ -450,12 +646,33 @@ class TestIntrospection:
     def test_algorithm_spec_reads_an_instance_like_its_class(self) -> None:
         assert algorithm_spec(BackgroundLevel()) == algorithm_spec(BackgroundLevel)
 
-    def test_algorithm_spec_names_optional_inputs_and_replacing_outputs(self) -> None:
+    def test_algorithm_spec_names_optional_inputs(self) -> None:
         assert [(s.name, s.required, s.default) for s in algorithm_spec(ScaleWithOptionalMask).inputs] == [
             ("image", True, None),
             ("mask", False, None),
         ]
-        assert [(s.name, s.replaces) for s in algorithm_spec(DropOffMaskBoxes).outputs] == [("kept", "boxes")]
+
+    def test_a_result_that_is_one_value_is_documented_by_compute(self) -> None:
+        (total,) = algorithm_spec(Sum).outputs
+        assert (total.name, total.annotation, total.doc) == ("sum", float, "The scaled number and the offset.")
+
+    def test_each_of_several_outputs_is_documented_by_its_entry_in_returns(self) -> None:
+        class Levels(Algorithm):
+            @returns("floor", "level")
+            def compute(self, x: float) -> Tuple[float, float]:
+                """Two levels.
+
+                Returns:
+                    floor: The floor, in dB.
+                    level: The level six dB above
+                        the floor.
+                """
+                return x, x + 6.0
+
+        assert [(slot.name, slot.annotation, slot.doc) for slot in algorithm_spec(Levels).outputs] == [
+            ("floor", float, "The floor, in dB."),
+            ("level", float, "The level six dB above the floor."),
+        ]
 
     def test_confluid_sees_the_params_and_keys_as_settings_and_nothing_else(self) -> None:
         fields = to_pydantic(BackgroundLevel).model_json_schema()["properties"]
@@ -473,22 +690,11 @@ class TestIntrospection:
         assert docs["percentile"] == "Percentile rank in [0, 100] across the per-row medians."
         assert set(docs) == {"percentile", "keys"}
 
-    def test_the_type_checker_is_told_which_members_are_constructor_arguments(self) -> None:
-        """mypy/pyright read ``__dataclass_transform__`` and each field specifier's ``init`` default.
-
-        Measured with mypy on the declaring spelling: ``BackgroundLevel(percentil=30.0)`` (typo),
-        ``BackgroundLevel(percentile="high")`` (wrong type) and ``BackgroundLevel(image=...)`` (an input
-        is not a setting) are errors, while ``BackgroundLevel()`` and ``BackgroundLevel(percentile=30.0)``
-        are not. The spelling ``percentile: Param[float] = 25.0`` was rejected because mypy could not
-        tell inputs from constructor arguments there and refused the correct call.
-        """
-        meta = Algorithm.__dataclass_transform__  # type: ignore[attr-defined]
-        assert meta["kw_only_default"] is True
-        assert set(meta["field_specifiers"]) == {Param, Input, Output}
-        for specifier, init in ((Param, Literal[True]), (Input, Literal[False]), (Output, Literal[False])):
-            parameter = inspect.signature(specifier).parameters["init"]
-            assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
-            assert parameter.annotation == init
+    def test_the_type_checker_is_told_the_fields_are_the_constructor(self) -> None:
+        """mypy/pyright read ``__dataclass_transform__``: with the fields as plain annotations,
+        ``BackgroundLevel(percentil=30.0)`` (typo), ``BackgroundLevel(percentile="high")`` (wrong type) and
+        ``BackgroundLevel(image=...)`` (an input is not a setting) are errors (measured with mypy)."""
+        assert Algorithm.__dataclass_transform__["kw_only_default"] is True  # type: ignore[attr-defined]
 
 
 class TestChainContract:
@@ -502,19 +708,41 @@ class TestChainContract:
         assert KeepCentredBoxes().produces == {"kept": "Boxes"}
         assert DropOffMaskBoxes(keys={"boxes": "predictions"}).produces == {"predictions": "Boxes"}
 
+    def test_match_entries_answers_for_types_as_a_record_does_for_values(self) -> None:
+        found = DropOffMaskBoxes().match_entries({"mask": "Mask", "predictions": "Boxes"})
+        assert found.reads == {"mask": "mask", "boxes": "predictions"} and found.missing == {}
+        assert found.writes == {"predictions": "Boxes"}
+        assert Sum().match_entries({"level": "number", "scale": "number"}).reads == {"a": "level", "scale": "scale"}
+        # nothing says what "level" holds: only a run can tell whether it is the number
+        assert Sum().match_entries({"level": "*", "scale": "*"}).undecided == {"a": "*"}
+
+    def test_a_trace_leaves_an_input_made_by_a_step_declaring_only_its_type_to_the_run(self) -> None:
+        from recordstream.flow import Tracer
+        from recordstream.ops.numpy import ConnectedComponents
+        from tests._subgraph_ops import SgMaskByType
+
+        tracer = Tracer(Stream(ops=[SgMaskByType(), ConnectedComponents(), BackgroundLevel()]))
+        _, groups, level = tracer.check({"image": Image(np.ones((4, 4)), layout="HWC")})
+        assert groups["verdict"] == "unverifiable" and "finds 'mask' by its type" in groups["note"]
+        assert level["verdict"] == "ok"
+
     def test_the_chain_checker_refuses_an_input_nothing_provides(self) -> None:
         with pytest.raises(ChainContractError, match=r"pane\.yaml: BackgroundLevel needs the record entry 'image'"):
-            check_chain([BackgroundLevel()], provided=["signal"], where="pane.yaml")
+            check_chain([BackgroundLevel()], provided={"signal": "Boxes"}, where="pane.yaml")
+
+    def test_the_chain_checker_finds_an_input_by_its_type(self) -> None:
+        check_chain([BackgroundLevel()], provided={"photo": "Image"})
+        check_chain([BackgroundLevel()], provided=["photo"])  # a name alone does not say: the run decides
+        with pytest.raises(ChainContractError, match="needs an entry of type Image: 'image' is of type Boxes"):
+            check_chain([BackgroundLevel()], provided={"image": "Boxes"})
 
     def test_the_chain_checker_follows_keys_and_earlier_outputs(self) -> None:
         check_chain([BackgroundLevel(keys={"image": "photo"})], provided=["photo"])
 
         class Brighten(Algorithm):
-            image: Image = Input()
-            brighter: Image = Output()
-
-            def compute(self) -> Dict[str, Any]:
-                return {"brighter": Image(np.asarray(self.image) + 1.0, layout="HWC")}
+            @returns("brighter")
+            def compute(self, image: Image) -> Image:
+                return Image(np.asarray(image) + 1.0, layout="HWC")
 
         check_chain([Brighten(), BackgroundLevel(keys={"image": "brighter"})], provided=["image"])
 
@@ -550,7 +778,7 @@ stream: !class:recordstream.core.stream.Stream
 flow:
   level: {_class_tag(BackgroundLevel)} {{percentile: 50}}
   bright:
-    op: !class:recordstream.ops.numpy.Threshold {{field: image, output: bright}}
+    op: !class:recordstream.ops.numpy.Threshold {{keys: {{array: image, mask: bright}}}}
     bind:
       low_level: level.background
 """
@@ -558,7 +786,7 @@ flow:
         out = next(iter(FlowGraph.from_yaml(text, source=[{"image": image}])))
         level = _expected_background(image, 50.0)
         assert out["background"] == level
-        expected = Threshold(field="image", output="bright", low_level=level)({"image": image})["bright"]
+        expected = Threshold(keys={"array": "image", "mask": "bright"}, low_level=level)({"image": image})["bright"]
         assert np.array_equal(out["bright"], expected)
 
     def test_it_pickles_and_runs_in_spawn_workers(self) -> None:
@@ -579,6 +807,6 @@ flow:
 
 
 def test_the_surface_is_exported_from_the_package() -> None:
-    for name in ("Algorithm", "Param", "Input", "Output", "algorithm_spec", "AlgorithmSpec", "AlgorithmSlot"):
+    for name in ("Algorithm", "algorithm_spec", "AlgorithmSpec", "AlgorithmSlot", "returns"):
         assert getattr(recordstream, name) is getattr(recordstream.algorithm, name)
         assert name in recordstream.__all__

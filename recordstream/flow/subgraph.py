@@ -41,7 +41,7 @@ Its inner nodes are named ``prep/grey`` (the tracer's descent, a visual editor),
 not contain ``/``. Rationale: ``docs/architecture.md`` §23; usage: ``docs/graph.md`` → "Subgraphs".
 """
 
-from typing import Any, ClassVar, Dict, List, Optional, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 from confluid import configurable
 from confluid.fluid import Fluid as _ConfluidFluid
@@ -52,6 +52,8 @@ from recordstream.flow.parse import parse_flow
 from recordstream.flow.steps import RESERVED_STEP_KEYS, FlowStep, StepReferenceError, _declaration
 from recordstream.items import Record
 from recordstream.left_out import Account
+from recordstream.matching import ANY_TYPE, EntryMatch
+from recordstream.ops.contract import makes_type, match_entries
 from recordstream.transform import ExpandTransform
 
 #: The reader accounting the kernel takes (see :func:`recordstream.flow.execute._result_readers`).
@@ -263,13 +265,19 @@ class Subgraph(ExpandTransform):
         if any(_declaration(step.op) == "types" for step in steps):
             needed: List[Any] = []
             made: List[Any] = []
-            for step in steps:
+            for place, step in enumerate(steps):
                 consumes = getattr(step.op, "consumes", None) or ()
                 produces = getattr(step.op, "produces", None) or ()
                 if isinstance(consumes, (tuple, list)):
                     needed += [kind for kind in consumes if not any(_is_subclass(m, kind) for m in made)]
                 elif isinstance(consumes, dict):
-                    needed += [str(kind) for kind in consumes.values()]
+                    # an op that finds an input by its type reads the one an earlier step makes, whatever its name
+                    before = steps[:place] if callable(getattr(step.op, "match_entries", None)) else []
+                    needed += [
+                        str(kind)
+                        for kind in consumes.values()
+                        if not any(makes_type(earlier.op, str(kind)) for earlier in before)
+                    ]
                 if id(step) not in returned:
                     continue
                 if isinstance(produces, (tuple, list)):
@@ -278,17 +286,37 @@ class Subgraph(ExpandTransform):
                     made += [str(kind) for kind in produces.values()]
             return tuple(dict.fromkeys(needed)), tuple(dict.fromkeys(made))
         consumes_by_name: Dict[str, str] = {}
-        available: set = set()
+        available: Dict[str, str] = {}
         produces_by_name: Dict[str, str] = {}
         for step in steps:
-            for entry, kind in (getattr(step.op, "consumes", None) or {}).items():
-                if str(entry) not in available and str(entry) not in consumes_by_name:
-                    consumes_by_name[str(entry)] = str(kind)
-            for entry, kind in (getattr(step.op, "produces", None) or {}).items():
-                available.add(str(entry))
-                if id(step) in returned:
-                    produces_by_name[str(entry)] = str(kind)
+            found = match_entries(step.op, available)
+            for entry, kind in {**found.missing, **found.undecided}.items():
+                consumes_by_name.setdefault(entry, kind)
+            available.update(found.writes)
+            if id(step) in returned:
+                declared = getattr(step.op, "produces", None) or {}
+                produces_by_name.update({entry: str(declared.get(entry, ANY_TYPE)) for entry in found.writes})
         return consumes_by_name, produces_by_name
+
+    def match_entries(self, available: Mapping[str, str]) -> EntryMatch:
+        """Which of the ``available`` entries the inside reads, each inner step choosing as it does outside a
+        subgraph, and what it adds (:func:`recordstream.ops.contract.match_entries`)."""
+        inside = {str(entry): str(kind) for entry, kind in available.items()}
+        returned = {id(step) for step in self._returned()} if self.steps else set()
+        reads: Dict[str, str] = {}
+        missing: Dict[str, str] = {}
+        undecided: Dict[str, str] = {}
+        writes: Dict[str, str] = {}
+        for step in self.flow_steps if self.steps else []:
+            found = match_entries(step.op, inside)
+            reads.update({entry: entry for entry in found.reads.values() if entry in available and entry not in writes})
+            for entry, kind in found.missing.items():
+                missing.setdefault(entry, kind)
+            undecided.update(found.undecided)
+            inside.update(found.writes)
+            if id(step) in returned:
+                writes.update(found.writes)
+        return EntryMatch(reads, missing, undecided, writes)
 
     @property  # a Transform's is a class's tuple; a subgraph's is derived, and may be by name
     def consumes(self) -> Any:  # type: ignore[override]  # {entry: type} by name, or a tuple of item types

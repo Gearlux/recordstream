@@ -52,20 +52,24 @@ class TestTheHuggingFaceObjectsDict:
 
 class TestCoordinateFormats:
     def test_xyxy_is_the_identity(self) -> None:
-        out = ConvertToBoxes(format="xyxy")(_record({"boxes": [[1.0, 2.0, 3.0, 4.0]], "labels": [0]}))
+        out = ConvertToBoxes(keys={"objects": "class"}, format="xyxy")(
+            _record({"boxes": [[1.0, 2.0, 3.0, 4.0]], "labels": [0]})
+        )
         assert [list(map(float, b)) for b in out["target"].boxes] == [[1, 2, 3, 4]]
 
     def test_cxcywh_centers_unpack(self) -> None:
-        out = ConvertToBoxes(format="cxcywh")(_record({"boxes": [[50.0, 30.0, 20.0, 10.0]]}))
+        out = ConvertToBoxes(keys={"objects": "class"}, format="cxcywh")(_record({"boxes": [[50.0, 30.0, 20.0, 10.0]]}))
         assert [list(map(float, b)) for b in out["target"].boxes] == [[40, 25, 60, 35]]
 
     def test_normalized_rows_scale_by_the_canvas(self) -> None:
         """YOLO's classic: normalized cxcywh over a 200x100 image."""
-        out = ConvertToBoxes(format="cxcywh", normalized=True)(_record({"boxes": [[0.5, 0.5, 0.2, 0.4]]}))
+        out = ConvertToBoxes(keys={"objects": "class"}, format="cxcywh", normalized=True)(
+            _record({"boxes": [[0.5, 0.5, 0.2, 0.4]]})
+        )
         assert [list(map(float, b)) for b in out["target"].boxes] == [[80, 30, 120, 70]]
 
     def test_a_bare_array_is_boxes_without_labels(self) -> None:
-        out = ConvertToBoxes(format="xyxy")(_record(np.array([[1.0, 2.0, 3.0, 4.0]])))
+        out = ConvertToBoxes(keys={"objects": "class"}, format="xyxy")(_record(np.array([[1.0, 2.0, 3.0, 4.0]])))
         assert isinstance(out["target"], Boxes) and out["target"].labels is None
 
     def test_an_existing_boxes_item_reconverts_its_rows(self) -> None:
@@ -77,26 +81,26 @@ class TestCoordinateFormats:
 
 
 class TestSelectionAndRefusals:
-    def test_the_field_defaults_to_the_first_boxish_entry(self) -> None:
-        """Structural, like ConvertToImage's field="": the first entry holding a bbox/boxes
-        container or an [N, 4] array qualifies; images never do."""
+    def test_the_objects_are_found_by_their_type_whatever_the_entry_is_called(self) -> None:
+        """A ``Boxes`` or a ``Label`` is found by its type; a bare dict or array only by its name (``keys``)."""
         record = _record(Label(value={"bbox": [[0.0, 0.0, 1.0, 1.0]], "category": [0]}), key="anything")
         assert isinstance(ConvertToBoxes(format="xywh")(record)["target"], Boxes)
 
     def test_a_named_field_that_is_not_boxish_is_refused_naming_it(self) -> None:
-        with pytest.raises(ValueError, match="image"):
-            ConvertToBoxes(field="image")(_record({"boxes": [[0, 0, 1, 1]]}))
+        with pytest.raises(ValueError, match="holds no boxes, but a Image"):
+            ConvertToBoxes(keys={"objects": "image"})(_record({"boxes": [[0, 0, 1, 1]]}))
 
     def test_a_record_with_nothing_boxish_is_refused_with_the_fix(self) -> None:
-        with pytest.raises(ValueError, match="field"):
+        with pytest.raises(ValueError, match=r"set keys: \{objects: <entry>\}"):
             ConvertToBoxes()({"image": Image(np.zeros((4, 4, 3), dtype=np.uint8))})
 
     def test_an_unknown_format_is_refused_at_construction(self) -> None:
         with pytest.raises(ValueError, match="format"):
             ConvertToBoxes(format="yolo")  # type: ignore[arg-type]
 
-    def test_the_output_key_is_a_knob_with_the_contract_default(self) -> None:
-        assert ConvertToBoxes().output == "target"
+    def test_it_writes_the_target_and_another_entry_when_told(self) -> None:
+        assert ConvertToBoxes().produces == {"target": "Boxes"}
+        assert ConvertToBoxes(keys={"target": "truth"}).produces == {"truth": "Boxes"}
 
 
 class TestConvertFromBoxes:
@@ -116,7 +120,7 @@ class TestConvertFromBoxes:
         from recordstream.ops.image import ConvertFromBoxes
 
         out = ConvertFromBoxes(format="xywh")(_record(self._boxes(), key="target"))
-        objects = out["class"]
+        objects = out["objects"]
         assert objects["bbox"] == [[10.0, 20.0, 30.0, 40.0], [50.0, 60.0, 20.0, 10.0]]
         assert objects["category"] == [2, 0] and objects["score"] == [0.9, 0.4]
 
@@ -126,21 +130,21 @@ class TestConvertFromBoxes:
         objects = {"bbox": [[10.0, 20.0, 30.0, 40.0]], "category": [1]}
         record = _record(Label(value=objects))
         forward = ConvertToBoxes(format="xywh")(record)
-        back = ConvertFromBoxes(format="xywh", output="class")(forward)
+        back = ConvertFromBoxes(format="xywh", keys={"objects": "class"})(forward)
         assert back["class"]["bbox"] == objects["bbox"] and back["class"]["category"] == objects["category"]
 
     def test_the_array_container_is_rows_only(self) -> None:
         from recordstream.ops.image import ConvertFromBoxes
 
         out = ConvertFromBoxes(format="xyxy", container="array")(_record(self._boxes(), key="target"))
-        assert out["class"] == [[10.0, 20.0, 40.0, 60.0], [50.0, 60.0, 70.0, 70.0]]
+        assert out["objects"] == [[10.0, 20.0, 40.0, 60.0], [50.0, 60.0, 70.0, 70.0]]
 
     def test_normalized_scales_back_down_by_the_canvas(self) -> None:
         from recordstream.ops.image import ConvertFromBoxes
 
         boxes = Boxes(boxes=[[80.0, 30.0, 120.0, 70.0]], canvas=(100, 200))
         out = ConvertFromBoxes(format="cxcywh", normalized=True, container="array")(_record(boxes, key="target"))
-        assert out["class"] == [[0.5, 0.5, 0.2, 0.4]]
+        assert out["objects"] == [[0.5, 0.5, 0.2, 0.4]]
 
     def test_a_missing_boxes_entry_is_refused_naming_the_field(self) -> None:
         from recordstream.ops.image import ConvertFromBoxes
@@ -152,7 +156,7 @@ class TestConvertFromBoxes:
         from recordstream.ops.image import ConvertFromBoxes
 
         op = ConvertFromBoxes()
-        assert op.field == "target" and op.output == "class" and op.container == "objects"
+        assert op.consumes == {"target": "Boxes"} and list(op.produces) == ["objects"] and op.container == "objects"
 
 
 class TestBoxMatching:

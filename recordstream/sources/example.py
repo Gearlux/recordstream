@@ -1,6 +1,6 @@
 """``ExamplePicture`` — an example record a host shows a step on."""
 
-from typing import Any, Dict
+from typing import Dict
 
 import numpy as np
 from confluid import configurable
@@ -19,7 +19,7 @@ class ExamplePicture:
     The picture is mid grey and each box is filled one flat colour. The entries are ``image`` and ``target``.
     """
 
-    produces: Dict[str, Any] = {"image": Image, "target": Boxes}
+    produces: Dict[str, str] = {"image": "Image", "target": "Boxes"}
 
     def __len__(self) -> int:
         return 1

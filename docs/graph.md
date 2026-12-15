@@ -47,7 +47,7 @@ flow:
   masked:  !class:recordstream.ops.numpy.Threshold {low_level: 0.5, from: spec}   # 2nd reader of `spec` = fan-out
   thresh:  !class:recordstream.ops.formula.FormulaOp {formula: "amax(a) * 0.6", field: image, from: spec}
   gated:                                                    # a step with bind: uses the plain-mapping form
-    op: !class:recordstream.ops.numpy.Threshold {output: gated_mask}
+    op: !class:recordstream.ops.numpy.Threshold {keys: {mask: gated_mask}}
     from: spec
     bind:
       low_level: thresh[image]     # per-record param := the `image` entry of thresh's result
@@ -139,7 +139,7 @@ one — for a nested subgraph that is the INNER marker, not the outermost. Measu
 | an inner step reading an OUTER step: `mask: {op: …Threshold {low_level: 100}, from: grey}` | `ValueError: flow step 'prep' (a subgraph): Subgraph: step 'mask' reads 'grey' (from: 'grey'), which is not a step inside this subgraph — a step inside a subgraph reads only the record the subgraph receives and the steps before it inside (the steps are: ['mask']) (at outer_from.yaml:4:9)` |
 | an outer `bind: {value: measure.level}` where `level` is a step inside the subgraph `measure` (or `measure/level.level`) | `ValueError: flow step 'stamp': bind value='measure.level' reads 'level' of 'measure', which is a subgraph — a step outside a subgraph cannot read a value of a step inside it; move that step out of the subgraph (at measure.yaml:7:9)` |
 | an expanding op inside a subclass with `ONE_RECORD = True` (here `Looped` holding the test op `SgSplit`) | `TypeError: flow step 'fan' (a subgraph): Looped: step 'split' (SgSplit) is a 1→N expanding op, and this subgraph needs one record back for each run of its steps — move the step out of it (at expand.yaml:3:9)` |
-| `from:` inside an inner op's marker: `mask: !class:…Threshold {low_level: 100, from: grey}` | `ValueError: flow step 'prep' (a subgraph): Subgraph: step 'mask' carries 'from' inside its op's !class: marker, where Threshold takes it as a plain attribute and the step never reads it — write the step as a mapping: mask: {op: !class:recordstream.ops.numpy.Threshold {...}, from: grey} (at bare_from.yaml:3:9)` |
+| `from:` inside an inner op's marker: `mask: !class:…Threshold {low_level: 100, from: grey}` | an `Algorithm` takes no setting it does not declare: `ConfigurationError: Threshold has no attribute 'from' at demo.yaml:7:15 …`; of another op, `ValueError: … step 'mask' carries 'from' inside its op's !class: marker …`. Write the step as a mapping: `mask: {op: !class:…Threshold {low_level: 100}, from: grey}` |
 | a step named `prep/grey` | `ValueError: flow: step name 'prep/grey' may not contain '/' (reserved for the nodes inside a subgraph: 'prep/grey' is the step 'grey' inside the subgraph 'prep')` |
 | no steps | `ValueError: flow step 'prep' (a subgraph): Subgraph: steps is empty — give it at least one step` |
 | a subgraph as the second member of an `ops:` list, with `result: nosuch` | `ValueError: Stream.ops[1] (a subgraph): Subgraph: result 'nosuch' …` |

@@ -19,6 +19,7 @@ from confluid.registry import get_registry, resolve_class
 from recordstream import Image, Label, Mask, collate_records, item_data
 from recordstream.ops.image import ConvertToImage
 from recordstream.ops.numpy import Scale
+from recordstream.ops.structure import CopyField
 from recordstream.ops.target import DecodeTarget, EncodeTarget
 from recordstream.ops.torch import ToTensor, to_tensor
 
@@ -143,8 +144,9 @@ class TestEncodeDecodeTarget:
         assert out["y"].value == 1
         assert out["y"].classes == list(_MAP)
 
-    def test_encode_new_output_key(self) -> None:
-        out = EncodeTarget(mapping=_MAP, output="target_id")({"y": Label("fox")})
+    def test_encode_keeps_the_name_when_the_entry_is_copied_first(self) -> None:
+        copied = CopyField(src="y", dst="target_id")({"y": Label("fox")})
+        out = EncodeTarget(mapping=_MAP, keys={"label": "target_id"})(copied)
         assert out["target_id"].value == 2
         assert out["y"].value == "fox"  # source left intact
 
@@ -177,11 +179,11 @@ class TestEncodeDecodeTarget:
             DecodeTarget()({"y": Label(0)})
 
     def test_encode_non_label_field_raises(self) -> None:
-        with pytest.raises(TypeError, match="expected a Label"):
-            EncodeTarget(mapping=_MAP, field="image")({"image": Image(_hwc_uint8())})
+        with pytest.raises(ValueError, match="must be of type Label, but the record entry 'image' is of type Image"):
+            EncodeTarget(mapping=_MAP, keys={"label": "image"})({"image": Image(_hwc_uint8())})
 
     def test_encode_no_label_field_raises(self) -> None:
-        with pytest.raises(ValueError, match="no Label/MultiLabel field"):
+        with pytest.raises(ValueError, match="nor another entry of type Label or MultiLabel"):
             EncodeTarget(mapping=_MAP)({"image": Image(_hwc_uint8())})
 
 
@@ -193,7 +195,7 @@ def test_classification_input_and_target_chain() -> None:
     record = {"image": Image(_hwc_uint8()), "class": Label("cat", classes=list(_MAP))}
     # Build the model INPUT (0..1 floats, CHW) and the encoded TARGET id. The range is Scale's job;
     # ToTensor only converts.
-    out = EncodeTarget(mapping=_MAP, field="class")(ToTensor(field="image")(Scale()(record)))
+    out = EncodeTarget(mapping=_MAP, keys={"label": "class"})(ToTensor(field="image")(Scale()(record)))
 
     # Input entry: a LIVE CHW-float tensor (a plain record value).
     assert isinstance(out["image"], torch.Tensor)
@@ -219,8 +221,8 @@ def test_convert_then_tensor_chain() -> None:
 # --------------------------------------------------------------------------- #
 def test_zero_arg_constructible() -> None:
     assert ToTensor().output == ""
-    assert EncodeTarget().mapping == {}
-    assert DecodeTarget().mapping == {}
+    assert EncodeTarget().mapping is None
+    assert DecodeTarget().mapping is None
 
 
 @pytest.mark.parametrize(

@@ -70,7 +70,7 @@ class TestConvertToImage:
 
     def test_explicit_field_and_custom_output(self) -> None:
         rec = {"a": Mask(_ramp_2d()), "b": Mask(np.zeros((4, 4), dtype=np.float32))}
-        out = ConvertToImage(field="b", output="preview")(rec)
+        out = ConvertToImage(keys={"array": "b", "image": "preview"})(rec)
         assert np.asarray(out["preview"]).shape == (4, 4, 3)
 
     def test_does_not_publish_image_dims_keys(self) -> None:
@@ -80,11 +80,14 @@ class TestConvertToImage:
         assert np.asarray(out["image"]).shape[:2] == (8, 10)
 
     def test_missing_explicit_field_raises(self) -> None:
-        with pytest.raises(ValueError, match="field 'nope' not in record"):
-            ConvertToImage(field="nope")({"spec": Mask(_ramp_2d())})
+        with pytest.raises(
+            ValueError,
+            match="needs the input 'array' .* from the record entry 'nope', which this record does not carry",
+        ):
+            ConvertToImage(keys={"array": "nope"})({"spec": Mask(_ramp_2d())})
 
     def test_no_array_field_raises(self) -> None:
-        with pytest.raises(ValueError, match="no array-bearing field"):
+        with pytest.raises(ValueError, match="nor another entry of type NDArrayItem or ndarray"):
             ConvertToImage()({"lbl": Boxes(boxes=[[0, 0, 1, 1]])})
 
 
@@ -146,7 +149,7 @@ class TestConvertToImageSizing:
     def test_a_zero_that_follows_a_kept_side_is_refused(self, width: Optional[int], height: Optional[int]) -> None:
         # One side kept as it is and the other asked to follow it: there is nothing to follow.
         with pytest.raises(ValueError, match="ConvertToImage: .*None.*0"):
-            ConvertToImage(width=width, height=height)
+            ConvertToImage(width=width, height=height)({"spec": Mask(_ramp_2d())})
 
     def test_the_sizes_default_to_zero(self) -> None:
         op = ConvertToImage()
@@ -204,15 +207,18 @@ class TestThreshold:
         assert np.array_equal(np.asarray(out["mask"]), _ramp_2d() > 20.0)
 
     def test_missing_explicit_field_raises(self) -> None:
-        with pytest.raises(ValueError, match="field 'nope' not in record"):
-            Threshold(low_level=1.0, field="nope")({"spec": Mask(_ramp_2d())})
+        with pytest.raises(
+            ValueError,
+            match="needs the input 'array' .* from the record entry 'nope', which this record does not carry",
+        ):
+            Threshold(low_level=1.0, keys={"array": "nope"})({"spec": Mask(_ramp_2d())})
 
     def test_non_array_field_raises(self) -> None:
         with pytest.raises(TypeError, match="expected an array"):
-            Threshold(low_level=1.0, field="reg")({"reg": Boxes(boxes=[])})
+            Threshold(low_level=1.0, keys={"array": "reg"})({"reg": Boxes(boxes=[])})
 
     def test_no_array_field_default_raises(self) -> None:
-        with pytest.raises(ValueError, match="no array-bearing field"):
+        with pytest.raises(ValueError, match="nor another entry of type NDArrayItem or ndarray"):
             Threshold(low_level=1.0)({"reg": Boxes(boxes=[])})
 
 
@@ -264,48 +270,38 @@ class TestConnectedComponents:
         assert len(four["boxes"].boxes) == 2
         assert len(eight["boxes"].boxes) == 1
 
-    def test_default_prefers_mask_over_other_array(self) -> None:
-        # An Image is inserted first, but a Mask is preferred by the default resolver.
+    def test_the_mask_is_read_whatever_comes_before_it(self) -> None:
         rec = {"img": Image(np.zeros((6, 6, 3), dtype=np.uint8)), "seg": Mask(_blob_mask())}
         out = ConnectedComponents()(rec)
         assert out["boxes"].boxes == [(0, 0, 2, 2), (4, 4, 6, 6)]
 
-    def test_falls_back_to_first_array_when_no_mask(self) -> None:
-        # No Mask item — a 2-D array item is used.
-        out = ConnectedComponents()({"m": Image(_blob_mask())})
-        assert out["boxes"].boxes == [(0, 0, 2, 2), (4, 4, 6, 6)]
+    def test_a_picture_is_no_mask(self) -> None:
+        with pytest.raises(ValueError, match=r"needs the input 'mask' \(Mask\)"):
+            ConnectedComponents()({"m": Image(_blob_mask())})
 
     def test_non_2d_mask_raises(self) -> None:
         with pytest.raises(ValueError, match="2-D mask"):
             ConnectedComponents()({"m": Mask(np.zeros((2, 2, 2), dtype=bool))})
 
-    def test_missing_explicit_field_raises(self) -> None:
-        with pytest.raises(ValueError, match="field 'nope' not in record"):
-            ConnectedComponents(field="nope")({"m": Mask(_blob_mask())})
-
-    def test_no_mask_or_array_raises(self) -> None:
-        with pytest.raises(ValueError, match="no Mask or array-bearing field"):
-            ConnectedComponents()({"reg": Boxes(boxes=[])})
+    def test_an_entry_keys_names_that_is_not_there_raises(self) -> None:
+        with pytest.raises(ValueError, match="from the record entry 'nope', which this record does not carry"):
+            ConnectedComponents(keys={"mask": "nope"})({"m": Mask(_blob_mask())})
 
 
 class TestTheDroppedComponents:
-    """``dropped_output``: the cells of the components ``min_area_bins`` drops, grouped as the boxes are."""
+    """``small_component_cells``: the cells of the components ``min_area_bins`` drops, grouped as the boxes are."""
 
     def test_the_dropped_cells_are_exactly_the_components_left_without_a_box(self) -> None:
         mask = np.zeros((6, 8), dtype=bool)
         mask[0:3, 0:3] = True  # 9 cells: a box
         mask[4, 6] = mask[5, 7] = True  # a diagonal pair: one component under 8-connectivity, two under 4
-        out = ConnectedComponents(min_area_bins=3, connectivity=8, dropped_output="small")({"m": Mask(mask)})
-        assert out["boxes"].boxes == [(0, 0, 3, 3)]
-        small = np.asarray(item_data(out["small"]))
-        assert small.tolist() == small_component_cells(mask, 3, 8).tolist()
+        assert ConnectedComponents(min_area_bins=3, connectivity=8).compute(Mask(mask)).boxes == [(0, 0, 3, 3)]
+        small = small_component_cells(mask, 3, 8)
         assert small.sum() == 2 and small[4, 6] and small[5, 7]
         assert small_component_cells(mask, 2, 4).sum() == 2, "4-connected, the pair is two lone cells"
 
-    def test_nothing_is_dropped_at_a_smallest_component_of_one_and_no_entry_is_written_unasked(self) -> None:
-        mask = np.eye(4, dtype=bool)
-        assert not small_component_cells(mask, 1, 8).any()
-        assert set(ConnectedComponents()({"m": Mask(mask)})) == {"m", "boxes"}
+    def test_nothing_is_dropped_at_a_smallest_component_of_one(self) -> None:
+        assert not small_component_cells(np.eye(4, dtype=bool), 1, 8).any()
 
 
 class TestOpenMask:
@@ -323,21 +319,21 @@ class TestOpenMask:
         mask[5:25, 10:30] = True
         mask[2, 2] = True
         mask[30:32, 5:40] = True
-        out = OpenMask(rows=10, cols=5, field="m", output="o")({"m": Mask(mask)})
+        out = OpenMask(rows=10, cols=5)({"m": Mask(mask)})
         expected = np.zeros_like(mask)
         expected[5:25, 10:30] = True
-        assert isinstance(out["o"], Mask) and (np.asarray(item_data(out["o"])) == expected).all()
-        assert out["m"] is not out["o"], "the input stays under its own key"
+        assert isinstance(out["opened"], Mask) and (np.asarray(item_data(out["opened"])) == expected).all()
+        assert out["m"] is not out["opened"], "the input stays under its own key"
 
-    def test_a_size_of_zero_or_one_leaves_the_mask_and_a_blank_output_replaces_the_input(self) -> None:
+    def test_a_size_of_zero_or_one_leaves_the_mask_and_keys_can_write_it_over_the_input(self) -> None:
         mask = np.eye(5, dtype=bool)
         assert open_cells(mask, 0, 1) is mask
-        out = OpenMask(rows=1, cols=1, field="m")({"m": Mask(mask)})
+        out = OpenMask(rows=1, cols=1, keys={"opened": "m"})({"m": Mask(mask)})
         assert set(out) == {"m"} and (np.asarray(item_data(out["m"])) == mask).all()
 
     def test_a_negative_size_is_refused_naming_both_sizes(self) -> None:
         with pytest.raises(ValueError, match="rows and cols"):
-            OpenMask(rows=-1, field="m")({"m": Mask(np.eye(3, dtype=bool))})
+            OpenMask(rows=-1)({"m": Mask(np.eye(3, dtype=bool))})
 
 
 # --------------------------------------------------------------------------- #
@@ -346,7 +342,9 @@ class TestOpenMask:
 def test_array_to_image_to_mask_to_boxes_chain() -> None:
     arr = _ramp_2d()
     record = {"spec": Mask(arr)}
-    out = ConnectedComponents(field="mask")(Threshold(field="spec", low_level=20.0)(ConvertToImage()(record)))
+    out = ConnectedComponents(keys={"mask": "mask"})(
+        Threshold(keys={"array": "spec"}, low_level=20.0)(ConvertToImage()(record))
+    )
     # Every stage produced its typed entry.
     assert isinstance(out["image"], Image)
     assert isinstance(out["mask"], Mask)
@@ -366,9 +364,9 @@ def test_array_to_image_to_mask_to_boxes_chain() -> None:
 # Discovery + zero-arg construction.
 # --------------------------------------------------------------------------- #
 def test_zero_arg_constructible() -> None:
-    assert ConvertToImage().output == "image"
-    assert Threshold().output == "mask"
-    assert ConnectedComponents().output == "boxes"
+    assert ConvertToImage().produces == {"image": "Image"}
+    assert Threshold().produces == {"mask": "Mask"}
+    assert ConnectedComponents().produces == {"boxes": "Boxes"}
 
 
 @pytest.mark.parametrize(
@@ -422,4 +420,4 @@ class TestConvertToImagePinnedScale:
 
     def test_a_vmax_not_above_vmin_is_refused(self) -> None:
         with pytest.raises(ValueError, match="vmax"):
-            ConvertToImage(vmin=1.0, vmax=1.0)
+            ConvertToImage(vmin=1.0, vmax=1.0)({"v": Mask(_ramp_2d())})

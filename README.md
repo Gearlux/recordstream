@@ -15,7 +15,7 @@ Part of the **Modular Quartet**: `Loggair`, `Confluid`, `Liquifai`, and `RecordS
 -   **High Performance:** Native multiprocess support via `.parallel(workers=N)` using the safe `spawn` context. At most `window × N` records are in flight (`.parallel(workers=N, window=2)`, `2` the default) and each is dropped once yielded, so memory stays flat however long the source; records come out in source order, so widen `window` when a few records take far longer than the rest. Each worker gets the ops once, when it starts, and keeps them from record to record; which worker runs which record follows the timing, so an op that keeps something between records (a seeded draw) gives other values than one process does. The `Parallel` op takes the same two settings in a config (`!class:recordstream.ops.parallel.Parallel` with `workers: 4` and `window: 2`). [1→N expanding ops](https://github.com/Gearlux/recordstream/blob/main/docs/kinds.md#1n-expanding-ops-iterable-only-pipelines) flatten in every route.
 -   **Advanced Storage:** HDF5, Zarr and Directory backends with matching read-back sources and [metadata-only querying](https://github.com/Gearlux/recordstream/blob/main/docs/storage.md#queryable-metadata-recordstreamstoragequery) — filter stored datasets without loading a single array.
 -   **Passive Introspection:** ops declare the value types they [handle / consume / produce](https://github.com/Gearlux/recordstream/blob/main/docs/record-model.md) and are discoverable by category for visual editors and schema generators.
--   **Algorithms:** declare what an op is tuned by, reads and computes (`Param` / `Input` / `Output`) and write `compute()`. The [record handling, the constructor, the settings schema and the chain contract](https://github.com/Gearlux/recordstream/blob/main/docs/algorithm.md) are derived from those declarations.
+-   **Algorithms:** write an op as settings and one typed function, `compute(self, image: Image) -> …`. The [record handling, the constructor, the settings schema and the chain contract](https://github.com/Gearlux/recordstream/blob/main/docs/algorithm.md) are derived from those declarations.
 -   **100% Reproducibility:** Entire pipelines are serializable via **Confluid** manifests.
 
 ## 🛠 Quick Start
@@ -123,8 +123,7 @@ A viewer reads the stamped `predict*` fields back as layers; `recordstream run` 
 the same document offline.
 
 A detection's score cut can be a step of its own, after the model's: `recordstream.ops.predict.CutScores`
-keeps the boxes of a prediction that score at least `threshold` (`field` names the entry, `predict` by
-default). The model then answers every box it finds, and another cut changes the prediction without
+keeps the boxes of a prediction that score at least `threshold` (the entry `predict`, what `ModelPredict` writes; `keys` names another). The model then answers every box it finds, and another cut changes the prediction without
 changing anything the model's step wrote:
 
 ```yaml
@@ -318,31 +317,31 @@ why it is an op: [docs/architecture.md](https://github.com/Gearlux/recordstream/
 
 ### Writing an op as an algorithm (`Algorithm`)
 
-An algorithm declares its settings, inputs and outputs, and never sees a record:
+An algorithm is its settings as fields and one typed `compute`, and never sees a record:
 
 ```python
 import numpy as np
-from recordstream import Algorithm, Image, Input, Output, Param
+from recordstream import Algorithm, Image, returns
 
 class BackgroundLevel(Algorithm):
-    percentile: float = Param(default=25.0, doc="Percentile rank across the per-row medians.")
-    image: Image = Input(doc="The image to read.")
-    background: float = Output(doc="The background level.")
+    percentile: float = 25.0                                      # a setting
 
-    def compute(self):
-        per_row = np.median(np.asarray(self.image, dtype=np.float64), axis=1)
-        return {"background": float(np.percentile(per_row, self.percentile))}
+    @returns("background")                                        # what it gives, by name
+    def compute(self, image: Image) -> float:                     # what it reads
+        per_row = np.median(np.asarray(image, dtype=np.float64), axis=1)
+        return float(np.percentile(per_row, self.percentile))
 
 image = Image(np.full((4, 6), 10.0), layout="HWC")
 BackgroundLevel(percentile=30.0).run(image=image)                 # {'background': 10.0}
 BackgroundLevel()({"image": image, "exposure_ms": 20})            # the record + 'background'
-BackgroundLevel(keys={"image": "photo"})({"photo": image})        # read from another entry
+BackgroundLevel()({"photo": image})                               # no entry 'image': the first Image is read
+BackgroundLevel(keys={"image": "photo"})({"photo": image})        # or name the entry
 BackgroundLevel().consumes                                        # {'image': 'Image'} — for check_chain
 ```
 
-Used as an op, it reads each input from the record entry of the same name and writes each output
-the same way; `keys` names other entries, and `Output(replaces="boxes")` writes back where an input
-was read. Inputs are found by name only, so `check_chain` knows before a run what a pipeline needs.
+Used as an op, it reads each input from the record entry of the same name, else from the first entry of its
+type, and adds each output; `keys` names other entries, and an output named like an input replaces what was
+read. `check_chain` finds the entries the same way before a run.
 Full guide: [docs/algorithm.md](https://github.com/Gearlux/recordstream/blob/main/docs/algorithm.md).
 
 ### A training set of valid examples (`DrawSource`)
@@ -451,7 +450,7 @@ wire evaluates it when it saves the graph and writes the resulting list into `na
 | Page | Covers |
 |---|---|
 | [docs/record-model.md](https://github.com/Gearlux/recordstream/blob/main/docs/record-model.md) | The record data model: a plain dict of typed values, type-dispatched ops and kernels, mixing libraries as-is, custom item types, engines, storage layout |
-| [docs/algorithm.md](https://github.com/Gearlux/recordstream/blob/main/docs/algorithm.md) | Writing an op as an `Algorithm`: `Param` / `Input` / `Output` slots, `compute()`, entry names (`keys`), replacing outputs, what tools derive (`algorithm_spec`, `consumes` / `produces`, the settings schema) |
+| [docs/algorithm.md](https://github.com/Gearlux/recordstream/blob/main/docs/algorithm.md) | Writing an op as an `Algorithm`: settings as fields, a typed `compute()`, how an input is found, entry names (`keys`), replacing an entry, what tools derive |
 | [docs/kinds.md](https://github.com/Gearlux/recordstream/blob/main/docs/kinds.md) | Writing ops (kernels, `field=`, type-changing ops), the collate registry (`collate_records`) + its read-back (`batch_values` / `batch_tensor` / `batch_metadata`), the Keras `RecordSequence` adapter, 1→N expanding ops |
 | [docs/graph.md](https://github.com/Gearlux/recordstream/blob/main/docs/graph.md) | `flow:` documents + the `FlowGraph` engine, `ops:` as the linear spelling of the same step graph, subgraphs (`Subgraph` — a flow used as one op, and using one twice), expanding (1→N) steps, `Stream.from_ops_yaml`, tracing one record (`Tracer`) |
 | [docs/compute.md](https://github.com/Gearlux/recordstream/blob/main/docs/compute.md) | Compute backends: a `@kernel` and its implementations per backend, a node's own implementation (`Transform.kernel(…, backend=)`), tracks (a step's and a graph's `compute:`, `$RECORDSTREAM_COMPUTE`), the measured track (`recordstream compute calibrate`), `recordstream compute status`, `usage`, fallback and strict mode, `parity` |

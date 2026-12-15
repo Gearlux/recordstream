@@ -26,7 +26,7 @@ from recordstream.ops.derive import Derive
 class Folds(Protocol):
     """An op whose numbers fold: ``produces`` (``{record entry: item type}``, one entry per number of a record's row)
     and ``fold(rows)`` (any set of rows → ``{name: value}``). A row holds the op's own output names — an
-    :class:`~recordstream.algorithm.Algorithm`'s ``Output`` names, else its ``produces`` entries."""
+    :class:`~recordstream.algorithm.Algorithm`'s outputs, else its ``produces`` entries."""
 
     @property
     def produces(self) -> Mapping[str, Any]: ...  # noqa: E704 - a protocol member

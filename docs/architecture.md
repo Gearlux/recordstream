@@ -56,7 +56,7 @@ kwargs. "Where does augmentation come from?" had three answers.
 - **Native ops are type-dispatched `Transform`s** (`recordstream/transform.py`): `get_params(record)` draws shared
   parameters ONCE per record, per-type kernels (`@MyOp.kernel(ItemType)`, MRO-aware registry in `dispatch.py`) apply
   to every handled value, `field=` pins one key. The second shape, a type-CHANGING op (`Threshold`: array→`Mask`,
-  `ConvertToImage`: array→`Image`, `ConnectedComponents`: `Mask`→`Boxes`), overrides `__call__`, resolves its source
+  `ConvertToImage`: array→`Image`), overrides `__call__`, resolves its source
   by an explicit `field=` or the first value of the natural type, and raises a `ValueError` naming the record's keys
   on a miss.
 - **External libraries run AS-IS through the op-family dispatch** (`recordstream.core.families._apply_op`). An
@@ -1299,7 +1299,7 @@ same shape. What must hold: `ToTensor` changes no value, and no op guesses an in
 Pins: `tests/test_scale_and_to_type.py`, `tests/test_convert_mode.py`,
 `tests/test_typed_target_ops.py::TestToTensor`. Usage: [image.md](image.md).
 
-## 21. An algorithm declares its params, inputs and outputs; the op is derived (`Algorithm`)
+## 21. An algorithm is a typed `compute`; the op is derived (`Algorithm`)
 
 **Context.** An op that reads named record entries and writes named entries (a measurement, a filter, a
 type-changing conversion) had to say the same thing up to five times: a constructor parameter per slot to name its
@@ -1312,51 +1312,67 @@ Tools pressed the same way. A generated per-node tool (an LLM running one node a
 three lists: the settings it may change, the entries the node reads, and what it returns. Only the first could be
 derived from a class.
 
-**Decision.** An `Algorithm` subclass declares three kinds of slot as class attributes and writes `compute()`:
+**Decision.** An `Algorithm` subclass writes its settings as fields and one method whose signature is the rest:
 
-- `name: type = Param(default=..., doc=...)` is a setting. The base generates a keyword-only constructor from the
-  params, plus `keys`, with a real `__signature__`, annotations and an `Args:` docstring, so `to_pydantic`,
-  `parse_param_docs`, `dump` and confluid's validation see an ordinary constructor. confluid needed no change.
-- `name: type = Input(doc=...)` is read from the record entry `name`.
-- `name: type = Output(doc=..., replaces=...)` is written to the record entry `name`, or back into the entry an
-  input was read from. The base installs one read-only confluid `@output` property per output, holding the last
-  computed value, so `bind: step.name` works.
+- `name: type = default` is a setting. The base generates a keyword-only constructor from the fields, plus `keys`,
+  with a real `__signature__`, annotations and an `Args:` docstring, so `to_pydantic`, `parse_param_docs`, `dump` and
+  confluid's validation see an ordinary constructor. confluid needed no change.
+- An argument of `compute` is an input; with a default it is optional.
+- What `compute` returns are the outputs, named by the decorator `@returns(...)` above it: one name for one value,
+  several for the values of a tuple (`@returns("floor", "level") -> Tuple[float, float]`). Without it a single item
+  is named after its type (`-> Image` writes `image`); any other result is refused. One named like an input is written
+  back into the entry that input was read from. The base installs one read-only confluid `@output` property per
+  output, holding the last computed value, so `bind: step.name` works.
 
-`compute()` reads params and inputs as `self.<name>` and returns every output by name. The base provides
-`run(**inputs)` (standalone), `__call__(record)` (the op) and `consumes` / `produces` (derived, following `keys` and
-`replaces`); the module function `algorithm_spec(cls_or_instance)` reports the declared slots.
+**An input is found by its name, else by its type** (`matching.match_inputs`, used by the run, `check_chain`, the
+`Tracer`, a `Subgraph`'s boundary and the graph document's wires — one function, so a drawing cannot disagree with a
+run): the entry `keys` names; the entry of its own name and type; then, for a required input that is a number or an
+item type, the first entry of that type no other input takes, in record order.
+
+The base provides `run(**inputs)` (standalone), `__call__(record)` (the op), `consumes` / `produces`, and
+`match_entries(available)`; the module function `algorithm_spec(cls_or_instance)` reports the slots.
+
+**What it replaced (2026-12-14, the user's request).** Until then an algorithm declared each setting, input and output
+as a class attribute with a marker object (`percentile: float = Param(default=25.0, doc=…)`, `Input(…)`,
+`Output(replaces=…)`), `compute(self)` read them all as `self.<name>`, and inputs were found by name only. The user
+found the classes hard to read and asked for plain signatures. Every class was converted in one step and the old
+spelling removed; the two never existed side by side.
 
 Rejected:
 
 - **Decorators (`@param`, `@input`).** Python allows decorators on functions and classes only, not on attributes.
-- **Annotation markers (`percentile: Param[float] = 25.0`).** A type checker cannot tell from an annotation that
-  an input is not a constructor argument: with `dataclass_transform`, mypy demanded the inputs and outputs as
-  arguments and refused the correct call `NoiseFloor(percentile=30.0)`; without it, mypy checks no call at all.
-  Field specifiers carry `init: Literal[False]`, and mypy reports exactly the typo, the wrong type and an input
-  passed to the constructor.
+- **Both styles at once.** Every reader of a class would have to know two, and every tool to support them.
+- **`-> Dict[str, float]` for named results.** It says there are names, not which: no socket to draw, nothing for the
+  chain check.
+- **A `TypedDict` naming the outputs (2026-12-14 to 2026-12-15).** It names them and a type checker compares them with
+  what is returned, but it costs a class of its own per algorithm, written apart from `compute`, and its keys are
+  repeated in every `return {...}`. The user asked for a decorator instead: the names sit above `compute`, the values
+  come back as a tuple. What mypy no longer checks — that the names line up with the tuple — is refused when the class
+  is defined (a count that differs from `Tuple[...]`'s) and when `compute` returns (a tuple of another length).
+- **Naming a single plain value after the class (`Sum` gives `sum`).** A hidden rule; `@returns("total")` says it.
+- **Finding every input by type.** An optional input would take an entry about something else where its own is absent
+  (a mask of other cells), and a `str` input any text of the record (`id`). Both are found by name only.
 - **`compute()` assigning outputs (`self.background = ...`).** An output would need a setter, and confluid treats
   a settable property as a configuration knob: every output would appear as a setting in every form and schema.
 - **One `<slot>_field` parameter per slot.** One setting per slot in every form and tool schema. One `keys`
-  mapping carries the same and is validated against the declared slot names.
-- **Finding an input by type when its entry is missing** (the "blank field = first of that type" rule of
-  `resolve_item`). Which entry an op reads would be decided only while it runs, and `check_chain` could not say
-  before a run what a pipeline needs. Inputs are found by name; a pipeline that names the entry differently says
-  so once, with `keys` or a `RenameField`.
-- **In-place writing configured in every YAML (`keys: {kept: boxes}`).** An op whose job is to replace what it
-  read would quietly add a second entry wherever one config forgot the line. `Output(replaces="boxes")` declares
-  it once, in the class.
+  mapping carries the same and is validated against the slot names.
 
 **Consequences.**
 
 - A new op that reads and writes named entries is an algorithm; the "type-changing op" shape of §1 (subclass
   `Transform`, override `__call__`) is not used for new ops. `Transform` with kernels stays for "every value of a
   type" ops, library transforms run as they are, and a hand-written op keeps working.
-- `run()` puts the inputs on a shallow copy of the object, so the configured instance never holds a record's
-  arrays and the op pickles into spawn workers like any other object.
+- The type search was rejected in the first design, because what a chain needs must be known before a run. It is known
+  where the types of the entries are: `check_chain` takes `{entry: type}` and every op's `produces` adds to it. An
+  entry nothing gives a type leaves the question open: the check passes and the run decides (the `Tracer` marks it
+  `unverifiable`).
+- A number is a weak type. `a: float` takes the first number left when the record has no entry `a`, where the old
+  rule refused the record; `keys` pins the entry.
+- Inputs are arguments, so the configured instance never holds a record's arrays and the op pickles into spawn workers like any other object.
 - The generated constructor is regenerated only for the first algorithm class and for a subclass that adds a
-  param. Regenerating it otherwise would discard the validation wrapper confluid's `@configurable` put on the
+  setting. Regenerating it otherwise would discard the validation wrapper confluid's `@configurable` put on the
   parent's constructor.
-- "Input" means two things: confluid's `input_specs()` lists constructor arguments (the params and `keys`), while
+- "Input" means two things: confluid's `input_specs()` lists constructor arguments (the settings and `keys`), while
   an algorithm's record inputs come from `algorithm_spec`.
 - `keys` is declared to the type checker under `TYPE_CHECKING` on `Algorithm`, which sits below a private
   decorated base class: a type checker collects fields only from classes derived from the decorated one.
@@ -1365,23 +1381,22 @@ Rejected:
 
 ```python
 class BackgroundLevel(Algorithm):
-    percentile: float = Param(default=25.0, doc="Percentile rank across the per-row medians.")
-    image: Image = Input(doc="The image to read.")
-    background: float = Output(doc="The background level.")
+    percentile: float = 25.0
 
-    def compute(self):
-        per_row = np.median(np.asarray(self.image, dtype=np.float64), axis=1)
-        return {"background": float(np.percentile(per_row, self.percentile))}
+    @returns("background")
+    def compute(self, image: Image) -> float:
+        per_row = np.median(np.asarray(image, dtype=np.float64), axis=1)
+        return float(np.percentile(per_row, self.percentile))
 
 BackgroundLevel(percentile=30.0).run(image=image)           # {'background': 10.0}
-BackgroundLevel(keys={"image": "photo"})({"photo": image})  # {'photo': ..., 'background': 10.0}
+BackgroundLevel()({"photo": image})                         # {'photo': ..., 'background': 10.0} — found by its type
 BackgroundLevel().consumes                                   # {'image': 'Image'}
 ```
 
-**What you may change.** New slot options (a unit), more derived views of the declarations (a generated tool
-description), better messages. What must hold: the author never touches a record; every tool-facing view is
-derived from the three declarations, never declared a second time; outputs stay read-only; inputs are found by
-name only; `compute()` returns every output. Pins: `tests/test_algorithm.py`. Usage: [algorithm.md](algorithm.md).
+**What you may change.** More derived views of the signature (a generated tool description), better messages. What must
+hold: the author never touches a record; every tool-facing view is derived from the fields and the signature, never
+declared a second time; outputs stay read-only; one function finds the inputs for the run and for every check;
+`compute()` returns one value per output. Pins: `tests/test_algorithm.py`. Usage: [algorithm.md](algorithm.md).
 
 ## 22. One record through the kernel, probed: `Tracer`
 
@@ -2456,7 +2471,7 @@ feature map tapped inside the model (§51) — and whoever names data by the ste
 producer, §36) names two cuts as two different feature maps holding the same numbers. Measured on a packaged
 torchvision detector at two thresholds: two ids for the feature map and two for the raw answer.
 
-**Decision.** The cut is a step of its own, placed after the model's: `CutScores(field, threshold)` keeps the rows of
+**Decision.** The cut is a step of its own, placed after the model's: `CutScores(threshold)` keeps the rows of
 a `Boxes` that score at least the threshold — boxes, labels, scores and every `extras` value with one row per box,
 each in the form it came in — and leaves the prediction handed in untouched. The model's step answers every box it
 finds.
@@ -2481,7 +2496,7 @@ flow:
       output: predictions
       taps: {feature_map: backbone.layer4}
   cut:
-    op: !class:recordstream.ops.predict.CutScores {field: predictions, threshold: 0.5}
+    op: !class:recordstream.ops.predict.CutScores {keys: {predict: predictions}, threshold: 0.5}
     from: detect
 outputs: cut
 ```

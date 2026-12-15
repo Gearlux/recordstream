@@ -102,8 +102,7 @@ line; the values are verbatim):
     "high_level": null,
     "low_op": ">",
     "high_op": "<",
-    "field": "",
-    "output": "mask"
+    "keys": null
   },
   "bound": {},
   "input": {
@@ -190,46 +189,44 @@ The rows for the run above:
 ```json
 [
   {"node": "ops[0]", "op": "Scale", "available": ["class", "image"], "consumes": null, "produces": null, "complete": true, "verdict": "ok"},
-  {"node": "ops[1]", "op": "Threshold", "available": ["class", "image"], "consumes": ["NDArrayItem"], "produces": ["Mask"], "complete": true, "verdict": "unverifiable",
-   "note": "Threshold declares the TYPES it consumes and produces, not the record entries — nothing can be checked by name here; the run shows what it wrote"},
-  {"node": "ops[2]", "op": "ConnectedComponents", "available": ["class", "image"], "consumes": ["Mask"], "produces": ["Boxes", "Mask"], "complete": false, "verdict": "unverifiable",
-   "note": "ConnectedComponents declares the TYPES it consumes and produces, not the record entries — nothing can be checked by name here; the run shows what it wrote"},
-  {"node": "ops[3]", "op": "DropField", "available": ["class", "image"], "consumes": null, "produces": null, "complete": false, "verdict": "ok"}
+  {"node": "ops[1]", "op": "Threshold", "available": ["class", "image"], "consumes": {"array": "NDArrayItem"}, "produces": {"mask": "Mask"}, "complete": true, "verdict": "ok"},
+  {"node": "ops[2]", "op": "ConnectedComponents", "available": ["class", "image", "mask"], "consumes": {"mask": "Mask"}, "produces": {"boxes": "Boxes"}, "complete": true, "verdict": "ok"},
+  {"node": "ops[3]", "op": "DropField", "available": ["boxes", "class", "image", "mask"], "consumes": null, "produces": null, "complete": true, "verdict": "ok"}
 ]
 ```
 
-Three verdicts. `ok`: the node's needs are met by name. `unverifiable`: the node declares the TYPES
-it consumes and produces (a `Transform`'s tuple, as `Threshold` and `ConnectedComponents` do) rather
-than record entries, so nothing can be checked by name — the run shows what it wrote. Every node
-after such a node is checked on incomplete knowledge (`complete: false`): a refusal there is reported
-in the row as `unverifiable` with the message under `note`, never raised. `refused`: an unmet need on
+Three verdicts. `ok`: the node's needs are met, by name or by type (`Threshold` reads `image`, an array, as its
+`array`). `unverifiable`: the node declares the TYPES it consumes and produces (a `Transform`'s tuple, as `ToTensor`
+does) rather than record entries, so nothing can be checked by name — the run shows what it wrote — or finds an input
+by the type such a node makes. Every node after such a node is checked on incomplete knowledge (`complete: false`): a
+refusal there is reported in the row as `unverifiable` with the message under `note`, never raised. `refused`: an
+unmet need on
 complete knowledge — the row carries the message under `error` and `check` raises it.
 
 A refusal is raised BEFORE any node runs, located at the node. An op that declares by name — here an
-[`Algorithm`](algorithm.md) reading `image` — fed a seed that spells the entry `picture`:
+[`Algorithm`](algorithm.md) reading an `Image` — fed a seed that holds none:
 
 ```python
-from recordstream.algorithm import Algorithm, Input, Output, Param
+from recordstream.algorithm import Algorithm, returns
 
 class BackgroundLevel(Algorithm):
-    percentile: float = Param(default=25.0, doc="Percentile rank across the per-row medians.")
-    image: Image = Input(doc="The image to read.")
-    background: float = Output(doc="The background level.")
+    percentile: float = 25.0
 
-    def compute(self):
-        per_row = np.median(np.asarray(self.image), axis=1)
-        return {"background": float(np.percentile(per_row, self.percentile))}
+    @returns("background")
+    def compute(self, image: Image) -> float:
+        per_row = np.median(np.asarray(image), axis=1)
+        return float(np.percentile(per_row, self.percentile))
 
 tracer = Tracer(Stream(ops=[Scale(), BackgroundLevel()]), where="patches.yaml")
-tracer.check({"picture": Image(pixels), "class": Label("patches")})
+tracer.check({"picture": Boxes(boxes=[]), "class": Label("patches")})
 ```
 
 ```
 ChainContractError: patches.yaml:ops[1]: BackgroundLevel needs the record entry 'image', which nothing before it produces — the chain has class, picture at that point (an op that DOES write it must declare it in `produces`)
 ```
 
-Nothing ran: `tracer.statuses` is `{'ops[0]': 'not reached', 'ops[1]': 'not reached'}`. With the
-entry spelled `image` the same chain checks clean — the `BackgroundLevel` row reads
+Nothing ran: `tracer.statuses` is `{'ops[0]': 'not reached', 'ops[1]': 'not reached'}`. With an
+`Image` under any name the same chain checks clean — the `BackgroundLevel` row reads
 `"consumes": {"image": "Image"}, "produces": {"background": "*"}, "verdict": "ok"`.
 
 ## Reruns: the constructor is the authority
@@ -263,22 +260,22 @@ nosuch
 ```
 
 A node that raised at run time is recorded as `error` and a rerun with a corrected value recovers.
-A threshold told to read an entry that is not there:
+A threshold given no level:
 
 ```python
-tracer = Tracer(Stream(ops=[Scale(), Threshold(low_level=0.5, field="nosuch"), ConnectedComponents()]), where="patches.yaml")
+tracer = Tracer(Stream(ops=[Scale(), Threshold(), ConnectedComponents()]), where="patches.yaml")
 tracer.run(record)
 ```
 
 ```
-ValueError: Threshold: field 'nosuch' not in record (keys: ['image', 'class'])
+ValueError: threshold_array requires at least one of 'low_level' / 'high_level'
 ```
 
 The error propagates, and the trace keeps it: `tracer.statuses` is
 `{'ops[0]': 'ok', 'ops[1]': 'error', 'ops[2]': 'not reached'}`, `tracer.result` is `None`, and
 `tracer.to_dict()["nodes"][1]["error"]` reads
-`ValueError: Threshold: field 'nosuch' not in record (keys: ['image', 'class'])`. Then
-`tracer.rerun_from("ops[1]", field="image").statuses` is `{'ops[0]': 'ok', 'ops[1]': 'ok', 'ops[2]': 'ok'}`
+`ValueError: threshold_array requires at least one of 'low_level' / 'high_level'`. Then
+`tracer.rerun_from("ops[1]", low_level=0.5).statuses` is `{'ops[0]': 'ok', 'ops[1]': 'ok', 'ops[2]': 'ok'}`
 with `generations` `{'ops[0]': 0, 'ops[1]': 1, 'ops[2]': 1}` — `ops[0]` was not run again.
 
 ## Inside a subgraph
@@ -394,7 +391,7 @@ structural refusal raised while the tracer parses the graph (a subgraph's `resul
 | `rerun_from("ops[1]", nosuch=1)` — a parameter the constructor does not have | `ValidationError: 1 validation error for ThresholdConfig / nosuch / Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]` |
 | `rerun_from("ops[3]")` on a node the run never got to | `RuntimeError: ops[3]: 'ops[3]' was never reached (its status is 'not reached') — run() first` |
 | `rerun_from("nosuch")` | `KeyError: "Tracer: no node named 'nosuch' — the nodes are ['ops[0]', 'ops[1]', 'ops[2]', 'ops[3]']"` |
-| a node that raises while running | the op's own error propagates — `ValueError: Threshold: field 'nosuch' not in record (keys: ['image', 'class'])` — the node is `error`, the nodes after it `not reached`, `result` is `None` |
+| a node that raises while running | the op's own error propagates — `ValueError: threshold_array requires at least one of 'low_level' / 'high_level'` — the node is `error`, the nodes after it `not reached`, `result` is `None` |
 | `value("ops[1]", "nosuch")` | `KeyError: "patches.yaml:ops[1]: 'ops[1]' has no output entry 'nosuch' — it has ['class', 'image', 'mask']"` |
 | `value("ops[1]", "mask", side="both")` | `ValueError: ops[1]: side must be one of ('input', 'output'), got 'both'` |
 | `value("ops[1]", "mask")` before any run | `RuntimeError: ops[1]: 'ops[1]' was never reached — nothing is recorded for it` |

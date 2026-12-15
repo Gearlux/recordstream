@@ -11,15 +11,15 @@ It ALWAYS flips. How often is not its business: a stream applies it to a share o
 """
 
 import dataclasses
-from typing import Any, List, Literal, Optional, Sequence
+from typing import Any, List, Literal, Optional, Sequence, Tuple, Union
 
 import numpy as np
 from confluid import configurable
 
 from recordstream._compat import is_torch_tensor
+from recordstream.algorithm import Algorithm, returns
 from recordstream.frames import FrameMap, map_boxes, map_points
-from recordstream.items import POLYGONS, Boxes, Image, NDArrayItem, Record, item_data, with_data
-from recordstream.transform import Transform
+from recordstream.items import POLYGONS, Boxes, Image, NDArrayItem, item_data, with_data
 
 #: Which way the picture is mirrored: left to right, top to bottom, or both (half a turn).
 Direction = Literal["horizontal", "vertical", "both"]
@@ -28,27 +28,16 @@ __all__ = ["Direction", "FlipDetection"]
 
 
 @configurable(category="op", group="detection", role="augment")
-class FlipDetection(Transform):
+class FlipDetection(Algorithm):
     """Mirror a picture with its boxes and mask outlines (module docstring).
 
     Every record it is given is flipped; apply it to a share of the records to flip some and keep the others.
 
     Args:
         direction: ``horizontal`` — left to right; ``vertical`` — top to bottom; ``both`` — half a turn.
-        input_key: Record key carrying the picture (default ``"image"``).
-        target_key: Record key carrying the ``Boxes``; a record without it has its picture flipped alone.
     """
 
-    consumes = (Boxes,)
-    produces = (Boxes,)
-
-    def __init__(
-        self, direction: Direction = "horizontal", input_key: str = "image", target_key: str = "target"
-    ) -> None:
-        super().__init__()
-        self.direction: Direction = direction
-        self.input_key = str(input_key)
-        self.target_key = str(target_key)
+    direction: Direction = "horizontal"
 
     def _mirror(self, height: int, width: int) -> FrameMap:
         """The mapping a point of the picture read goes through: ``x → width − x`` and / or ``y → height − y``."""
@@ -60,26 +49,34 @@ class FlipDetection(Transform):
             float(height) if down else 0.0,
         )
 
-    def __call__(self, record: Record) -> Record:
-        if self.input_key not in record:
-            raise ValueError(f"FlipDetection: no {self.input_key!r} in the record (keys: {list(record)})")
-        item = record[self.input_key]
-        pixels = np.asarray(item_data(item))
-        if isinstance(item, Image) and item.layout == "CHW":
+    @returns("image", "target")
+    def compute(
+        self, image: Union[Image, Any], target: Optional[Union[Boxes, Any]] = None
+    ) -> Tuple[Union[Image, Any], Optional[Union[Boxes, Any]]]:
+        """Mirror the picture and what lies on it.
+
+        Args:
+            image: The picture (HWC or 2-D).
+            target: Its boxes; a record without them has its picture flipped alone.
+
+        Returns:
+            image: The mirrored picture.
+            target: The boxes on the pixels they lay on.
+        """
+        pixels = np.asarray(item_data(image))
+        if isinstance(image, Image) and image.layout == "CHW":
             raise ValueError("FlipDetection: a CHW picture — flip it before it is tensorized (HWC or 2-D)")
         if pixels.ndim < 2:
-            raise ValueError(f"FlipDetection: the value under {self.input_key!r} is no picture (shape {pixels.shape})")
+            raise ValueError(f"FlipDetection: the value given as its image is no picture (shape {pixels.shape})")
         height, width = int(pixels.shape[0]), int(pixels.shape[1])
         mirror = self._mirror(height, width)
         rows = slice(None, None, -1) if mirror[1] < 0 else slice(None)
         columns = slice(None, None, -1) if mirror[0] < 0 else slice(None)
         flipped = np.ascontiguousarray(pixels[rows, columns])
-        out = dict(record)
-        out[self.input_key] = with_data(item, flipped) if isinstance(item, NDArrayItem) else flipped
-        target = record.get(self.target_key)
-        if isinstance(target, Boxes):
-            out[self.target_key] = self._flip_boxes(target, mirror)
-        return out
+        return (
+            with_data(image, flipped) if isinstance(image, NDArrayItem) else flipped,
+            self._flip_boxes(target, mirror) if isinstance(target, Boxes) else target,
+        )
 
     def _flip_boxes(self, target: Boxes, mirror: FrameMap) -> Boxes:
         held = target.boxes.detach().cpu().numpy() if is_torch_tensor(target.boxes) else target.boxes

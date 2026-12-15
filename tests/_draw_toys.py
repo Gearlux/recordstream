@@ -14,7 +14,7 @@ from annotated_types import Interval
 from confluid import configurable
 from typing_extensions import Annotated
 
-from recordstream import Algorithm, Input, Output, Param
+from recordstream import Algorithm, returns
 
 Position = Annotated[int, Interval(ge=0, le=9)]
 CellIndex = Annotated[int, Interval(ge=0, le=19)]
@@ -77,21 +77,32 @@ class ToyPlan:
 
 @configurable
 class ToyGenerator(Algorithm):
-    """Turns a plan into one number; refuses a gain above 0.9 at level 3 — but only in ``check()``."""
+    """Turns a plan into one number; refuses a gain above 0.9 at level 3 — but only in ``check()``.
 
-    plan: ToyPlan = Param(default=ToyPlan(), doc="The plan.")
-    gain: Share = Param(default=0.5, doc="A gain.")
-    repeats: Annotated[int, Interval(ge=0, le=100)] = Param(default=1, doc="A count.")
-    total: float = Output(doc="gain × width + slots.")
+    Args:
+        plan: The plan.
+        gain: A gain.
+        repeats: A count.
+    """
+
+    plan: ToyPlan = ToyPlan()
+    gain: Share = 0.5
+    repeats: Annotated[int, Interval(ge=0, le=100)] = 1
 
     def check(self) -> None:
         self.plan.check()
         if self.gain > 0.9 and self.plan.level == 3:
             raise ValueError(f"ToyGenerator: gain {self.gain:g} above 0.9 needs level 1 or 2")
 
-    def compute(self) -> Dict[str, float]:
+    @returns("total")
+    def compute(self) -> float:
+        """What it gives.
+
+        Returns:
+            total: gain × width + slots.
+        """
         self.check()
-        return {"total": self.gain * self.plan.width + len(self.plan.slots or [])}
+        return self.gain * self.plan.width + len(self.plan.slots or [])
 
 
 @configurable
@@ -141,14 +152,25 @@ class ToyBox:
 
 @configurable
 class ToyNeedsInput(Algorithm):
-    """A generator that cannot run on an empty record."""
+    """A generator that cannot run on an empty record.
 
-    scale: float = Param(default=1.0, doc="A scale.")
-    x: float = Input(doc="The input.")
-    y: float = Output(doc="scale × x.")
+    Args:
+        scale: A scale.
+    """
 
-    def compute(self) -> Dict[str, float]:
-        return {"y": self.scale * self.x}
+    scale: float = 1.0
+
+    @returns("y")
+    def compute(self, x: float) -> float:
+        """One record's ``y``.
+
+        Args:
+            x: The input.
+
+        Returns:
+            y: scale × x.
+        """
+        return self.scale * x
 
 
 @configurable
@@ -216,13 +238,22 @@ class ToyForgetful:
 
 @configurable
 class ToyWritesSettings(Algorithm):
-    """A generator whose output takes the entry a DrawSource writes the settings file to."""
+    """A generator whose output takes the entry a DrawSource writes the settings file to.
 
-    scale: float = Param(default=1.0, doc="A scale.")
-    settings: str = Output(doc="Its own settings entry.")
+    Args:
+        scale: A scale.
+    """
 
-    def compute(self) -> Dict[str, str]:
-        return {"settings": "mine"}
+    scale: float = 1.0
+
+    @returns("settings")
+    def compute(self) -> str:
+        """What it gives.
+
+        Returns:
+            settings: Its own settings entry.
+        """
+        return "mine"
 
 
 @configurable

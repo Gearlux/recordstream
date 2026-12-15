@@ -16,7 +16,9 @@ from annotated_types import Interval
 from confluid import configurable
 from loggair import get_logger
 
+from recordstream.algorithm import Algorithm, returns
 from recordstream.items import Boxes, Embedding, Label
+from recordstream.matching import ANY_TYPE
 
 logger = get_logger(__name__)
 
@@ -198,6 +200,17 @@ class ModelPredict:
         self._tap_calls: Dict[str, int] = {}  # per tap, how often its module ran in the last forward
         self._ready: Any = None
         self._resolved_device: str = ""
+
+    @property
+    def produces(self) -> Dict[str, str]:
+        """The entries written: the prediction as its ``kind`` stamps it, the score, the raw output and the taps."""
+        kinds = {"classification": "Label", "detection": "Boxes", "embedding": "Embedding"}
+        entry = f"{self.output}_mask" if self.kind == "segmentation" else self.output
+        written = {entry: kinds.get(self.kind, ANY_TYPE)}
+        if self.kind == "classification" and self.score:
+            written[self.score] = "Label"
+        written.update({name: ANY_TYPE for name in (self.raw, *self.taps) if name})
+        return written
 
     @property
     def resolved_device(self) -> str:
@@ -508,7 +521,7 @@ def _kept(values: Any, keep: np.ndarray) -> Any:
 
 
 @configurable(category="op", group="model")
-class CutScores:
+class CutScores(Algorithm):
     """Keep the boxes of a prediction that score at least a threshold — the score cut, as a step of its own.
 
     A detector's own cut is a setting of the step that runs the detector, so everything that step writes depends
@@ -521,47 +534,43 @@ class CutScores:
     its ``classes`` and what ``extras`` says of the whole set stay. The prediction handed in is left as it was.
 
     Args:
-        field: The record entry holding the prediction: a ``Boxes`` with scores (a detection step's ``output``).
         threshold: A box scoring under this is dropped; a box scoring exactly this is kept.
 
     Example::
 
         flow:
           detect:
-            op: !class:recordstream.ops.predict.ModelPredict {model: ..., kind: detection, output: predictions}
+            op: !class:recordstream.ops.predict.ModelPredict {model: ..., kind: detection}
           cut:
-            op: !class:recordstream.ops.predict.CutScores {field: predictions, threshold: 0.5}
+            op: !class:recordstream.ops.predict.CutScores {threshold: 0.5}
             from: detect
     """
 
-    def __init__(self, field: str = "predict", threshold: Annotated[float, Interval(ge=0.0, le=1.0)] = 0.5) -> None:
-        self.field = field
-        self.threshold = float(threshold)
+    threshold: Annotated[float, Interval(ge=0.0, le=1.0)] = 0.5
 
-    def __call__(self, record: Dict[str, Any]) -> Dict[str, Any]:
-        if self.field not in record:
-            raise ValueError(f"CutScores: record has no field {self.field!r} (fields: {sorted(record)})")
-        found = record[self.field]
-        if not isinstance(found, Boxes):
-            raise ValueError(
-                f"CutScores: {self.field!r} holds a {type(found).__name__}, not the Boxes a detection step writes"
-            )
-        if found.scores is None:
-            raise ValueError(
-                f"CutScores: the boxes under {self.field!r} carry no scores, so there is nothing to cut them by"
-            )
-        keep = _to_numpy(found.scores).reshape(-1) >= self.threshold
+    @returns("predict")
+    def compute(self, predict: Boxes) -> Boxes:
+        """Keep the rows that score enough.
+
+        Args:
+            predict: The prediction: boxes with scores (the entry ``ModelPredict`` writes).
+
+        Returns:
+            The kept rows, in the entry the prediction was read from.
+        """
+        if predict.scores is None:
+            raise ValueError("CutScores: the boxes carry no scores, so there is nothing to cut them by")
+        keep = _to_numpy(predict.scores).reshape(-1) >= self.threshold
         extras = {
-            name: (_kept(value, keep) if _rows(value) == len(keep) else value) for name, value in found.extras.items()
+            name: (_kept(value, keep) if _rows(value) == len(keep) else value) for name, value in predict.extras.items()
         }
-        kept = replace(
-            found,
-            boxes=_kept(found.boxes, keep),
-            labels=None if found.labels is None else _kept(found.labels, keep),
-            scores=_kept(found.scores, keep),
+        return replace(
+            predict,
+            boxes=_kept(predict.boxes, keep),
+            labels=None if predict.labels is None else _kept(predict.labels, keep),
+            scores=_kept(predict.scores, keep),
             extras=extras,
         )
-        return {**record, self.field: kept}
 
 
 __all__ = ["CutScores", "DeviceName", "ModelPredict", "PredictKind", "available_devices"]

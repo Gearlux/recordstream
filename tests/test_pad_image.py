@@ -87,19 +87,19 @@ class TestTheBoxesStay:
 
     def test_the_keys_are_settings(self) -> None:
         record = {"picture": Image(_picture()), "truth": _record(_picture())["target"]}
-        out = PadImage(height=4, input_key="picture", target_key="truth")(record)
+        out = PadImage(height=4, keys={"image": "picture", "target": "truth"})(record)
         assert np.asarray(out["picture"]).shape == (4, 4) and out["truth"].canvas == (4, 4)
 
 
 class TestRefusals:
     def test_a_picture_larger_than_the_size_is_refused_never_cut(self) -> None:
-        with pytest.raises(ValueError, match=r"PadImage: the picture at 'image' is 3 x 4 \(height x width\), larger"):
+        with pytest.raises(ValueError, match=r"PadImage: the picture is 3 x 4 \(height x width\), larger"):
             PadImage(height=2)(_record(_picture()))
         with pytest.raises(ValueError, match="larger than the 3 x 3 it is padded to"):
             PadImage(height=3, width=3)(_record(_picture()))
 
     def test_a_missing_picture_is_refused_naming_the_keys(self) -> None:
-        with pytest.raises(ValueError, match=r"PadImage: no 'image' in the record \(keys: \['target'\]\)"):
+        with pytest.raises(ValueError, match=r"PadImage needs the input 'image' \(Image\) .* \(it has: target\)"):
             PadImage(height=4)({"target": Boxes()})
 
     def test_a_channels_first_picture_is_refused(self) -> None:
@@ -107,6 +107,6 @@ class TestRefusals:
         with pytest.raises(ValueError, match="PadImage: a CHW picture"):
             PadImage(height=8)({"image": item})
 
-    def test_a_negative_size_is_refused_when_the_op_is_built(self) -> None:
+    def test_a_negative_size_is_refused(self) -> None:
         with pytest.raises(ValueError, match=r"PadImage: height and width are sizes in pixels \(0 keeps"):
-            PadImage(height=-1)
+            PadImage(height=-1)(_record(_picture()))

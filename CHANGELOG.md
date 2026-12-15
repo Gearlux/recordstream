@@ -20,6 +20,44 @@ All notable changes to this project are documented here. The format follows
   folder holds, and where it holds none the source given reads the folder's own records.
 
 ### Changed
+- **An algorithm is written as a typed function.** Settings are fields (`percentile: float = 25.0`), inputs the arguments
+  of `compute`, outputs its return value, named by `@returns(...)` above it: `@returns("total")` over `-> float`, or
+  `@returns("floor", "level")` over `-> Tuple[float, float]` with the values returned as a tuple. A single item needs no
+  name (`-> Image` writes `image`); any other result without one, a `TypedDict` included, is refused. `Param`, `Input`
+  and `Output` are gone: a class of the old style must be rewritten ([docs/algorithm.md](docs/algorithm.md)).
+- **An algorithm's input is found by its type where the record has no entry of its name.** The first number or item of
+  the right type that no other input takes, in record order; an optional input, and any other type, by name only. An
+  output named like an input replaces it, in whichever entry it was read from. `check_chain(provided=...)` takes
+  `{entry: type}` and finds the entries the same way; where a type is not known it leaves the question to the run.
+- **`OpenMask` and `ConnectedComponents` are algorithms.** They read a `mask` and write `opened` and `boxes`; their
+  `field`, `output` and `dropped_output` settings are gone: `keys: {mask: lit, boxes: groups}` names the entries.
+  `OpenMask` keeps the mask it read unless `keys` gives `opened` the same entry; the cells `ConnectedComponents` dropped
+  are `small_component_cells(mask, min_area_bins, connectivity)`. A record without a mask is refused by both.
+- **More steps are algorithms, so a graph draws what each reads and gives, and the check before a run follows it.**
+  Their settings naming entries are gone; `keys` names one where it is not found by its name or type:
+
+  | step | reads → writes | instead of |
+  |---|---|---|
+  | `ConvertToImage` | `array` → `image` | `field`, `output` |
+  | `ConvertToMask`, `Threshold` | `array` → `mask` | `field`, `output` |
+  | `ConvertToBoxes` | `objects`, `image` → `target` | `field`, `output` |
+  | `ConvertFromBoxes` | `target`, `image` → `objects` (was `class`) | `field`, `output` |
+  | `CocoToTorchVisionDetection` | `objects`, `image` → `target` | `field`, `output` |
+  | `MasksToDetectionBoxes` | `mask` → `target` | `field`, `output` |
+  | `PadImage`, `RandomCropDetection`, `FlipDetection`, `ResizeDetection` | `image`, `target` → both | `input_key`, `target_key` |
+  | `EncodeTarget`, `DecodeTarget` | `label`, in place | `field`, `output` |
+  | `RelabelBoxes` | `target`, in place | `field` |
+  | `CutScores` | `predict`, in place | `field` |
+
+  So `ConvertToMask {field: seg, output: target}` is `ConvertToMask {keys: {array: seg, mask: target}}`. The values
+  are the same. `EncodeTarget` / `DecodeTarget` write no second entry: copy it first (`CopyField`). `ConvertToBoxes`
+  finds a `Boxes` or a `Label` by its type, a bare dict or array only where `keys` names it. A wrong size or range is
+  refused when the step runs, no longer when it is built. `RandomCropDetection.cut_at` is `cut(image, target, top, left)`.
+- **A setting an algorithm does not have is refused.** A graph writing `field: mask` on one stops at its
+  `file:line:col`, with the settings the class has; it was ignored with a warning.
+- **`RenameField`, `CopyField`, `PutField`, `StitchImages` and `ModelPredict` say which entries they write**, so a graph
+  draws them as outputs.
+- **A stream's source is wired to the ops that read its entries**, as one op is to the next, in the graph document.
 - **A dataset and what was made of it can be moved together.** `SelectedRecordsSource` reads a `selected.yaml` that
   names its source from the file's own folder (confluid's `${here:../data}`), and `CloneFolder` keeps a clone whose
   source lies where it lay seen from the clone: its marker holds that path too (`from_here`). Before, a run over the

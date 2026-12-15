@@ -33,6 +33,7 @@ import confluid
 import numpy as np
 import pytest
 from confluid import qualname
+from confluid.exceptions import ConfigurationError
 from PIL import Image as PILImage
 
 import recordstream.flow as flow_pkg
@@ -48,6 +49,7 @@ from tests._subgraph_ops import (
     SgCount,
     SgDoubled,
     SgGated,
+    SgMaskByType,
     SgMaskFraction,
     SgPut,
     SgRaiseBright,
@@ -163,7 +165,7 @@ class TestTheDerivedDeclarations:
         assert sub.produces == {"fraction": "*", "doubled": "*"}
 
     def test_types_when_an_inner_op_declares_types(self) -> None:
-        sub = Subgraph(steps={"grey": ConvertMode(mode="L"), "mask": Threshold(low_level=0.5)})
+        sub = Subgraph(steps={"grey": ConvertMode(mode="L"), "mask": SgMaskByType()})
         assert isinstance(sub.consumes, tuple) and isinstance(sub.produces, tuple)
         assert any(getattr(kind, "__name__", "") == "Mask" for kind in sub.produces)
 
@@ -320,13 +322,9 @@ outputs: finish
       result: mask
 outputs: prep
 """
-        with pytest.raises(ValueError) as refused:
+        # An Algorithm takes no setting it does not declare, so confluid refuses the line before the subgraph can.
+        with pytest.raises(ConfigurationError, match=r"Threshold has no attribute 'from' at .*:7:\d+"):
             FlowGraph.from_yaml(str(_write(tmp_path, text))).steps
-        assert str(refused.value).startswith(
-            "flow step 'prep' (a subgraph): Subgraph: step 'mask' carries 'from' inside its op's !class: marker, "
-            "where Threshold takes it as a plain attribute and the step never reads it — write the step as a "
-            "mapping: mask: {op: !class:recordstream.ops.numpy.Threshold {...}, from: grey}"
-        )
 
     def test_the_mapping_spelling_of_that_step_runs_right(self, tmp_path: Path) -> None:
         text = f"""flow:
@@ -616,16 +614,17 @@ class TestUnbuiltInnerSteps:
 
 class TestTheTypesBoundary:
     def test_a_type_produced_inside_is_not_needed_from_outside(self) -> None:
-        from recordstream.items import Mask
+        from recordstream.items import Mask, NDArrayItem
         from recordstream.ops.numpy import ConnectedComponents
 
-        sub = Subgraph(steps={"mask": Threshold(low_level=0.5), "boxes": ConnectedComponents()})
-        assert Mask not in sub.consumes  # Threshold makes the Mask ConnectedComponents reads
-        assert sub.consumes == tuple(Threshold(low_level=0.5).consumes)
+        sub = Subgraph(steps={"mask": SgMaskByType(), "boxes": ConnectedComponents()})
+        assert Mask not in sub.consumes  # SgMaskByType makes the Mask ConnectedComponents reads
+        assert sub.consumes == (NDArrayItem,)
 
     def test_named_declarations_beside_types_are_listed_by_type_name(self) -> None:
-        sub = Subgraph(steps={"mask": Threshold(low_level=0.5), "frac": SgMaskFraction()})
-        assert "Mask" in sub.consumes  # SgMaskFraction's {"mask": "Mask"}, as its type name
+        sub = Subgraph(steps={"mask": SgMaskByType(), "frac": SgMaskFraction()})
+        assert "Mask" not in sub.consumes  # SgMaskFraction finds its mask by type: SgMaskByType makes one
+        assert "Mask" in Subgraph(steps={"frac": SgMaskFraction(), "mask": SgMaskByType()}).consumes  # none before it
         assert "*" in sub.produces  # SgMaskFraction's {"fraction": "*"}
 
 
@@ -661,8 +660,9 @@ class TestTheBoundaryIsTheRecordTheResultReturns:
     def test_an_earlier_result_does_not_produce_what_a_later_step_writes(self) -> None:
         sub = Subgraph(steps={"a": SgPut(key="x"), "b": SgPut(key="y")}, result="a")
         assert sub.produces == {"x": "*", "path": "*"}
+        need = SgDoubled(keys={"fraction": "fraction"})  # this entry and no other number
         with pytest.raises(ChainContractError, match="SgDoubled needs the record entry 'fraction'"):
-            check_chain([Subgraph(steps={"a": SgPut(key="x"), "b": SgPut(key="fraction")}, result="a"), SgDoubled()])
+            check_chain([Subgraph(steps={"a": SgPut(key="x"), "b": SgPut(key="fraction")}, result="a"), need])
 
     def test_a_sibling_branch_is_not_in_what_comes_back(self) -> None:
         sub = Subgraph(
@@ -674,7 +674,7 @@ class TestTheBoundaryIsTheRecordTheResultReturns:
             result="zb",
         )
         assert sub.produces == {"x": "*", "path": "*", "z": "*"}
-        graph = FlowGraph(flow={"sub": sub, "need": SgDoubled()})
+        graph = FlowGraph(flow={"sub": sub, "need": SgDoubled(keys={"fraction": "fraction"})})
         with pytest.raises(ChainContractError, match=r"^b.yaml:need: SgDoubled needs the record entry 'fraction'"):
             Tracer(graph, where="b.yaml").check({})
 

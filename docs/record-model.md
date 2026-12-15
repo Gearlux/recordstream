@@ -137,17 +137,11 @@ def _brighten_image(value: Image, params: dict) -> Image:
     return Image(np.asarray(value) + params["offset"], layout=value.layout)
 ```
 
-The second sanctioned op shape is the **type-changing op** — read one key, write a differently-typed
-item (`Threshold`: array → `Mask`, `ConvertToImage`: array → `Image`, `ConnectedComponents`:
-`Mask` → `Boxes`, the target ops). It subclasses `Transform` and overrides `__call__` instead of
-registering a same-type kernel, declaring `handles` / `consumes` / `produces` truthfully as graph
-metadata (next section).
-
-**For a NEW op that reads named entries and writes named entries, write an
-[`Algorithm`](algorithm.md) instead.** You declare its settings, inputs and outputs once
-(`Param` / `Input` / `Output`) and write `compute()`. The record handling, the entry names
-(`keys`), `consumes` / `produces` and the constructor are all derived from those declarations. The
-existing type-changing ops keep working; the hand-written shape below is what they use.
+The second sanctioned op shape is the **type-changing op** — read one entry, write a differently-typed
+item (`Threshold`: array → `Mask`, `ConvertToImage`: array → `Image`, the target ops). It is an
+[`Algorithm`](algorithm.md): its settings are fields, and one typed method, `compute(self, image: Image) -> …`, says
+what it reads and gives. The record handling, the entry names (`keys`), `consumes` / `produces` and the constructor
+are all derived from its signature.
 
 ### Declaring an op's type interface — `handles` / `consumes` / `optional` / `produces`
 
@@ -174,7 +168,7 @@ class ToTensor(Transform):
 (A `produces` entry need not be a registered item type — `ToTensor`'s output is a plain
 record value, which is exactly what the declaration should say.)
 
-**When `handles` and `consumes` differ.** They coincide for a simple one-type op (`Threshold`,
+**When `handles` and `consumes` differ.** They coincide for a simple one-type op (`Scale`,
 the FFT ops), and diverge in two directions:
 
 - **Optional riders — `handles` ⊃ `consumes`.** A joint geometric op MAY move several types with
@@ -207,58 +201,17 @@ In short: `handles` = "what I write", `consumes` = "what must be present", `opti
 use when present" — the three answer different questions, and only collapse into one tuple for
 the simplest ops.
 
-**Limiting a multi-input op to NAMED keys.** The type interface says *what kinds* of values an
-op works with; *which record entry* each input comes from is CONFIG. A single-input op uses the
-base `field=` param (one key, still type-gated). A multi-input op declares **one `<input>_field`
-constructor param per input slot** — defaulting to the conventional key name, resolved and
-validated lazily in `__call__`:
-
-```python
-class KeepBoxesOnMask(Transform):
-    """Drop boxes whose center pixel is OFF in the activity mask.
-
-    Args:
-        mask_field: Record key of the activity Mask to test against. Defaults to "mask".
-        boxes_field: Record key of the Boxes to filter. Defaults to "boxes".
-        output: Key the filtered Boxes are written to; blank (default) replaces boxes_field in place.
-    """
-
-    handles = (Boxes,)             # the only type it CHANGES
-    consumes = (Mask, Boxes)       # both inputs must be present
-    produces = (Boxes,)
-
-    def __init__(self, mask_field: str = "mask", boxes_field: str = "boxes", output: str = "") -> None:
-        super().__init__()
-        self.mask_field = mask_field
-        self.boxes_field = boxes_field
-        self.output = output
-
-    def __call__(self, record: Record) -> Record:
-        for name, want in ((self.mask_field, Mask), (self.boxes_field, Boxes)):
-            if name not in record:
-                raise ValueError(f"{type(self).__name__}: no {name!r} key in record (keys: {list(record)})")
-            if not isinstance(record[name], want):
-                raise TypeError(f"{type(self).__name__}: {name!r} is {type(record[name]).__name__}, expected {want.__name__}")
-        mask, boxes = record[self.mask_field], record[self.boxes_field]
-        keep = [b for b in boxes.boxes if mask[int((b[1] + b[3]) / 2), int((b[0] + b[2]) / 2)]]
-        out = Boxes(boxes=keep, labels=boxes.labels, scores=boxes.scores, canvas=boxes.canvas)
-        return {**record, (self.output or self.boxes_field): out}
-```
-
-So a record carrying several masks and several region sets is disambiguated entirely in config —
-the op looks ONLY at the named entries:
+**An op of several named inputs is an `Algorithm`.** The type interface says *what kinds* of values an op works with;
+which record entry each input comes from is `keys` ([algorithm.md](algorithm.md#naming-the-entry-yourself-keys)), never a
+`<input>_field` parameter of the op's own:
 
 ```yaml
 - !class:mypkg.KeepBoxesOnMask
-  mask_field: activity_mask      # not the segmentation mask under "mask"
-  boxes_field: predictions     # not the ground truth under "boxes"
+  keys: {mask: activity_mask, boxes: predictions}   # not `mask`, not the ground truth under `boxes`
 ```
 
-This is the established pattern for every shipped multi-input op (e.g. the region→target ops
-take `image_field="image"` + `boxes_field="regions"` + `output="target"`). Two rules keep it
-predictable: the defaults are the CONVENTIONAL key names (so the common record shape needs zero
-config), and a wrong/missing key fails lazily in `__call__` with the key list in the message —
-never silently falls back to a different entry when an explicit name was given.
+An entry `keys` names is the one read: a wrong name is refused with what the record has, never replaced by another
+entry.
 
 Rules of use:
 

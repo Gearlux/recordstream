@@ -16,7 +16,7 @@ class PieceSource:
 
     A picture is cut along its rows and its columns at whole multiples of the piece — never overlapping, so each pixel
     lies in exactly one piece — and a piece reaching past the picture's edge is padded with the picture's median.
-    Each piece is :meth:`RandomCropDetection.cut_at` at its place: its boxes moved, clipped, a box left under
+    Each piece is :meth:`RandomCropDetection.cut` at its place: its boxes moved, clipped, a box left under
     ``min_size_px`` dropped, its outlines clipped. A box across a piece edge is so cut into each piece it crosses.
 
     Indexable (a validation set a data loader reads by index): piece ``i`` is a place in the list of every picture's
@@ -59,9 +59,12 @@ class PieceSource:
             height=self.height,
             width=self.width,
             min_size_px=self.min_size_px,
-            input_key=self.input_key,
-            target_key=self.target_key,
         )
+
+    def _picture(self, record: Record) -> Any:
+        if self.input_key not in record:
+            raise ValueError(f"PieceSource: no {self.input_key!r} in the record (keys: {list(record)})")
+        return record[self.input_key]
 
     @property
     def places(self) -> List[Tuple[int, int, int]]:
@@ -75,7 +78,7 @@ class PieceSource:
             cutter = self._cutter()
             places: List[Tuple[int, int, int]] = []
             for picture in range(len(source)):
-                rows, columns = cutter._picture(source[picture])[1].shape[:2]
+                rows, columns = cutter.pixels_of(self._picture(source[picture])).shape[:2]
                 places += [
                     (picture, top, left)
                     for top in range(0, rows, self.height)
@@ -106,7 +109,12 @@ class PieceSource:
         picture, top, left = places[index]
         if self._last is None or self._last[0] != picture:
             self._last = (picture, self.source[picture])
-        out = self._cutter().cut_at(self._last[1], top, left)
+        whole = self._last[1]
+        out = dict(whole)
+        piece, target = self._cutter().cut(self._picture(whole), whole.get(self.target_key), top, left)
+        out[self.input_key] = piece
+        if self.target_key in whole:
+            out[self.target_key] = target
         out["piece"] = {"picture": picture, "top": top, "left": left}
         return out
 

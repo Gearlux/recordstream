@@ -194,7 +194,8 @@ class TestAddAndRemoveInside:
             "-      result: mask",
             "+      result: grey",
         ]
-        assert [n.name for n in document.model.nodes] == ["grey", "prep", "boxes"]  # the outer grey is untouched
+        # the outer grey is untouched; the mask no step makes any more is the host's to hand in
+        assert [n.name for n in document.model.nodes] == ["grey", "prep", "boxes", "<host>"]
 
     def test_removing_the_only_inner_step_is_refused(self, tmp_path: Path) -> None:
         document = _doc(tmp_path, ONE_STEP_TEXT)
@@ -218,7 +219,7 @@ class TestRename:
             "-          from: grey",
             "+          from: mono",
         ]
-        assert [n.name for n in document.model.nodes] == ["grey", "prep", "boxes"]
+        assert [n.name for n in document.model.nodes] == ["grey", "prep", "boxes", "<host>"]
         assert "prep/mono" in document.model.all_names()
 
     def test_renaming_the_result_step_rewrites_the_result_line(self, tmp_path: Path) -> None:

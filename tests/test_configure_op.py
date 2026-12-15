@@ -26,7 +26,7 @@ class TestOneStepSetsSeveralParameters:
         op = ConfigureOp(
             ops=[FormulaOp(field="low", formula="a - 5")],
             source=["low", "high"],
-            target=Threshold(field="spec"),
+            target=Threshold(keys={"array": "spec"}),
             param=["low_level", "high_level"],
         )
         out = op(_record(-35.0, -10.0))
@@ -34,14 +34,16 @@ class TestOneStepSetsSeveralParameters:
         assert np.array_equal(np.asarray(out["mask"]), (RAMP > -40.0) & (RAMP < -10.0))
 
     def test_every_record_gets_its_own_values(self) -> None:
-        op = ConfigureOp(source=["low", "high"], target=Threshold(field="spec"), param=["low_level", "high_level"])
+        op = ConfigureOp(
+            source=["low", "high"], target=Threshold(keys={"array": "spec"}), param=["low_level", "high_level"]
+        )
         first, second = op(_record(-40.0, -10.0)), op(_record(-30.0, -20.0))
         assert first is not None and second is not None
         assert np.array_equal(np.asarray(first["mask"]), (RAMP > -40.0) & (RAMP < -10.0))
         assert np.array_equal(np.asarray(second["mask"]), (RAMP > -30.0) & (RAMP < -20.0))
 
     def test_one_parameter_is_set_as_before(self) -> None:
-        op = ConfigureOp(source="low", target=Threshold(field="spec"), param="low_level")
+        op = ConfigureOp(source="low", target=Threshold(keys={"array": "spec"}), param="low_level")
         out = op(_record(-40.0, -10.0))
         assert out is not None
         assert np.array_equal(np.asarray(out["mask"]), RAMP > -40.0)
@@ -51,6 +53,6 @@ class TestOneStepSetsSeveralParameters:
         [(["low_level", "high_level"], ["low"]), (["low_level", "high_level"], "low"), ("low_level", ["low", "high"])],
     )
     def test_parameters_and_sources_that_do_not_pair_are_refused_naming_both(self, param: Any, source: Any) -> None:
-        op = ConfigureOp(source=source, target=Threshold(field="spec"), param=param)
+        op = ConfigureOp(source=source, target=Threshold(keys={"array": "spec"}), param=param)
         with pytest.raises(ValueError, match="param.*source|source.*param"):
             op(_record(-40.0, -10.0))

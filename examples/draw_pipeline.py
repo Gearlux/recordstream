@@ -8,12 +8,12 @@ is a valid example, and each carries its settings file. Run: ``python examples/d
 import random
 from collections import Counter
 from dataclasses import dataclass
-from typing import Dict, List, Literal, Optional
+from typing import List, Literal, Optional
 
 import confluid
 from confluid import configurable
 
-from recordstream import Algorithm, Output, Param
+from recordstream import Algorithm, returns
 from recordstream.draws import Choice, DrawRefused, Repeat, Uniform, draw_settings
 from recordstream.sources import DrawSource
 
@@ -41,12 +41,24 @@ class Road:
 
 @configurable
 class Traffic(Algorithm):
-    road: Road = Param(default=Road(), doc="The road.")
-    speed: float = Param(default=50.0, doc="The speed in km/h.")
-    load: int = Output(doc="Lanes in use.")
+    """Traffic.
 
-    def compute(self) -> Dict[str, int]:
-        return {"load": len(self.road.lanes or [])}
+    Args:
+        road: The road.
+        speed: The speed in km/h.
+    """
+
+    road: Road = Road()
+    speed: float = 50.0
+
+    @returns("load")
+    def compute(self) -> int:
+        """Generate the signal and its boxes.
+
+        Returns:
+            load: Lanes in use.
+        """
+        return len(self.road.lanes or [])
 
 
 def main() -> None:

@@ -1,55 +1,70 @@
-# Algorithms — declare the settings, inputs and outputs; the op is derived
+# Algorithms — write a typed `compute`; the op is derived
 
-An **algorithm** states three things and computes:
+An **algorithm** is a class with its settings as fields and one method, `compute`, that says by its signature what
+it reads and what it gives:
 
-- its **params** — the settings it is tuned by;
-- its **inputs** — the values it reads;
-- its **outputs** — the values it computes.
+```python
+class Sum(Algorithm):
+    offset: float = 0.0
 
-It never sees a record. Run as a recordstream op, it reads its inputs from the record entries with
-the same names and writes its outputs back the same way. The base class `Algorithm` does that once,
-for every algorithm. The same three declarations also give you the constructor, the settings schema
-a visual editor or tool generator reads, the output sockets, and what the chain checker needs.
+    def compute(self, a: float, scale: float) -> float:
+        return a * scale + self.offset
 
-Why the mechanism exists and which alternatives were rejected: [architecture.md §21](architecture.md#21-an-algorithm-declares-its-params-inputs-and-outputs-the-op-is-derived-algorithm).
+Sum(offset=1.0)({"level": 2.0, "scale": 3.0})      # {'level': 2.0, 'scale': 3.0, 'sum': 7.0}
+```
+
+It never sees a record. Run as a recordstream op, `Algorithm` finds each argument of `compute` in the record
+([how](#how-an-input-is-found)), calls it, and adds what it returns. The same signature also gives the constructor,
+the settings schema a visual editor or tool generator reads, the sockets, and what the chain checker needs.
+
+Why the mechanism exists and which alternatives were rejected: [architecture.md §21](architecture.md#21-an-algorithm-is-a-typed-compute-the-op-is-derived-algorithm).
 
 ## Writing one
 
 ```python
-from typing import Any, Dict
-
 import numpy as np
 from annotated_types import Interval
 from confluid import configurable
 from typing_extensions import Annotated
 
-from recordstream import Algorithm, Image, Input, Output, Param
+from recordstream import Algorithm, Image, returns
 
 Percent = Annotated[float, Interval(ge=0.0, le=100.0)]
 
 
 @configurable(category="op", group="image")
 class BackgroundLevel(Algorithm):
-    """Estimate an image's background level: a low percentile of its per-row medians."""
+    """Estimate an image's background level: a low percentile of its per-row medians.
 
-    percentile: Percent = Param(default=25.0, doc="Percentile rank in [0, 100] across the per-row medians.")
-    image: Image = Input(doc="The image to read.")
-    background: float = Output(doc="The background level, in the image's own units.")
+    Args:
+        percentile: Percentile rank in [0, 100] across the per-row medians.
+    """
 
-    def compute(self) -> Dict[str, Any]:
-        per_row = np.median(np.asarray(self.image, dtype=np.float64), axis=1)
-        return {"background": float(np.percentile(per_row, self.percentile))}
+    percentile: Percent = 25.0
+
+    @returns("background")
+    def compute(self, image: Image) -> float:
+        """Read one image.
+
+        Args:
+            image: The image to read.
+
+        Returns:
+            background: The background level, in the image's own units.
+        """
+        per_row = np.median(np.asarray(image, dtype=np.float64), axis=1)
+        return float(np.percentile(per_row, self.percentile))
 ```
 
-| Slot | Spelling | What it is |
+| What | How it is written | Its documentation |
 |---|---|---|
-| param | `name: type = Param(default=..., doc=...)` | A keyword constructor argument: `BackgroundLevel(percentile=30.0)`. Leave out `default` to make it required. |
-| input | `name: type = Input(doc=...)` | Read from the record entry `name`. `Input(default=None)` makes it optional. |
-| output | `name: type = Output(doc=...)` | Written to the record entry `name`. `Output(replaces="an_input")` writes it back where that input was read. |
+| setting | A field, `name: type = default`: a keyword constructor argument, `BackgroundLevel(percentile=30.0)`. Without a default it is required. | `Args:` of the class |
+| input | An argument of `compute`. With a default it is optional. | `Args:` of `compute` |
+| output | What `compute` returns, named by `@returns(...)` above it: one name for one value, several for the values of a tuple ([below](#naming-what-it-gives)). | `Returns:` of `compute`, a `name: line` entry per output |
 
-`compute()` reads the params and inputs as `self.<name>` and **returns every output by name**.
-Don't write `__init__`; it is generated from the params, plus one more argument, `keys`
-([below](#which-record-entry-keys)).
+Don't write `__init__`; it is generated from the settings, plus one more argument, `keys`
+([below](#naming-the-entry-yourself-keys)). A `ClassVar`, a name starting with `_` and an attribute without a type are
+no settings.
 
 ## Running it without a record
 
@@ -63,8 +78,7 @@ level.run(image=image)                    # {'background': 10.0}
 level.background                          # 10.0 — the last computed value (None before a run)
 ```
 
-`run()` puts the inputs on a copy of the object, so the configured instance never holds a record's
-values between calls.
+The inputs are arguments, so the configured instance never holds a record's values between calls.
 
 ## Running it as an op
 
@@ -85,10 +99,31 @@ ops:
     percentile: 30
 ```
 
-## Which record entry: `keys`
+## How an input is found
 
-By default an input is read from the entry with its own name, and an output is written to the entry
-with its own name. `keys` changes that, per slot:
+For each input, in this order:
+
+1. the entry `keys` names for it;
+2. the entry with the input's own name, when it is of the right type;
+3. the first entry of the right type that no other input takes, in the record's order.
+
+```python
+Sum()({"level": 2.0, "scale": 3.0})["sum"]         # 6.0 — scale by its name, a is the number left
+Sum()({"x": 5.0, "y": 2.0, "z": 100.0})["sum"]     # 10.0 — neither name is there: the first two numbers, in order
+```
+
+Step 3 holds for a **required** input that is a number (`float`, `int`) or a registered item type (`Image`, `Mask`,
+`Boxes`, a domain item). Two kinds are found by name only:
+
+- an **optional** input: a record without the entry is its other answer, so a mask about something else is never taken;
+- any other type (`str`, `list`, `np.ndarray`): nearly every record holds one that has nothing to do with the input.
+
+Numbers deserve care: a record often holds several, and an input that finds no entry of its name takes the first one
+left. Name the entry with `keys` where that could be the wrong one.
+
+## Naming the entry yourself: `keys`
+
+`keys` names the entry of an input, and the entry an output is written to:
 
 ```python
 BackgroundLevel(keys={"image": "photo", "background": "level"})({"photo": image}).keys()
@@ -101,55 +136,63 @@ BackgroundLevel(keys={"image": "photo", "background": "level"})({"photo": image}
   keys: {image: photo, background: level}
 ```
 
-The same class can therefore run twice in one chain on two different entries.
+An input named in `keys` reads that entry and no other. The same class can therefore run twice in one chain on two
+different entries.
 
-## Replacing what was read: `Output(replaces=...)`
+## Naming what it gives
 
-Some algorithms exist to replace the value they read: a filter over boxes, a re-tuned signal. The
-class says so once, and writing back becomes the default:
+`@returns(...)` above `compute` names its outputs:
+
+```python
+class NoiseFloor(Algorithm):
+    margin_db: float = 6.0
+
+    @returns("floor", "threshold")
+    def compute(self, spectrogram: Spectrogram) -> Tuple[float, float]:
+        """Read the floor.
+
+        Args:
+            spectrogram: The dB spectrogram.
+
+        Returns:
+            floor: The noise floor, in dB.
+            threshold: The detection threshold, margin_db above the floor.
+        """
+        floor = float(np.median(np.asarray(spectrogram)))
+        return floor, floor + self.margin_db
+```
+
+| `compute` | The outputs |
+|---|---|
+| `@returns("floor", "threshold")` over `-> Tuple[float, float]` | one per name, the tuple's values in order |
+| `@returns("level")` over `-> float` | one, `level`; the value may itself be a tuple or a dict |
+| `-> Image` with no decorator | one, named after the item type: `image` |
+| `-> None` | none: the record passes unchanged |
+
+Any other result without `@returns` is refused, with the line to add: a `float`, a tuple, a dict or a `TypedDict` says
+nothing about what the value is called, and a graph could not show it. `@returns` names exactly as many outputs as the
+`Tuple[...]` holds types, and `compute` returns a tuple of that many values.
+
+**An output named like an input replaces it.** It is written back into the entry that input was read from, whatever
+that entry is called:
 
 ```python
 @configurable(category="op", group="boxes")
 class KeepBoxesOnMask(Algorithm):
     """Drop the boxes whose centre pixel is OFF in a mask."""
 
-    mask: Mask = Input(doc="The mask to test against.")
-    boxes: Boxes = Input(doc="The boxes to filter.")
-    kept: Boxes = Output(replaces="boxes", doc="The boxes whose centre is ON.")
+    def compute(self, mask: Mask, boxes: Boxes) -> Boxes:
+        keep = [b for b in boxes.boxes if mask[(b[1] + b[3]) // 2, (b[0] + b[2]) // 2]]
+        return Boxes(boxes=keep, canvas=boxes.canvas)
 
-    def compute(self) -> Dict[str, Any]:
-        keep = [b for b in self.boxes.boxes if self.mask[(b[1] + b[3]) // 2, (b[0] + b[2]) // 2]]
-        return {"kept": Boxes(boxes=keep, canvas=self.boxes.canvas)}
-```
-
-It follows `keys`: when the boxes are read from another entry, the result goes back into that entry.
-
-```python
 mask = Mask(np.zeros((10, 10), bool)); mask[:5, :5] = True
 record = {"mask": mask, "detections": Boxes(boxes=[[0, 0, 4, 4], [6, 6, 9, 9]], canvas=(10, 10))}
-out = KeepBoxesOnMask(keys={"boxes": "detections"})(record)
+out = KeepBoxesOnMask()(record)
 sorted(out)                               # ['detections', 'mask'] — no second box entry
 out["detections"].boxes                   # [[0, 0, 4, 4]]
 ```
 
-`keys` on the output itself (`keys: {kept: filtered}`) still wins, for when you want both.
-`replaces` must name an input; anything else is refused when the class is defined.
-
-## Inputs are found by name, never by type
-
-An input is read from exactly one entry: its own name, or the one `keys` names. It is **not** looked
-up by type when that entry is missing, even if the record holds exactly one value of the right type.
-The reason is that the chain checker ([below](#what-tools-read)) must be able to say, before a run,
-which entries a pipeline needs. A type lookup would decide that only while the pipeline runs.
-
-A pipeline whose records call the entry something else says so once. Either set `keys` on the op, or
-put a `RenameField` at the start of the chain:
-
-```yaml
-ops:
-  - !class:recordstream.ops.structure.RenameField {src: input, dst: image}
-  - !class:mypkg.BackgroundLevel {}
-```
+To keep both, give the output a name of its own: `@returns("kept")`.
 
 ## When the record is wrong
 
@@ -157,13 +200,13 @@ Every message names the input, the entry and the fix:
 
 | Case | Message |
 |---|---|
-| The entry is stored under another name | `BackgroundLevel needs the input 'image' (Image) from the record entry 'image', which this record does not carry (it has: photo) — if it is stored under another name, set keys: {image: <entry>}` |
-| The entry has the wrong item type | `BackgroundLevel: the input 'image' must be of type Image, but the record entry 'image' is of type ndarray` |
+| No entry can feed the input | `BackgroundLevel needs the input 'image' (Image) from the record entry 'image', which this record does not carry, nor another entry of type Image (it has: photo) — if it is stored under another name, set keys: {image: <entry>}` |
+| The entry has the wrong item type | `BackgroundLevel: the input 'image' must be of type Image, but the record entry 'image' is of type ndarray, and no other entry is of that type (it has: image)` |
 | A typo in `keys` | `BackgroundLevel: keys names ['imgae'], which are not inputs or outputs; those are ['background', 'image']` |
-| `compute()` forgets an output | `BackgroundLevel.compute() returned []; it must return exactly ['background']` |
+| `compute()` returns too few values | `NoiseFloor.compute() returned a tuple of 1; it must return a tuple of 2: floor, threshold` |
 
-Only inputs declared as a registered item type (`Image`, `Mask`, `Boxes`, `Label`, a domain item)
-are type-checked. A `float` input accepts a numpy `float32` as it is.
+Only inputs declared as a registered item type (`Image`, `Mask`, `Boxes`, `Label`, a domain item) or a number
+are type-checked. A `float` input accepts a numpy `float32` and a whole number as they are, never a `bool`.
 
 ## In a flow graph
 
@@ -174,7 +217,7 @@ An output is also readable off the step after it ran, so a later step can bind i
 flow:
   level: !class:mypkg.BackgroundLevel {percentile: 30}
   bright:
-    op: !class:recordstream.ops.numpy.Threshold {field: image, output: bright}
+    op: !class:recordstream.ops.numpy.Threshold {keys: {array: image, mask: bright}}
     bind:
       low_level: level.background     # the value level computed for THIS record
 ```
@@ -184,25 +227,28 @@ With the image above, `bright` is a `Mask` that is on for the bright row only:
 
 ## What tools read
 
-Nothing below is written by the author; it is derived from the three declarations.
+Nothing below is written by the author; it is derived from the fields and the signature.
 
 **The chain checker** (`check_chain`, [architecture.md §16](architecture.md#16-an-op-declares-its-interface-and-a-chain-is-checked-before-it-runs-check_chain))
-reads `consumes` and `produces`, which follow `keys` and `replaces`:
+finds each input among the entries there, by name and type as a run does (`match_entries`), so it needs their types:
 
 ```python
 BackgroundLevel().consumes                                 # {'image': 'Image'}
 BackgroundLevel().produces                                 # {'background': '*'}
-KeepBoxesOnMask(keys={"boxes": "detections"}).produces     # {'detections': 'Boxes'}
-
-check_chain([BackgroundLevel()], provided=["photo"], where="pipeline.yaml")
+check_chain([BackgroundLevel()], provided={"photo": "Image"}, where="pipeline.yaml")   # fine: photo is the image
+check_chain([BackgroundLevel()], provided={"boxes": "Boxes"}, where="pipeline.yaml")
 # ChainContractError: pipeline.yaml: BackgroundLevel needs the record entry 'image', which nothing
-# before it produces — the chain has photo at that point (...)
+# before it produces — the chain has boxes at that point (...)
 ```
+
+Where an entry is there whose type nothing says (`provided=["photo"]`, an op that declares names without types), the
+check cannot tell and lets the chain pass: the run finds the input or refuses the record. `consumes` and `produces`
+say the entries by the names the class gives them and `keys`.
 
 Optional inputs are not in `consumes`. An output that is not an item type is `'*'`.
 
 **The settings schema** (`confluid.to_pydantic`, what a form, a visual editor or a generated tool
-schema reads) lists the params and `keys`, with their range marks and docs:
+schema reads) lists the settings and `keys`, with their range marks and docs:
 
 ```python
 {"percentile": {"default": 25.0, "minimum": 0.0, "maximum": 100.0}, "keys": {"default": None}}
@@ -214,7 +260,7 @@ schema reads) lists the params and `keys`, with their range marks and docs:
 [{'name': 'background', 'type': 'float', 'description': "The background level, in the image's own units."}]
 ```
 
-**The whole interface** (`algorithm_spec`), for a tool that wants all three kinds of slot:
+**The whole interface** (`algorithm_spec`), for a tool that wants settings, inputs and outputs:
 
 ```python
 from recordstream import algorithm_spec
@@ -247,12 +293,16 @@ is not a setting), and accepts `BackgroundLevel()` and `BackgroundLevel(percenti
 
 ## Rules
 
-- **Don't write `__init__`.** It is generated from the params, and defining one is refused.
-- **`compute()` returns every output, and nothing else.** A missing or extra name is refused.
+- **Don't write `__init__`.** It is generated from the fields, and defining one is refused.
+- **Every argument of `compute` and its result have a type.** `*args` and `**kwargs` are refused.
+- **Every output has a name:** `@returns(...)`, or the item type of a single item result.
+- **`compute()` returns one value per output.** A tuple of another length is refused.
 - **Outputs are read-only.** `self.background` after a run is the last computed value; assigning to it
   fails. That is deliberate: confluid treats a settable property as a setting.
-- **A slot may not reuse a name the base class uses:** `run`, `compute`, `consumes`, `produces`, `keys`.
-- **A subclass inherits the slots** and may add more; its constructor gains the new params.
+- **A setting or output may not reuse a name the base class uses:** `run`, `compute`, `consumes`, `produces`, `keys` …;
+  and a name is a setting or an input, never both.
+- **A subclass inherits the settings and `compute`** and may add settings; its constructor gains them. `percentile = 5.0`
+  in a subclass gives an inherited setting another default.
 - **A list or dict default is copied per instance**, so two instances never share it.
 
 ## When to use something else

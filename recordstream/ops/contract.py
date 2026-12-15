@@ -14,16 +14,13 @@ boundary in errors ("classification input" vs "classification output"); there is
 deliberately no ``role`` knob — position already IS the role.
 """
 
-from typing import Any, ClassVar, Dict, Iterable, List, Literal, Optional, Sequence, Tuple, get_args
+from typing import Any, ClassVar, Dict, Iterable, List, Literal, Mapping, Optional, Sequence, Tuple, Union, get_args
 
 from confluid import configurable, input_specs, output
 
 from recordstream.exceptions import RecordstreamError
 from recordstream.items import Record, get_item_type, item_type_names
-
-#: Declared-type sentinel meaning "the entry must be PRESENT, any type" — for a boundary
-#: past a conversion that emits plain values (e.g. a live tensor, which no item wraps).
-ANY_TYPE = "*"
+from recordstream.matching import ANY_TYPE, EntryMatch
 
 
 class ContractError(RecordstreamError, ValueError):
@@ -651,12 +648,50 @@ def flag_producers(ops: Sequence[Any]) -> Dict[str, int]:
     return producers
 
 
+def match_entries(op: Any, available: Mapping[str, str]) -> EntryMatch:
+    """What ``op`` reads out of the ``available`` entries (``{entry: type name}``, in record order) and writes.
+
+    An op that finds its inputs itself (an ``Algorithm``, a ``Subgraph`` of some) answers with a ``match_entries``
+    method of its own; any other reads exactly the entries its ``consumes`` names.
+    """
+    own = getattr(op, "match_entries", None)
+    if callable(own):
+        answer: EntryMatch = own(available)
+        return answer
+    consumes = {str(key): str(kind) for key, kind in _named(op, "consumes").items()}
+    return EntryMatch(
+        {key: key for key in consumes if key in available},
+        {key: kind for key, kind in consumes.items() if key not in available},
+        writes={str(key): str(kind) for key, kind in _named(op, "produces").items()},
+    )
+
+
+def makes_type(op: Any, kind: str) -> bool:
+    """Whether ``op``, declaring only TYPES of what it writes, makes one that an input found by ``kind`` (an item
+    type's name) would read: the entry is there, under a name its declaration does not say."""
+    produces = _declared(op, "produces", ())
+    if isinstance(produces, Mapping) or kind not in item_type_names():
+        return False
+    wanted = get_item_type(kind)
+    return any(isinstance(made, type) and issubclass(made, wanted) for made in produces or ())
+
+
+def _named(op: Any, name: str) -> Mapping[Any, Any]:
+    """An op's declaration by entry name; empty for one that declares only types, or nothing."""
+    declared = _declared(op, name, {})
+    return declared if isinstance(declared, Mapping) else dict.fromkeys(declared, ANY_TYPE)
+
+
 #: How :func:`check_chain` names the producer of a flag raised BEFORE the chain (its ``raised`` argument).
 _BEFORE_THE_CHAIN = "a node before this chain"
 
 
 def check_chain(
-    ops: Sequence[Any], *, provided: Iterable[str] = (), raised: Iterable[str] = (), where: str = ""
+    ops: Sequence[Any],
+    *,
+    provided: Union[Mapping[str, str], Iterable[str]] = (),
+    raised: Iterable[str] = (),
+    where: str = "",
 ) -> None:
     """Check that a chain holds together, BEFORE it is run over a record.
 
@@ -668,7 +703,9 @@ def check_chain(
 
     Four things are refused, each of which would otherwise surface as an empty result:
 
-    * a ``consumes`` key no earlier op ``produces`` and ``provided`` does not carry;
+    * a ``consumes`` key no earlier op ``produces`` and ``provided`` does not carry — for an ``Algorithm``, whose
+      inputs are also found by their type, only when no entry there can be of that type either
+      (:func:`match_entries`);
     * a ``requires`` naming a flag no op declares (and ``raised`` does not carry), or one declared
       only LATER in the chain;
     * two ops declaring the same flag, or an op declaring one ``raised`` already carries —
@@ -682,38 +719,48 @@ def check_chain(
 
     Args:
         ops: The chain, in execution order.
-        provided: Record keys already present when the chain starts (a graph's input contract).
+        provided: Record keys already present when the chain starts (a graph's input contract), each with its type's
+            name when that is known: ``{"signal": "Signal"}``. From names alone an input that may be found by its
+            type is not refused: the run decides.
         raised: Flags already raised when the chain starts — by the nodes ahead of it, when the chain
             is the inside of a subgraph. A ``requires`` may name one; an op in the chain declaring one
             again is refused as a second declaration. Default: none.
         where: Location prefix for the message — a file, a graph name — so a refusal is located.
     """
     prefix = f"{where}: " if where else ""
-    available = {str(key) for key in provided}
+    available: Dict[str, str] = (
+        {str(key): str(kind) for key, kind in provided.items()}
+        if isinstance(provided, Mapping)
+        else {str(key): ANY_TYPE for key in provided}
+    )
     reporters: Dict[str, str] = {}
     raised_by: Dict[str, str] = {str(flag): _BEFORE_THE_CHAIN for flag in raised}
     # Who writes what, over the WHOLE chain — so an unmet need can say whether the key is
     # simply absent or merely produced too late, which are different mistakes.
-    written: Dict[str, str] = {}
-    for op in ops:
+    written: Dict[str, List[int]] = {}
+    for place, op in enumerate(ops):
         for key in _declared(op, "produces", {}):
-            written.setdefault(str(key), _node_name(op))
+            written.setdefault(str(key), []).append(place)
 
-    for op in ops:
+    for place, op in enumerate(ops):
         name = _node_name(op)
-        for key in _declared(op, "consumes", {}):
-            if str(key) not in available:
-                later = written.get(str(key))
-                where_from = (
-                    f"{later} produces it, but LATER in the chain — move it before {name}"
-                    if later
-                    else f"the chain has {', '.join(sorted(available)) or 'nothing'} at that point "
-                    "(an op that DOES write it must declare it in `produces`)"
-                )
+        match = match_entries(op, available)
+        for key, kind in match.missing.items():
+            later = next((_node_name(ops[other]) for other in written.get(key, ()) if other > place), None)
+            there = ", ".join(sorted(available)) or "nothing"
+            if key in available:
                 raise ChainContractError(
-                    f"{prefix}{name} needs the record entry {str(key)!r}, which nothing before it "
-                    f"produces — {where_from}"
+                    f"{prefix}{name} needs an entry of type {kind}: {key!r} is of type {available[key]}, and nothing "
+                    f"else before it is of that type — the chain has {there} at that point"
                 )
+            where_from = (
+                f"{later} produces it, but LATER in the chain — move it before {name}"
+                if later
+                else f"the chain has {there} at that point (an op that DOES write it must declare it in `produces`)"
+            )
+            raise ChainContractError(
+                f"{prefix}{name} needs the record entry {key!r}, which nothing before it produces — {where_from}"
+            )
         requires = str(getattr(op, "requires", "") or "")
         if requires and requires not in raised_by:
             known = ", ".join(sorted(raised_by)) or "none"
@@ -737,5 +784,4 @@ def check_chain(
                     "second finding would overwrite the first, so give each node its own name"
                 )
             reporters[reports] = name
-        for key in _declared(op, "produces", {}):
-            available.add(str(key))
+        available.update(match.writes)

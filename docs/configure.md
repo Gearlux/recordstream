@@ -101,7 +101,7 @@ ops:
     ops:
       - !class:recordstream.ops.formula.FormulaOp {field: low, formula: "a - 5"}
     source: [low, high]
-    target: !class:recordstream.ops.numpy.Threshold {field: spec}
+    target: !class:recordstream.ops.numpy.Threshold {keys: {array: spec}}
     param: [low_level, high_level]
 ```
 

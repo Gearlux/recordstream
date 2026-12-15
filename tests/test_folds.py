@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Any, Dict, List, Mapping
+from typing import Any, Dict, List, Mapping, Tuple
 
-from recordstream.algorithm import Algorithm, Input, Output
+from recordstream.algorithm import Algorithm, returns
 from recordstream.folds import Folds, folded, kept_readers
 from recordstream.items import Record
 from recordstream.ops.derive import Derive
@@ -29,16 +29,19 @@ class Recall(Algorithm):
         missed: Boxes missed.
     """
 
-    predictions: list = Input(doc="What the model found.")
-    target: list = Input(doc="The truth.")
-    found: int = Output(doc="Boxes found.")
-    missed: int = Output(doc="Boxes missed.")
+    @returns("found", "missed")
+    def compute(self, predictions: list, target: list) -> Tuple[int, int]:
+        """One record's ``found`` and ``missed``.
 
-    def compute(self) -> Dict[str, int]:
-        return {
-            "found": len(set(self.predictions) & set(self.target)),
-            "missed": len(set(self.target) - set(self.predictions)),
-        }
+        Args:
+            predictions: What the model found.
+            target: The truth.
+
+        Returns:
+            found: Boxes found.
+            missed: Boxes missed.
+        """
+        return len(set(predictions) & set(target)), len(set(target) - set(predictions))
 
     @property
     def truth(self) -> str:

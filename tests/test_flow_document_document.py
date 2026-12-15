@@ -21,7 +21,7 @@ from annotated_types import Interval
 from confluid import configurable
 from pydantic import Field
 
-from recordstream import Algorithm, Image, Input, Label, Mask, Output, Param, Record, register_item
+from recordstream import Algorithm, Image, Label, Mask, Record, register_item, returns
 from recordstream.flow.document import Graph, Model, Problem, _gained, _include_names, _load_problem
 
 MOD = __name__
@@ -144,47 +144,79 @@ class DocNeedsSpectrogram:
 
 @configurable(category="op", group="doc-test")
 class DocBackground(Algorithm):
-    """The background level of the image."""
+    """The background level of the image.
 
-    percentile: float = Param(default=25.0, doc="Percentile rank across the per-row medians.")
-    image: Image = Input(doc="The image to read.")
-    background: float = Output(doc="The background level.")
+    Args:
+        percentile: Percentile rank across the per-row medians.
+    """
 
-    def compute(self) -> Dict[str, Any]:
-        return {"background": 1.0}
+    percentile: float = 25.0
+
+    @returns("background")
+    def compute(self, image: Image) -> float:
+        """One record's ``background``.
+
+        Args:
+            image: The image to read.
+
+        Returns:
+            background: The background level.
+        """
+        return 1.0
 
 
 @configurable(category="op", group="doc-test")
 class DocMaskFrom(Algorithm):
-    """Cells above a threshold, as a mask."""
+    """Cells above a threshold, as a mask.
 
-    threshold: float = Param(default=0.5, doc="Cells above it are set.")
-    image: Image = Input(doc="The image to threshold.")
-    mask: Mask = Output(doc="True where the cell is above the threshold.")
+    Args:
+        threshold: Cells above it are set.
+    """
 
-    def compute(self) -> Dict[str, Any]:
-        return {"mask": Mask(self.image > self.threshold)}
+    threshold: float = 0.5
+
+    @returns("mask")
+    def compute(self, image: Image) -> Mask:
+        """One record's ``mask``.
+
+        Args:
+            image: The image to threshold.
+
+        Returns:
+            mask: True where the cell is above the threshold.
+        """
+        return Mask(image > self.threshold)
 
 
 @configurable(category="op", group="doc-test")
 class DocDecodeImage(Algorithm):
     """Produce an image (a stand-in decoder)."""
 
-    image: Image = Output(doc="The decoded image.")
+    @returns("image")
+    def compute(self) -> Image:
+        """What it gives.
 
-    def compute(self) -> Dict[str, Any]:
-        return {"image": Image([[0]])}
+        Returns:
+            image: The decoded image.
+        """
+        return Image([[0]])
 
 
 @configurable(category="op", group="doc-test")
 class DocCountLabel(Algorithm):
     """Consume a label (a stand-in counter)."""
 
-    label: Label = Input(doc="The label to count.")
-    count: int = Output(doc="How many.")
+    @returns("count")
+    def compute(self, label: Label) -> int:
+        """One record's ``count``.
 
-    def compute(self) -> Dict[str, Any]:
-        return {"count": 1}
+        Args:
+            label: The label to count.
+
+        Returns:
+            count: How many.
+        """
+        return 1
 
 
 @register_item
@@ -196,10 +228,38 @@ class DocBigImage(Image):
 class DocDecodeBig(Algorithm):
     """Produce a DocBigImage under the entry ``image``."""
 
-    image: DocBigImage = Output(doc="The decoded big image.")
+    @returns("image")
+    def compute(self) -> DocBigImage:
+        """What it gives.
 
-    def compute(self) -> Dict[str, Any]:
-        return {"image": DocBigImage([[0]])}
+        Returns:
+            image: The decoded big image.
+        """
+        return DocBigImage([[0]])
+
+
+@configurable(category="op", group="doc-test")
+class DocCountKind(Algorithm):
+    """Reads a label under a name no source here gives it."""
+
+    @returns("count")
+    def compute(self, kind: Label) -> int:
+        """What it gives.
+
+        Returns:
+            count: How many.
+        """
+        return 1
+
+
+@configurable(category="source", group="doc-test")
+class DocTold:
+    """A source that says what its records carry."""
+
+    produces = {"image": "Image", "label": "Label"}
+
+    def __iter__(self) -> Any:
+        return iter(())
 
 
 @configurable(category="source", group="doc-test")
@@ -470,7 +530,7 @@ class TestDerive:
         assert [(s.name, s.type) for s in stream.inputs] == [("source", "Source"), ("ops[0]", "Op"), ("ops[1]", "Op")]
         assert [(s.name, s.type) for s in stream.outputs] == [("stream", "Stream")]
         assert model.node("stream.source").kind == "source"
-        assert model.node("stream.ops[0]").kind == "op"
+        assert model.node("stream.ops[0]").kind == "algorithm"
 
     def test_a_stream_is_drawn_as_a_record_chain_between_its_ops_plus_the_list_wires(self, tmp_path: Path) -> None:
         model = _open(tmp_path, SOURCE_TEXT).model
@@ -604,12 +664,25 @@ class TestDerive:
         assert decide.params["level"].spelled is True
 
     def test_a_tuple_form_transform_is_types_only_with_a_note_and_no_entry_sockets(self, tmp_path: Path) -> None:
-        threshold = _open(tmp_path, SOURCE_TEXT).model.node("stream.ops[0]")
-        assert threshold.class_path == "recordstream.ops.numpy.Threshold"
-        assert [s.name for s in threshold.inputs] == ["record"]
-        assert [s.name for s in threshold.outputs] == ["record", "op"]
-        assert "Threshold declares the TYPES it consumes and produces" in threshold.note
-        assert "NDArrayItem" in threshold.note and "Mask" in threshold.note
+        text = SOURCE_TEXT.replace(
+            "recordstream.ops.numpy.Threshold {low_level: 0.5}", "tests._subgraph_ops.SgMaskByType {}"
+        )
+        by_type = _open(tmp_path, text).model.node("stream.ops[0]")
+        assert by_type.class_path == "tests._subgraph_ops.SgMaskByType"
+        assert [s.name for s in by_type.inputs] == ["record"]
+        assert [s.name for s in by_type.outputs] == ["record", "op"]
+        assert "SgMaskByType declares the TYPES it consumes and produces" in by_type.note
+        assert "NDArrayItem" in by_type.note and "Mask" in by_type.note
+
+    def test_an_algorithm_that_takes_any_array_is_drawn_with_the_picture_wired_in(self, tmp_path: Path) -> None:
+        """``Threshold``'s ``array`` is ``Union[NDArrayItem, np.ndarray, Any]``: drawn as the array item it is, and a
+        source's ``image`` meets it; what it makes is wired on to the step that reads a mask."""
+        model = _open(tmp_path, SOURCE_TEXT).model
+        threshold = model.node("stream.ops[0]")
+        assert [(s.name, s.type) for s in threshold.inputs] == [("record", "Record"), ("array", "NDArrayItem")]
+        assert [(s.name, s.type) for s in threshold.outputs] == [("record", "Record"), ("op", "Op"), ("mask", "Mask")]
+        assert ("stream.ops[0]", "mask", "stream.ops[1]", "mask") in _wires(model, "entry")
+        assert model.problems == []
 
     def test_the_location_and_source_file_of_every_node_point_at_the_marker(self, tmp_path: Path) -> None:
         path = _write(tmp_path, FLOW_TEXT)
@@ -694,6 +767,31 @@ class TestDerive:
 # ------------------------------------------------------------------------------------------------
 # problems
 # ------------------------------------------------------------------------------------------------
+
+
+class TestAStreamsSourceFeedsItsOps:
+    """The entries a source says its records carry are wired to the ops that read them, as one op's are to the next."""
+
+    def _stream(self, tmp_path: Path, *ops: str) -> List[Tuple[str, str, str, str]]:
+        members = "".join(f"    - !class:{MOD}.{op}\n" for op in ops)
+        text = f"stream: !class:recordstream.core.stream.Stream\n  source: !class:{MOD}.DocTold {{}}\n  ops:\n{members}"
+        return _wires(_open(tmp_path, text).model, "entry")
+
+    def test_by_name_past_the_ops_between(self, tmp_path: Path) -> None:
+        wires = self._stream(tmp_path, "DocGain {}", "DocBackground {}", "DocCountLabel {}")
+        assert ("stream.source", "label", "stream.ops[2]", "label") in wires
+
+    def test_from_the_nearest_card_that_writes_the_entry(self, tmp_path: Path) -> None:
+        wires = self._stream(tmp_path, "DocDecodeImage {}", "DocBackground {}")
+        assert ("stream.ops[0]", "image", "stream.ops[1]", "image") in wires
+        assert ("stream.source", "image", "stream.ops[1]", "image") not in wires
+
+    def test_by_its_type_where_the_entry_has_another_name(self, tmp_path: Path) -> None:
+        wires = self._stream(tmp_path, "DocCountKind {}")
+        assert wires == [("stream.source", "label", "stream.ops[0]", "kind")]
+
+    def test_none_is_drawn_to_the_entry_keys_turns_away_from(self, tmp_path: Path) -> None:
+        assert self._stream(tmp_path, "DocCountKind {keys: {kind: other}}") == []
 
 
 class TestProblems:
