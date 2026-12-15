@@ -125,6 +125,8 @@ wlan = SelectedRecordsSource(folder="$DATA_ROOT/recordings-wlan")  # the WLAN re
   holds `ordered: true` and its records are read back in the order of `ids`.
 - A reader that does not know which it is given, ids or records, names both:
   `SelectedRecordsSource(folder, otherwise=<the source that reads the records>)`.
+- It says what it reads (`dataset_uri`): its folder, and the part with `?split=`, so a run's manifest names the
+  version it trained on rather than nothing.
 - A run again replaces the file. An id the source no longer holds is refused when the records are first asked for.
 
 ## What a sink writes: its type

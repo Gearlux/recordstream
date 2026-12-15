@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 from typing import Any, Collection, Iterator, List, Optional
+from urllib.parse import quote
 
 import confluid
 from confluid import configurable
@@ -42,6 +43,17 @@ class SelectedRecordsSource:
         self.split = split
         self.otherwise = otherwise
         self._selected: Any = None
+
+    @property
+    def dataset_uri(self) -> Optional[str]:
+        """What this source reads, as a ``file://`` URI of its folder — ``?split=<part>`` for one part of a split;
+        ``None`` with no folder. The folder of ids IS the dataset a run trained on (a version written as the records it
+        kept), so it is named, never the source those ids are of. Pure string work: the folder's file is not read, so
+        a source not yet used answers too (a run's manifest asks it as the run starts)."""
+        if not self.folder:
+            return None
+        uri = Path(os.path.expandvars(os.path.expanduser(self.folder))).resolve().as_uri()
+        return f"{uri}?split={quote(self.split)}" if self.split else uri
 
     @property
     def selected(self) -> Any:  # a PickedSource, a ConcatSource of one per part, or ``otherwise``

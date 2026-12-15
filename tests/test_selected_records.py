@@ -11,7 +11,7 @@ import confluid
 import pytest
 import yaml
 
-from recordstream import Stream
+from recordstream import Stream, dataset_uri
 from recordstream.ops.keep_where import KeepWhere
 from recordstream.processing import DatasetProcessor
 from recordstream.record_id import RECORD_ID, ROOT_VARS, derived_id, record_ids
@@ -317,3 +317,25 @@ class TestARunInPartsWritesAFileOfIdsPerPart:
         assert len(every) == 4 and _names(list(every)) == ["a.txt", "b.txt", "c.txt", "d.txt"], "the parts by name"
         assert record_ids(every) == record_ids(files)
         assert _names(list(SelectedRecordsSource(folder=str(folder), split="val"))) == ["d.txt"]
+
+
+class TestItSaysWhatItReads:
+    """A run's manifest asks each source what it reads (``dataset_uri``) as the run starts: a version written as the
+    records it kept names its own folder, so the run says which version it trained on."""
+
+    def test_it_names_its_folder_without_reading_it(self, tmp_path: Path) -> None:
+        source = SelectedRecordsSource(folder=str(tmp_path / "fire-v3"))  # nothing written there yet
+        assert source.dataset_uri == (tmp_path / "fire-v3").resolve().as_uri()
+        assert dataset_uri(source) == source.dataset_uri
+
+    def test_a_part_of_a_split_is_named_as_the_split(self, tmp_path: Path) -> None:
+        source = SelectedRecordsSource(folder=str(tmp_path / "fire-v3"), split="val")
+        assert source.dataset_uri == f"{(tmp_path / 'fire-v3').resolve().as_uri()}?split=val"
+
+    def test_a_variable_in_its_folder_is_filled_in(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+        named = SelectedRecordsSource(folder="$DATA_ROOT/fire-v3").dataset_uri
+        assert named == (tmp_path / "fire-v3").resolve().as_uri()
+
+    def test_with_no_folder_it_names_none(self) -> None:
+        assert SelectedRecordsSource().dataset_uri is None

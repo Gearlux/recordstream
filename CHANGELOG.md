@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **A version written as its kept records says what it is.** `SelectedRecordsSource.dataset_uri` is its folder (and the
+  split part), so a run trained on one names it in its manifest; before, the manifest named no dataset.
 - **A folder of records is read by position.** `DirectorySource` answers `source[i]`, reading that record alone; a
   training over one no longer holds the whole folder in memory.
 - **The same thing read twice counts once.** `DistinctSource(source, by=[...])` keeps the first record of every value
