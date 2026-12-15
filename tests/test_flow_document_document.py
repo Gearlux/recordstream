@@ -219,6 +219,13 @@ class DocCountLabel(Algorithm):
         return 1
 
 
+@configurable(category="op", group="doc-test")
+class DocCountMany(DocCountLabel):
+    """Count labels and say whether there are many."""
+
+    flags = ("many", "few")
+
+
 @register_item
 class DocBigImage(Image):
     """A registered SUBCLASS of Image — an output of this type meets an Image input."""
@@ -638,6 +645,14 @@ class TestDerive:
         assert floor.params["percentile"].type == "number"
         assert floor.params["percentile"].doc == "Percentile rank across the per-row medians."
         assert floor.params["percentile"].schema["type"] == "number"
+
+    def test_an_algorithm_gets_one_record_output_per_outcome_it_declares(self, tmp_path: Path) -> None:
+        count = _open(tmp_path, f"flow:\n  count:\n    op: !class:{MOD}.DocCountMany {{}}\n").model.node("count")
+        assert [(s.name, s.type) for s in count.outputs][-3:] == [
+            ("count", "integer"),
+            ("many", "Record"),
+            ("few", "Record"),
+        ]
 
     def test_a_params_schema_keeps_which_values_of_another_param_read_it(self, tmp_path: Path) -> None:
         """``applies_when`` (an ``Annotated`` ``Field`` mark) reaches the settings form, which grays the field by it."""

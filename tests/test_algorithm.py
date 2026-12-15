@@ -320,6 +320,18 @@ class TestSettings:
         assert Lower().percentile == 5.0 and BackgroundLevel().percentile == 25.0
         assert algorithm_spec(Lower).params[0].doc == algorithm_spec(BackgroundLevel).params[0].doc
 
+    def test_a_number_given_as_text_is_the_number_below_an_unregistered_base(self) -> None:
+        class Base(Algorithm):
+            band_hz: float = 0.0
+
+        @configurable
+        class AddsNoSetting(Base):
+            @returns("band")
+            def compute(self) -> float:
+                return self.band_hz
+
+        assert AddsNoSetting(band_hz="1.0e6").run() == {"band": 1e6}  # type: ignore[arg-type]
+
     def test_an_input_is_not_a_constructor_argument(self) -> None:
         with pytest.raises(ValueError, match="image"):
             BackgroundLevel(image=_image())  # type: ignore[call-arg]

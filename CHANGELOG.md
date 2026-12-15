@@ -37,6 +37,9 @@ All notable changes to this project are documented here. The format follows
   the right type that no other input takes, in record order; an optional input, and any other type, by name only. An
   output named like an input replaces it, in whichever entry it was read from. `check_chain(provided=...)` takes
   `{entry: type}` and finds the entries the same way; where a type is not known it leaves the question to the run.
+- **A graph draws one record output per outcome an algorithm declares in `flags`**, as it does for any other op.
+- **A `@configurable` algorithm below an undecorated base gets its settings validated**, also when it adds none of its
+  own: `1.0e6`, text in YAML, arrives as the number.
 - **`OpenMask` and `ConnectedComponents` are algorithms.** They read a `mask` and write `opened` and `boxes`; their
   `field`, `output` and `dropped_output` settings are gone: `keys: {mask: lit, boxes: groups}` names the entries.
   `OpenMask` keeps the mask it read unless `keys` gives `opened` the same entry; the cells `ConnectedComponents` dropped

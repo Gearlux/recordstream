@@ -984,7 +984,12 @@ def _describe(cls: type, kind: NodeKind, kwargs: Dict[str, Any], marker: Target)
     if kind == "algorithm":
         entry_inputs, entry_outputs = _algorithm_sockets(cls, kwargs)
         inputs = [Socket("record", RECORD), *inputs, *entry_inputs]
-        outputs = [Socket("record", RECORD), Socket("op", OP), *entry_outputs]
+        outputs = [
+            Socket("record", RECORD),
+            Socket("op", OP),
+            *entry_outputs,
+            *(Socket(flag, RECORD, doc="the record, when this outcome fires") for flag in declaration.flags),
+        ]
     elif kind in ("op", "subgraph"):
         inputs = [
             Socket("record", RECORD),

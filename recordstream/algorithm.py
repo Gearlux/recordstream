@@ -169,8 +169,11 @@ class Algorithm(_DeclaresFields):
         # Generate the constructor for the first algorithm class, and again only when a setting of its own
         # changes it: regenerating it otherwise would replace a parent's constructor that confluid's
         # ``@configurable`` has already wrapped with validation and capture (``functools.wraps`` copies
-        # the marker onto that wrapper, so the check sees through it).
-        if own or not getattr(cls.__init__, "__algorithm_generated__", False):
+        # the marker onto that wrapper, so the check sees through it). A parent that is not ``@configurable`` has no
+        # such wrapper, and confluid wraps only a class's own constructor: each child gets one of its own, or its
+        # settings would go unvalidated (YAML reads ``1.0e6`` as text, and validation makes it the number).
+        wrapped = hasattr(cls.__init__, "__wrapped__")
+        if own or not wrapped or not getattr(cls.__init__, "__algorithm_generated__", False):
             setattr(cls, "__init__", _generated_init(cls, params))
 
     # -- standalone ----------------------------------------------------------------------------

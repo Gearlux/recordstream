@@ -1317,6 +1317,9 @@ derived from a class.
 - `name: type = default` is a setting. The base generates a keyword-only constructor from the fields, plus `keys`,
   with a real `__signature__`, annotations and an `Args:` docstring, so `to_pydantic`, `parse_param_docs`, `dump` and
   confluid's validation see an ordinary constructor. confluid needed no change.
+  A class gets its own when it adds a setting, and also when its parent's is not yet wrapped by confluid's
+  `@configurable`: confluid wraps only a class's own constructor, so a `@configurable` child of a plain base would
+  otherwise take its settings unvalidated (YAML reads `1.0e6` as text; validation makes it the number).
 - An argument of `compute` is an input; with a default it is optional.
 - What `compute` returns are the outputs, named by the decorator `@returns(...)` above it: one name for one value,
   several for the values of a tuple (`@returns("floor", "level") -> Tuple[float, float]`). Without it a single item
