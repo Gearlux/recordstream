@@ -84,6 +84,18 @@ class SelectedRecordsSource:
                 raise FileNotFoundError(f"SelectedRecordsSource: {own} is not there — the folder holds no ids written")
         return self._selected
 
+    @property
+    def class_names(self) -> List[str]:
+        """The class names of the records named, as the source they are of carries them
+        (:func:`~recordstream.class_names`); empty when it carries none, or while there is no folder to read — reading
+        a record is what refuses that."""
+        from recordstream.projection import class_names
+
+        try:
+            return class_names(self.selected) or []
+        except (FileNotFoundError, ValueError):
+            return []
+
     def record_ids(self) -> List[str]:
         """The records' ids: the ones the folder names, in the source's order — in the run's, where the file says
         ``ordered``."""

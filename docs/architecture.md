@@ -4173,8 +4173,12 @@ them must still be the dataset's own records', wherever the order puts them.
 - An annotation app's list shows the new order and keeps each annotation under the record's own id; a reorder changes
   nothing the app stores.
 - The view carries its source's `class_names`, as `PieceSource` does: what its records are annotated with is the
-  dataset's own class list, and `class_names()` reads only the object it is given. A source without names leaves it
-  without. `FilterSource` and `WhereSource` carry none.
+  dataset's own class list. A source without names leaves it without. `FilterSource` and `WhereSource` carry no
+  attribute of their own: `class_names()` asks the source they read.
+- `class_names()` asks down the chain of `.source` and stops at a stream with a step that writes a `Label`,
+  `MultiLabel` or `Boxes`: the step may have numbered the classes anew, and a name given to the wrong class is worse
+  than none (`tests/test_labels.py::test_class_names_stop_at_a_step_that_writes_classes`). A step that declares nothing
+  it writes is not seen.
 
 **Example.**
 

@@ -265,6 +265,10 @@ def _to_int(value: Any) -> int:
     raise TypeError(f"target {value!r} of type {type(value).__name__} is not a scalar class id")
 
 
+#: The item types whose values are classes: a step that writes one may have numbered the classes anew.
+_HOLDING_CLASSES = frozenset({"Label", "MultiLabel", "Boxes"})
+
+
 def class_names(*sources: Any) -> Optional[List[str]]:
     """The class vocabulary carried by the first of ``sources`` that has one.
 
@@ -278,6 +282,10 @@ def class_names(*sources: Any) -> Optional[List[str]]:
     pre-encoded test set. ``None`` entries are skipped, so the common
     ``class_names(train_set, val_set, test_set)`` needs no guards at the call site.
 
+    A source that names none itself is asked through: a view or a stream reads its labels from its ``.source``, so the
+    names down there are its own. Not through a stream with a step that WRITES a label or a set of boxes: that step
+    may have numbered the classes anew, and the names underneath would then be given to the wrong ones.
+
     Args:
         *sources: Datasets / streams to consult, in priority order. ``None`` values are ignored.
 
@@ -290,14 +298,34 @@ def class_names(*sources: Any) -> Optional[List[str]]:
         names = class_names(train_set, val_set, test_set)   # ['bird', 'cat', 'dog'] or None
     """
     for source in sources:
-        names = getattr(source, "class_names", None)
-        if not names:
-            continue
-        try:
-            return [str(n) for n in names]
-        except TypeError:  # not iterable — a source using the name for something else
-            continue
+        seen: List[Any] = []
+        while source is not None and not any(source is one for one in seen):
+            names = getattr(source, "class_names", None)
+            if names:
+                try:
+                    return [str(n) for n in names]
+                except TypeError:  # not iterable — a source using the name for something else
+                    pass
+            if _writes_classes(source):
+                break
+            seen.append(source)
+            source = getattr(source, "source", None)
     return None
+
+
+def _writes_classes(source: Any) -> bool:
+    """Whether a step of ``source`` (a stream's ``ops``) says it writes an entry that holds classes."""
+    from recordstream.ops.contract import makes_type, match_entries
+
+    steps = getattr(source, "ops", None)
+    if not isinstance(steps, (list, tuple)):
+        return False
+    for op in steps:
+        if _HOLDING_CLASSES.intersection(match_entries(op, {}).writes.values()):
+            return True
+        if any(makes_type(op, kind) for kind in _HOLDING_CLASSES):  # one that declares types, not entries
+            return True
+    return False
 
 
 def num_classes(source: Any, key: str = "class") -> int:

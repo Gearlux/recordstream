@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **A dataset's class names are found through what reads it.** `class_names(stream)` asks the stream's source, and the
+  source that one reads, so a training on a version, resized or scaled on the way, saves its class names. It stops at a
+  step that writes a `Label`, `MultiLabel` or `Boxes`, which may have numbered the classes anew.
+  `SelectedRecordsSource` and `ConcatSource` carry `class_names`; before, a version named no classes.
 - **A scatter holds lines and marked stretches.** `Scatter(lines={"p50": (x, y)}, bands=[(low, high, "no data")])` draws a
   model's curve over its points and shades a stretch of the x axis; a NaN breaks a line.
 - **A version written as its kept records says what it is.** `SelectedRecordsSource.dataset_uri` is its folder (and the

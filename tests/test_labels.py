@@ -395,6 +395,51 @@ def test_a_plain_stream_carries_no_vocabulary() -> None:
     assert Stream(source=[{"class": Label(0)}]).class_names is None
 
 
+class _Pets(list):
+    """Records whose labels index into two names, as a dataset read from a folder per class carries them."""
+
+    class_names = ["cat", "dog"]
+
+
+def test_class_names_are_asked_of_what_a_stream_and_a_view_read() -> None:
+    from recordstream import Stream, class_names
+    from recordstream.ops.numpy import Scale
+    from recordstream.sources import RangeSource
+
+    pets = _Pets([{"class": Label(0)}, {"class": Label(1)}])
+    assert class_names(Stream(source=pets, ops=[Scale()])) == ["cat", "dog"]
+    assert class_names(Stream(source=RangeSource(source=pets, start=0, stop=1))) == ["cat", "dog"]
+    assert class_names(Stream(source=pets, class_names=["kitten", "puppy"])) == ["kitten", "puppy"], "its own first"
+    assert class_names(Stream(source=list(pets))) is None
+
+
+def test_class_names_stop_at_a_step_that_writes_classes() -> None:
+    """Such a step may have numbered the classes anew: the names underneath would be given to the wrong ones."""
+    from recordstream import Boxes, Stream, class_names
+    from recordstream.ops.target import EncodeTarget, RelabelBoxes
+
+    class Swapped:  # declares the types it writes, not the entries
+        produces = (Label,)
+
+        def __call__(self, record: Any) -> Any:
+            return {**record, "class": Label(1 - record["class"].value)}
+
+    pets = _Pets([{"class": Label(0), "boxes": Boxes(boxes=[[0, 0, 1, 1]], labels=[0])}])
+    for step in (EncodeTarget(mapping={0: 1, 1: 0}), RelabelBoxes(), Swapped()):
+        assert class_names(Stream(source=pets, ops=[step])) is None, type(step).__name__
+        assert class_names(Stream(source=Stream(source=pets, ops=[step]))) is None, "nor from a stream over it"
+
+
+def test_parts_end_to_end_carry_the_class_names_they_all_have() -> None:
+    from recordstream.sources import ConcatSource
+
+    cats, dogs = _Pets([{"class": Label(0)}]), _Pets([{"class": Label(1)}])
+    assert ConcatSource(sources=[cats, dogs]).class_names == ["cat", "dog"]
+    dogs.class_names = ["dog", "cat"]
+    assert ConcatSource(sources=[cats, dogs]).class_names == [], "id 0 is a cat in one and a dog in the other"
+    assert ConcatSource(sources=[cats, [{"class": Label(0)}]]).class_names == [] == ConcatSource().class_names
+
+
 def test_class_names_reads_the_first_source_that_has_one() -> None:
     """A vocabulary is a property of the RUN, so the caller passes every split."""
     from recordstream import Stream, class_names, iter_key

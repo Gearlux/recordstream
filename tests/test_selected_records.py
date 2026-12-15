@@ -11,7 +11,7 @@ import confluid
 import pytest
 import yaml
 
-from recordstream import Stream, dataset_uri
+from recordstream import Stream, class_names, dataset_uri
 from recordstream.ops.keep_where import KeepWhere
 from recordstream.processing import DatasetProcessor
 from recordstream.record_id import RECORD_ID, ROOT_VARS, derived_id, record_ids
@@ -339,3 +339,28 @@ class TestItSaysWhatItReads:
 
     def test_with_no_folder_it_names_none(self) -> None:
         assert SelectedRecordsSource().dataset_uri is None
+
+
+class TestItCarriesTheClassNames:
+    """A training saves its class names beside its model; it reads a version through this source."""
+
+    def test_they_are_the_names_of_the_source_the_ids_are_of(self, files: FilesSource, tmp_path: Path) -> None:
+        folder = tmp_path / "kept"
+        for split, start, stop in (("train", 0, 3), ("val", 3, 4)):
+            stream = Stream(source=RangeSource(source=files, start=start, stop=stop))
+            DatasetProcessor(stream=stream, sink=SelectedRecordsSink(path=str(folder), source=files, split=split)).run()
+        one, every = SelectedRecordsSource(folder=str(folder), split="train"), SelectedRecordsSource(folder=str(folder))
+        assert one.class_names == [] == every.class_names, "a source without names gives none"
+        for part in (one.selected, *every.selected.sources):
+            part.source.class_names = ["cat", "dog"]
+        assert one.class_names == ["cat", "dog"] == every.class_names
+        assert class_names(Stream(source=one)) == ["cat", "dog"]
+
+    def test_a_folder_of_records_of_its_own_has_its_readers_names(self, files: FilesSource, tmp_path: Path) -> None:
+        files.class_names = ["cat", "dog"]  # type: ignore[attr-defined]
+        (tmp_path / "own").mkdir()
+        assert SelectedRecordsSource(folder=str(tmp_path / "own"), otherwise=files).class_names == ["cat", "dog"]
+
+    def test_with_nothing_to_read_yet_there_are_none(self, tmp_path: Path) -> None:
+        assert SelectedRecordsSource().class_names == []
+        assert SelectedRecordsSource(folder=str(tmp_path / "later")).class_names == []

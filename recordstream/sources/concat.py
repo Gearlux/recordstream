@@ -54,6 +54,15 @@ class ConcatSource:
             self._offsets = offsets
         return self._offsets
 
+    @property
+    def class_names(self) -> List[str]:
+        """The class names every sub-source carries alike; empty when one carries none or they differ — a class id
+        would then mean one class in one part and another in the next."""
+        from recordstream.projection import class_names
+
+        named = [class_names(source) or [] for source in self.sources]
+        return named[0] if named and all(names == named[0] for names in named) else []
+
     def __len__(self) -> int:
         return self.offsets[-1] if self.offsets else 0
 
