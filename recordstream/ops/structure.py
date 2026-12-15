@@ -386,7 +386,7 @@ class BoxesToRecords(ExpandTransform):
 
     Example::
 
-        - !class:matrainer.model_stages.PoolBoxes {features: feature_map, boxes: target, stride: 32}
+        - !class:matrainer.model_stages.PoolBoxes {stride: 32}
         - !class:recordstream.ops.structure.BoxesToRecords {boxes: target, rows: {box_latent: latent}}
     """
 
