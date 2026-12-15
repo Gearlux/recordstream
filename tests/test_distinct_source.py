@@ -7,8 +7,8 @@ import pytest
 from recordstream.record_id import record_ids
 from recordstream.sources import ConcatSource, DistinctSource
 
-PART = [{"file": "a", "start": 0}, {"file": "a", "start": 5}]
-WHOLE = [{"file": "a", "start": 0}, {"file": "a", "start": 5}, {"file": "b", "start": 0}, {"start": 0}, {"start": 0}]
+PART: List[Dict[str, Any]] = [{"file": "a", "start": 0}, {"file": "a", "start": 5}]
+WHOLE: List[Dict[str, Any]] = [*PART, {"file": "b", "start": 0}, {"start": 0}, {"start": 0}]
 
 
 class _Cuts:
