@@ -514,6 +514,9 @@ class Scatter:
         value: One value per point that a drawing colours by — a number, or a class by its name; ``None`` for none.
         x_label: What ``x`` measures; ``x_unit`` its unit. ``y_…`` and ``z_…`` alike.
         value_label: What ``value`` is (``class``, ``score``).
+        lines: Lines drawn over the points, ``{name: (x, y)}`` in the axes' units (a model's answer over the points it
+            was learned from); a ``y`` that is not finite breaks its line.
+        bands: Stretches of ``x`` marked behind the points, each ``(low, high, label)`` (where nothing was measured).
     """
 
     ids: List[str]
@@ -528,6 +531,8 @@ class Scatter:
     z_label: str = ""
     z_unit: str = ""
     value_label: str = ""
+    lines: Dict[str, Any] = field(default_factory=dict)  # (x, y) each, lists or arrays; arrays once built
+    bands: List[Tuple[float, float, str]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self.ids = [str(point) for point in self.ids]
@@ -548,6 +553,16 @@ class Scatter:
             if point in seen:
                 raise PayloadError(f"the id {point!r} names more than one point")
             seen.add(point)
+        held: Dict[str, Tuple[np.ndarray, np.ndarray]] = {}
+        for name, (x, y) in self.lines.items():
+            held[str(name)] = (_row(x, f"the x of the line {name!r}"), _row(y, f"the y of the line {name!r}"))
+            if len(held[str(name)][0]) != len(held[str(name)][1]):
+                raise PayloadError(f"the line {name!r} has {len(x)} x and {len(y)} y")
+        self.lines = held
+        self.bands = [(float(low), float(high), str(label)) for low, high, label in self.bands]
+        for low, high, label in self.bands:
+            if not low < high:
+                raise PayloadError(f"the band {label!r} runs from {low:g} to {high:g}: its low end comes first")
 
 
 @dataclass(eq=False)
@@ -665,6 +680,10 @@ def payload_json(payload: Payload) -> Dict[str, Any]:  # the form's values are l
             form["z"] = _along(payload.z, payload.z_label, payload.z_unit)
         if payload.value is not None:
             form["value"] = {"label": payload.value_label, "values": as_json(payload.value)}
+        if payload.lines:
+            form["lines"] = [{"name": name, "x": as_json(x), "y": as_json(y)} for name, (x, y) in payload.lines.items()]
+        if payload.bands:
+            form["bands"] = [{"low": low, "high": high, "label": label} for low, high, label in payload.bands]
         return form
     if isinstance(payload, Table):
         if payload.matrix is None:
@@ -718,6 +737,8 @@ def payload_from_json(form: Mapping[str, Any]) -> Payload:  # a form as payload_
             z_label="" if z is None else z.get("label", ""),
             z_unit="" if z is None else z.get("unit", ""),
             value_label="" if value is None else value.get("label", ""),
+            lines={line["name"]: (_numbers(line["x"]), _numbers(line["y"])) for line in form.get("lines") or []},
+            bands=[(band["low"], band["high"], band.get("label", "")) for band in form.get("bands") or []],
         )
     if kind == "table":
         if "matrix" not in form:

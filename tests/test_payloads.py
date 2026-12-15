@@ -452,6 +452,22 @@ class TestAScatterIsPointsWithAnId:
         with pytest.raises(PayloadError, match=r"the id 'set#0' names more than one point"):
             Scatter(ids=["set#0", "set#1", "set#0"], x=[1, 2, 3], y=[1, 2, 3])
 
+    def test_lines_over_the_points_and_marked_stretches_of_x_are_kept_in_its_form(self) -> None:
+        scatter = Scatter(
+            ids=["a"], x=[1], y=[2], lines={"p50": ([0, 1, 2], [3.0, float("nan"), 4.0])}, bands=[(0.5, 1.5, "none")]
+        )
+        form = payload_json(scatter)
+        assert form["lines"] == [{"name": "p50", "x": [0, 1, 2], "y": [3.0, None, 4.0]}]
+        assert form["bands"] == [{"low": 0.5, "high": 1.5, "label": "none"}]
+        assert payload_json(payload_from_json(form)) == form
+        assert not {"lines", "bands"} & set(payload_json(Scatter(ids=["a"], x=[1], y=[2]))), "said only where given"
+
+    def test_a_line_of_two_lengths_and_a_band_written_backwards_are_refused(self) -> None:
+        with pytest.raises(PayloadError, match=r"the line 'p50' has 2 x and 1 y"):
+            Scatter(ids=["a"], x=[1], y=[2], lines={"p50": ([0, 1], [3.0])})
+        with pytest.raises(PayloadError, match=r"the band 'none' runs from 2 to 1"):
+            Scatter(ids=["a"], x=[1], y=[2], bands=[(2, 1, "none")])
+
 
 class TestATableIsColumnsOrAMatrix:
     def test_named_columns_give_a_row_per_place(self) -> None:

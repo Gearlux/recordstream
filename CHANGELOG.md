@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **A scatter holds lines and marked stretches.** `Scatter(lines={"p50": (x, y)}, bands=[(low, high, "no data")])` draws a
+  model's curve over its points and shades a stretch of the x axis; a NaN breaks a line.
 - **A version written as its kept records says what it is.** `SelectedRecordsSource.dataset_uri` is its folder (and the
   split part), so a run trained on one names it in its manifest; before, the manifest named no dataset.
 - **A folder of records is read by position.** `DirectorySource` answers `source[i]`, reading that record alone; a

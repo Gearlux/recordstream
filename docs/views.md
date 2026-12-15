@@ -576,7 +576,7 @@ coordinate as a line.
 | payload | holds | refused where it is built |
 | --- | --- | --- |
 | `Series` | `x` — every sample's position, rising or falling — and one or more named `lines` of that length; a label and a unit for each direction; `step` when the values count bins | `the line 'level' has 3 values for 4 positions`; no line at all |
-| `Scatter` | an id per point, `x` and `y` (and `z`), optionally a `value` per point — a number or a class name | `the id 'a' names more than one point`; counts that differ |
+| `Scatter` | an id per point, `x` and `y` (and `z`), optionally a `value` per point — a number or a class name —, `lines` over the points (`{name: (x, y)}`) and `bands` of `x` marked behind them (`(low, high, label)`) | `the id 'a' names more than one point`; counts that differ; a band whose low end is not its lower |
 | `Table` | named `columns` of one length — or a `matrix` with a label per row and per column | `the column 'boxes' has 1 values and 'class' has 2`; `the matrix has 2 rows and 2 row labels, 2 columns and 3 column labels`; both forms at once, or neither |
 
 Every refusal is a `PayloadError` — a `RecordstreamError` and a `ValueError`.
