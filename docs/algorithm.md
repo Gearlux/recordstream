@@ -118,6 +118,8 @@ Step 3 holds for a **required** input that is a number (`float`, `int`) or a reg
 - an **optional** input: a record without the entry is its other answer, so a mask about something else is never taken;
 - any other type (`str`, `list`, `np.ndarray`): nearly every record holds one that has nothing to do with the input.
 
+An entry a cheap reading marks `ABSENT` (the full record does not hold it) is not there for either kind.
+
 Numbers deserve care: a record often holds several, and an input that finds no entry of its name takes the first one
 left. Name the entry with `keys` where that could be the wrong one.
 

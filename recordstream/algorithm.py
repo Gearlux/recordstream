@@ -76,6 +76,7 @@ from typing import (
 from confluid import output as confluid_output
 from confluid import parse_param_docs
 
+from recordstream.formats import Absent
 from recordstream.items import NDArrayItem, Record, item_types
 from recordstream.matching import ANY_TYPE, NUMBER, EntryMatch, Wanted, fits_type, match_inputs
 
@@ -232,10 +233,13 @@ class Algorithm(_DeclaresFields):
             return _is_of(annotations[slot.name], value, named)
 
         annotations = {slot.name: slot.annotation for slot in spec.inputs}
-        reads = match_inputs(_wanted(spec, keys), list(record), fits).reads
+        # what a cheap reading marks ABSENT is an entry the full record does not hold: no input reads it
+        there = [entry for entry, value in record.items() if not isinstance(value, Absent)]
+        reads = match_inputs(_wanted(spec, keys), there, fits).reads
         for slot in spec.inputs:
             if slot.required and slot.name not in reads:
-                raise ValueError(_not_found(type(self).__name__, slot, keys, record))
+                held = {entry: record[entry] for entry in there}
+                raise ValueError(_not_found(type(self).__name__, slot, keys, held))
             if slot.name in reads:
                 _check_item(type(self).__name__, slot, reads[slot.name], record[reads[slot.name]])
         outputs = self.run(**{name: record[entry] for name, entry in reads.items()})

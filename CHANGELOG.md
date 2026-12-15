@@ -416,6 +416,8 @@ All notable changes to this project are documented here. The format follows
   where it took 245 µs with five. The names kept under are the same. Needs a confluid that has `dump_key`.
 
 ### Fixed
+- **An entry a cheap reading marks `ABSENT` is no input of an `Algorithm`.** It was handed to the step or refused for its
+  type, so a step with an optional input made the walk read the whole record; it now counts as not there.
 - **A record `DirectorySink` writes over another replaces it.** Its `fields.json` and `fields.npz` were opened and
   written into: in a clone made of links that changed the source's record, and a run stopped there left the new fields
   beside the old arrays, or a file that cannot be read. Both are now written whole, then put in place

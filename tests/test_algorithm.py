@@ -30,6 +30,7 @@ from typing_extensions import Annotated
 import recordstream
 from recordstream import Boxes, FlowGraph, Image, Mask, Stream
 from recordstream.algorithm import Algorithm, algorithm_spec, returns
+from recordstream.formats import ABSENT
 from recordstream.ops.contract import ANY_TYPE, ChainContractError, check_chain
 from recordstream.ops.numpy import Threshold
 
@@ -369,6 +370,14 @@ class TestAsAnOp:
     def test_an_optional_input_absent_from_the_record_gets_its_default(self) -> None:
         out = ScaleWithOptionalMask()({"image": Image(np.ones((2, 2)), layout="HWC")})
         assert out["scaled"].tolist() == [[2.0, 2.0], [2.0, 2.0]]
+
+    def test_an_entry_a_cheap_reading_knows_is_absent_is_not_there(self) -> None:
+        image = Image(np.ones((2, 2)), layout="HWC")
+        out = ScaleWithOptionalMask()({"image": image, "mask": ABSENT})
+        assert out["scaled"].tolist() == [[2.0, 2.0], [2.0, 2.0]]
+        assert out["mask"] is ABSENT
+        with pytest.raises(ValueError, match="needs the input 'image'"):
+            ScaleWithOptionalMask()({"image": ABSENT})
 
     def test_a_value_that_is_not_an_item_type_is_passed_as_is(self) -> None:
         """Only a registered ITEM type is checked; a float input accepts a numpy float32."""
