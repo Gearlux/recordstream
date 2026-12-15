@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **The wheel on PyPI tells a coding agent how to use recordstream.** It carries the README and the docs pages as an agent
+  skill, at `recordstream/.agents/skills/recordstream/` in the installed package.
 - **A dataset's class names are found through what reads it.** `class_names(stream)` asks the stream's source, and the
   source that one reads, so a training on a version, resized or scaled on the way, saves its class names. It stops at a
   step that writes a `Label`, `MultiLabel` or `Boxes`, which may have numbered the classes anew.
