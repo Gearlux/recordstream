@@ -4477,5 +4477,9 @@ Rejected: one word per axis here (`time`, `frequency`) — a table has neither; 
 **Consequences.** A dumped contract lists its worked-out maps beside the blocks; they are accepted when they say the
 same. The Rust crate reads the maps alone ([rust.md](rust.md#where-it-differs-from-python)).
 
-**What you may change.** A new section, read in `sides.py` and worked out in `contract_maps`. Not: an object or a
-`!ref:` inside a block. Pins: `tests/test_graph_sides.py`.
+An editor draws the blocks as two cards (`flow/side_cards.py`, `Node.side`): the sections and lines are worked out here,
+so every editor and the MCP server draw the same. A wire into a card is a patch of the text that writes a name.
+
+**What you may change.** A new section, read in `sides.py`, worked out in `contract_maps` and listed in
+`side_cards.taken_lines` / `given_lines`. Not: an object or a `!ref:` inside a block. Pins: `tests/test_graph_sides.py`,
+`tests/test_flow_document_sides.py`.

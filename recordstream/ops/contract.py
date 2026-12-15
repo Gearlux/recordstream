@@ -519,7 +519,7 @@ class GraphContract:
 
     def _named_objects(self) -> Dict[str, str]:
         """``{slot: the name of the object it is read from}``, as ``gives`` writes them."""
-        found = {GIVEN_DATASET: self.given.dataset} if self.given.dataset is not None else {}
+        found = {GIVEN_DATASET: self.given.dataset} if self.given.dataset else {}
         return {**found, **{slot: one.read_from for slot, one in self.given.slots.items() if one.read_from}}
 
     def bound(self, document: Any) -> "GraphContract":  # the built document: a mapping, or its one root object

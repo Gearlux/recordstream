@@ -67,7 +67,7 @@ from confluid.keys import is_include_key
 from recordstream.exceptions import RecordstreamError
 from recordstream.flow.classes import resolve_target
 from recordstream.flow.steps import RESERVED_STEP_KEYS, SUBGRAPH_SEPARATOR
-from recordstream.flow.yamltext import YamlText, spell
+from recordstream.flow.yamltext import YamlText, contract_block, spell
 from recordstream.items import item_types
 from recordstream.ops.contract import GraphContract
 from recordstream.sides import split_parameter
@@ -125,12 +125,15 @@ class SettingField(NamedTuple):
         key: Its key in the settings file — ``flow.<step>.op.<param>``, ``<key>.<param>``, ``<Class>.<param>``, or a
             top-level value's own key.
         loc: The ``file:line:col`` of the entry that names it.
+        section: What the contract's ``takes`` block names it for: ``model``, ``method · outliers``, ``parameters``;
+            blank for an ``app:`` entry.
     """
 
     node: str
     param: str
     key: str
     loc: str
+    section: str = ""
 
 
 class Declared(NamedTuple):
@@ -225,26 +228,17 @@ class _Named(NamedTuple):
     spelled: str
     #: Whether a parameter that holds an object is passed over: a taken model may be one, and no form sets it.
     may_be_object: bool = False
+    #: What the contract names it for (:attr:`SettingField.section`).
+    section: str = ""
 
 
-def _is_contract(node: yaml.Node) -> bool:
-    """Whether a node of the text is a :class:`GraphContract`, in either of confluid's spellings."""
-    if not isinstance(node, yaml.MappingNode):
-        return False
-    target = YamlText.pair(node, "_target_")
-    spelled = [node.tag, target[1].value if target is not None and isinstance(target[1], yaml.ScalarNode) else ""]
-    return any(_short(str(one).rsplit(":", 1)[-1].split("(", 1)[0]) == GraphContract.__name__ for one in spelled)
+#: The :attr:`SettingField.section` of a taken model, and of a parameter that goes with no method.
+MODEL_SECTION, PARAMETERS_SECTION = "model", "parameters"
 
 
-def _taken_node(root: Optional[yaml.Node]) -> Optional[yaml.MappingNode]:
-    """The ``takes`` block of the contract the text holds; ``None`` without one."""
-    if not isinstance(root, yaml.MappingNode):
-        return None
-    for node in [root, *(value for _key, value in root.value)]:
-        found = YamlText.pair(node, "takes") if _is_contract(node) and isinstance(node, yaml.MappingNode) else None
-        if found is not None and isinstance(found[1], yaml.MappingNode):
-            return found[1]
-    return None
+def method_section(name: str) -> str:
+    """The :attr:`SettingField.section` of the method ``name``: ``method · outliers``."""
+    return f"method · {name}"
 
 
 def _taken_settings(takes: yaml.MappingNode, file: Path) -> List[_Named]:
@@ -252,24 +246,24 @@ def _taken_settings(takes: yaml.MappingNode, file: Path) -> List[_Named]:
     parameters, then the parameters. What is no name is left out: the contract itself refuses it, in its own words."""
     found: List[_Named] = []
 
-    def take(node: Optional[yaml.Node], may_be_object: bool = False) -> None:
+    def take(node: Optional[yaml.Node], section: str, may_be_object: bool = False) -> None:
         if isinstance(node, yaml.SequenceNode):
             for one in node.value:
-                take(one)
+                take(one, section)
         elif isinstance(node, yaml.ScalarNode) and node.value:
             word, param = split_parameter(str(node.value))
-            found.append(_Named(_at(file, node), word, param, str(node.value), may_be_object))
+            found.append(_Named(_at(file, node), word, param, str(node.value), may_be_object, section))
 
     def held(node: yaml.Node, key: str) -> Optional[yaml.Node]:
         pair = YamlText.pair(node, key) if isinstance(node, yaml.MappingNode) else None
         return pair[1] if pair is not None else None
 
-    take(held(takes, "model"), True)
+    take(held(takes, "model"), MODEL_SECTION, True)
     methods = held(takes, "methods")
-    for _name, method in methods.value if isinstance(methods, yaml.MappingNode) else ():
-        take(held(method, "pick"))
-        take(held(method, "parameters"))
-    take(held(takes, "parameters"))
+    for name, method in methods.value if isinstance(methods, yaml.MappingNode) else ():
+        take(held(method, "pick"), method_section(str(name.value)))
+        take(held(method, "parameters"), method_section(str(name.value)))
+    take(held(takes, "parameters"), PARAMETERS_SECTION)
     return found
 
 
@@ -316,7 +310,7 @@ def declared_settings(text: str, file: Path, nodes: Sequence[SettingNode], *, ga
         root = yaml_text.root
     except yaml.YAMLError:
         return Declared(False, mode, (), {}, tuple(problems))
-    takes = _taken_node(root)
+    takes = contract_block(root, "takes")
     taken = _taken_settings(takes, file) if takes is not None else []
     if not isinstance(inputs, yaml.SequenceNode) and not taken:
         return Declared(False, mode, (), {}, tuple(problems))
@@ -375,7 +369,7 @@ def declared_settings(text: str, file: Path, nodes: Sequence[SettingNode], *, ga
             yield _Named(loc, *pair, f"[{pair[0]}, {pair[1]}]")
 
     what = "parameter" if taken else "app input"
-    for loc, word, param, spelled, may_be_object in named_settings():
+    for loc, word, param, spelled, may_be_object, section in named_settings():
         if param == gate:
             problems.append(
                 (f"{loc}: the {what} {spelled} is the gate a branch sets, not a setting — it is never a field", loc)
@@ -388,7 +382,7 @@ def declared_settings(text: str, file: Path, nodes: Sequence[SettingNode], *, ga
             elif is_object and not may_be_object:
                 problems.append((f"{loc}: the {what} {spelled} is an object of this graph, not a value", loc))
             elif not is_object and not any(field.key == param for field in fields):
-                fields.append(SettingField("", param, param, loc))
+                fields.append(SettingField("", param, param, loc, section))
             continue
         matched = [node for node in classed if word in (node.class_path, _short(node.class_path))]
         if word in named_nodes and matched:
@@ -442,7 +436,7 @@ def declared_settings(text: str, file: Path, nodes: Sequence[SettingNode], *, ga
                 unaddressable[(node.name, field_param)] = why
                 shared.append(why)
                 continue
-            fields.append(SettingField(node.name, field_param, f"{head}.{field_param}", loc))
+            fields.append(SettingField(node.name, field_param, f"{head}.{field_param}", loc, section))
         if shared:
             problems.append((f"{loc}: the {what} {spelled} names {shared[0]}", loc))
     for field in [one for one in fields if not one.node]:

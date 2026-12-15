@@ -104,6 +104,13 @@ class TestTheMapsAreWorkedOut:
         assert contract.optional_records == {"projection": "*"}
         assert contract.wired_entries() == {"target": "class"}
 
+    def test_a_dataset_nothing_is_wired_into_is_what_the_graph_is_missing(self) -> None:
+        contract = GraphContract(name="scores", gives={"dataset": {"record": {"outlier": "bool"}}})
+        contract.check_declaration()
+        assert contract.bound({}).missing() == ["stream"]
+        with pytest.raises(ContractError, match="'stream' is not delivered"):
+            contract.check()
+
     def test_a_pane_takes_the_open_record_and_gives_a_plot_a_label_and_boxes(self) -> None:
         contract = GraphContract(
             takes={"record": {"input": "Image", "annotations": "Boxes"}, "selection": {"y": ["top", "bottom"]}},
@@ -155,7 +162,7 @@ class TestWhatIsRefusedWhereItIsRead:
             ({"selection": {"y": ["top"]}}, None, "the two parameters its low and its high edge"),
             ({"selection": {"y": ["a", "b"], "grow": {"step": -1, "max": 1}}}, None, "grow: step is -1"),
             ({"record": {"x": "Image"}, "values": {"x": "str"}}, None, "names 'x' twice"),
-            (None, {"dataset": {}}, "gives: dataset: from is None"),
+            (None, {"dataset": {"from": ""}}, "gives: dataset: from is ''"),
             (None, {"dataset": {"from": "s"}, "plot": "psd"}, "both dataset and plot"),
             (None, {"sink": {"type": "View"}}, "gives: sink is a View — a graph's sink is a Sink"),
             (None, {"record": {"a": "Boxes"}, "boxes": {"a": "Boxes"}}, "as an entry and as boxes"),

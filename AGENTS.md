@@ -20,7 +20,7 @@ A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record m
 | area | modules (`recordstream/`) |
 |---|---|
 | data model | `items.py`, `io.py` (the codec), `dispatch.py`, `transform.py` (`Transform`, `Pipeline`), `algorithm.py`, `matching.py` (which entry an input reads), `sides.py` (what a contract `takes` and `gives`), `frames.py`, `quantity.py`, `exceptions.py`, `_compat.py` |
-| engine | `core/` (`families` → `mapstyle` → `wrappers` → `stream`), `flow/` (`steps` → `parse` → `execute` → `graph`; `subgraph`, `trace`, `picture`; a graph's settings file: `settings`, `yamltext`, `classes`; its model and edits: `document`; a graph on one record: `session`), `compute.py` (kernels, backends, tracks) |
+| engine | `core/` (`families` → `mapstyle` → `wrappers` → `stream`), `flow/` (`steps` → `parse` → `execute` → `graph`; `subgraph`, `trace`, `picture`; a graph's settings file: `settings`, `yamltext`, `classes`; its model and edits: `document`, a contract's cards: `side_cards`; a graph on one record: `session`), `compute.py` (kernels, backends, tracks) |
 | ops | `ops/`: `numpy`, `image`, `torch`, `target`, `structure`, `formula`, `formats` (`ReadFile`), `contract`, `predict`, `sink`, `debug`, `crop` (`RandomCropDetection`), `flip` (`FlipDetection`), `keep_where` (`KeepWhere`), `augmentations` (the albumentations transforms registered as augmentation steps); composing: `configure`, `enable`, `random_apply`, `parallel`, `derive` |
 | sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `where`, `interleaved`, `random_order`, `ordered`, `repeat`, `identified`, `picked`, `piece` (`PieceSource`), `selected`, `tagged`, `example` (`ExamplePicture`); `draws.py`; `formats.py` (the file-format registry) |
 | storage | `storage/`: `base`, `hdf5`, `zarr`, `directory`, `selected`, `grouped_files`, `query`, `cache`, `derived`, `tags` |
@@ -388,7 +388,8 @@ Each is a record of `docs/architecture.md`, by number.
 - **A contract is written as `takes` / `gives` (§81, `sides.py`, `tests/test_graph_sides.py`):** the blocks hold names,
   never a `!ref:` or an object. A graph's contract is found by `contract_of` / `contract_in`, never by a loop of a
   reader's own, and fed by `with_stream`. The maps are worked out by `contract_maps` alone. An axis word of a domain is
-  registered (`register_axis`), never named here.
+  registered (`register_axis`), never named here. An editor's two cards are `flow/side_cards.py`'s, and an edit of them
+  writes names into the blocks (`tests/test_flow_document_sides.py`).
 - Fork safety: `ensure_materialized` reads one whole record in the parent (`len()` is not enough);
   `prepare_record_dataset` composes it with `ensure_record_dataset` (`tests/test_record_source.py`).
 

@@ -12,6 +12,9 @@ All notable changes to this project are documented here. The format follows
   boxes). Types are written as in an algorithm (`Any`, `Optional[Boxes]`), and the graph's settings and box are listed
   there instead of in an `app:` block. `contract_of(document)` finds a graph's contract. The older maps still work
   ([docs/graph-contract.md](docs/graph-contract.md)).
+- **A graph's model draws what it takes and gives as two cards.** `Node.side`, `Node.rows`, `Socket.section` and
+  `Socket.optional` describe them; a wire into one is saved as a name, and a value at the top of the graph is set with
+  `set_param("", key, value)` ([docs/document.md](docs/document.md)).
 - **A record entry may be declared a plain type.** `RecordContract({"outlier": "bool"})` checks a `str`, `int`, `float` or
   `bool`; before, only item types could be named.
 - **The wheel on PyPI tells a coding agent how to use recordstream.** It carries the README and the docs pages as an agent
@@ -425,6 +428,8 @@ All notable changes to this project are documented here. The format follows
   where it took 245 µs with five. The names kept under are the same. Needs a confluid that has `dump_key`.
 
 ### Fixed
+- **A graph's first opening draws every wire from the app's card.** An entry whose item type is registered by one of the
+  graph's own steps (a pane's `input: Signal`) had no wire until the graph was opened a second time.
 - **An entry a cheap reading marks `ABSENT` is no input of an `Algorithm`.** It was handed to the step or refused for its
   type, so a step with an optional input made the walk read the whole record; it now counts as not there.
 - **A record `DirectorySink` writes over another replaces it.** Its `fields.json` and `fields.npz` were opened and

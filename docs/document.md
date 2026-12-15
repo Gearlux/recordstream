@@ -66,6 +66,21 @@ A class that declares neither is still drawn, from its shape (a `run()`, a call 
 annotations. `guesses(cls)` lists what was guessed; recordstream's own classes guess nothing, so a reader without
 Python's introspection draws them the same.
 
+## The two cards of a contract
+
+A contract written as [`takes` / `gives`](graph-contract.md#two-blocks-takes-and-gives) is two nodes: `<host>` with
+`side` `"takes"`, whose outputs are what the app hands in, and the contract with `side` `"gives"`, whose inputs are what
+it gets back. Each socket says the `section` it stands under (`dataset · train, val`, `record`, `boxes`) and whether it
+is `optional`. `rows` are the lines no wire ends at, a `Row(name, section, node, param, value, schema)` each:
+
+- a value a person sets, the parameter `param` of the node `node`; a blank `node` is a value at the top of the graph
+  (`batch_size`), which `set_param("", "batch_size", 16)` sets and `top_setting("batch_size")` reads;
+- a plain name with a blank `param`: a metric, the file a model is kept in.
+
+`add_wire` and `remove_wires` write names into the blocks: `add_wire("stream", "stream", "contract", "stream")` writes
+`from: stream` under `gives: dataset:`. `rename_node` follows the names there. `setting_values()` answers every setting's
+value as held now, `{key: value}`.
+
 ## What a `Graph` does not keep
 
 No undo history, no saved baseline and no drawing. `write()` compares the held text with the disk at that moment

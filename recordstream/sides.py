@@ -153,7 +153,8 @@ class Taken:
 class Given:
     """A contract's ``gives`` block."""
 
-    #: The name of the stream the records are read from; ``None`` for a graph that gives no dataset.
+    #: The name of the stream the records are read from, blank while none is wired; ``None`` for a graph that gives no
+    #: dataset.
     dataset: Optional[str] = None
     #: What each record carries: a dataset's, or the one record the graph was run on.
     record: Entries = Entries()
@@ -362,7 +363,7 @@ def read_given(value: Any, label: str = "graph contract") -> Given:
         at = f"{where}: dataset"
         said = _map(block["dataset"], at)
         _known(said, ("from", "record"), at)
-        dataset = _name(said.get("from"), f"{at}: from", "stream")
+        dataset = _name(said["from"], f"{at}: from", "stream") if said.get("from") is not None else ""
         record = _entries(said["record"], f"{at}: record", wired=True) if "record" in said else record
     elif "record" in block:
         record = _entries(block["record"], f"{where}: record")

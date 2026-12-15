@@ -55,7 +55,7 @@ inside `{…}` YAML reads its brackets as a list.
 
 | `gives` | meaning | example |
 | --- | --- | --- |
-| `dataset` | the stream handed back, and what each record carries; `{type: Label, from: class}` for an entry kept under another name | `{from: stream, record: {image: Image}}` |
+| `dataset` | the stream handed back, and what each record carries; without `from`, a graph still to be wired; `{type: Label, from: class}` for an entry kept under another name | `{from: stream, record: {image: Image}}` |
 | `record` | what the one record carries when the graph is done | `{psd: Any}` |
 | `plot` | the entry that is the plot, or a list of them | `psd` |
 | `label` | the path, in the record, of the label the graph found | `cell.annotation.label` |

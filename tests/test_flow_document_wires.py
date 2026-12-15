@@ -946,3 +946,40 @@ class TestTheUsersSourceGraph:
             "input": "image",
             "target": "class",
         }
+
+
+def test_the_first_opening_in_a_process_knows_the_item_types_of_the_steps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A contract's entry of an item type whose module only the graph's step imports: the app's card hands it to the
+    step that reads it by its type, on the first opening as on any other."""
+    from recordstream import items
+
+    (tmp_path / "late_probe_steps.py").write_text(
+        "from confluid import configurable\n"
+        "from recordstream.algorithm import Algorithm\n"
+        "from recordstream.items import NDArrayItem, register_item\n\n\n"
+        "@register_item\n"
+        "class LateProbe(NDArrayItem):\n"
+        '    """An item type no module of the package knows."""\n\n\n'
+        '@configurable(category="op")\n'
+        "class ReadLateProbe(Algorithm):\n"
+        '    """Read it."""\n\n'
+        "    def compute(self, probe: LateProbe) -> LateProbe:\n"
+        "        return probe\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setattr(items, "_ITEM_TYPES", dict(items._ITEM_TYPES))
+    graph = tmp_path / "late.yaml"
+    graph.write_text(
+        "contract: !class:recordstream.ops.contract.GraphContract\n"
+        "  name: late\n"
+        "  inputs: {input: LateProbe}\n"
+        "  outputs: {}\n"
+        "flow:\n"
+        "  read:\n"
+        "    op: !class:late_probe_steps.ReadLateProbe {}\n"
+    )
+    for _opening in range(2):
+        wires = Graph.open(graph).model.wires
+        assert [(w.source_socket, w.target) for w in wires if w.source == "<host>"] == [("input", "read")]

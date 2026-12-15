@@ -36,7 +36,7 @@ scoped.
 
 import re
 from functools import lru_cache
-from typing import Any, Collection, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Collection, Dict, List, Optional, Sequence, Tuple, TypeGuard
 
 import yaml
 
@@ -50,6 +50,12 @@ _OUTPUTS_KEY = "outputs"
 #: name as the ``!class:`` tag spells it, and the key holding the steps — the two things the scoping reads.
 _SUBGRAPH_CLASS = "Subgraph"
 _STEPS_KEY = "steps"
+#: A graph's contract (``recordstream.ops.contract.GraphContract``), by its short class name, and its two blocks: what
+#: they point at is a plain NAME (``docs/architecture.md`` §81).
+_CONTRACT_CLASS = "GraphContract"
+_SIDES = ("takes", "gives")
+#: What ``gives`` reads from an object of the graph, beside its dataset.
+_GIVEN_SLOTS = ("sink", "classes", "view")
 
 
 def is_subgraph_marker(node: yaml.Node) -> bool:
@@ -60,6 +66,41 @@ def is_subgraph_marker(node: yaml.Node) -> bool:
     naming a Subgraph is not scoped (a documented limit, not a second rule)."""
     tag = str(node.tag or "")
     return tag.startswith("!class:") and tag[len("!class:") :].rsplit(".", 1)[-1] == _SUBGRAPH_CLASS
+
+
+def is_contract_marker(node: yaml.Node) -> bool:
+    """A ``GraphContract`` marker, in either of confluid's spellings (``!class:…``, ``_target_:``), told by its short
+    class name as :func:`is_subgraph_marker` tells a subgraph's."""
+    if not isinstance(node, yaml.MappingNode):
+        return False
+    target = YamlText.pair(node, "_target_")
+    named = target[1].value if target is not None and isinstance(target[1], yaml.ScalarNode) else ""
+    spelled = (str(node.tag).rsplit(":", 1)[-1], str(named))
+    return any(one.split("(", 1)[0].rsplit(".", 1)[-1] == _CONTRACT_CLASS for one in spelled)
+
+
+def contract_marker(root: Optional[yaml.Node]) -> Optional[yaml.MappingNode]:
+    """The contract a graph's text holds — a top-level key's value, or the root itself; ``None`` without one."""
+    if not isinstance(root, yaml.MappingNode):
+        return None
+    nodes = [root, *(value for _key, value in root.value)]
+    return next((node for node in nodes if isinstance(node, yaml.MappingNode) and is_contract_marker(node)), None)
+
+
+def contract_block(root: Optional[yaml.Node], side: str) -> Optional[yaml.MappingNode]:
+    """The ``takes`` or ``gives`` block (``side``) of the contract the text holds; ``None`` without one."""
+    marker = contract_marker(root)
+    found = YamlText.pair(marker, side) if marker is not None else None
+    return found[1] if found is not None and isinstance(found[1], yaml.MappingNode) else None
+
+
+def _within(block: yaml.Node, *keys: str) -> Optional[yaml.Node]:
+    """The node under a chain of mapping keys from ``block``, or ``None``."""
+    node: Optional[yaml.Node] = block
+    for key in keys:
+        found = YamlText.pair(node, key) if isinstance(node, yaml.MappingNode) else None
+        node = found[1] if found is not None else None
+    return node
 
 
 #: One text edit: replace ``text[start:stop]`` by ``replacement``.
@@ -495,7 +536,31 @@ class YamlText:
                 if isinstance(key_node, yaml.ScalarNode) and key_node.value == _REF_KEY:
                     edits.extend(self.replace_scalar_edit(s, new) for s in _scalars_of(value) if s.value == old)
         edits.extend(self._step_reference_edits(_walk(root, scoped=True), old, new))
+        edits.extend(self._contract_name_edits(root, old, new))
         return _dedupe(edits)
+
+    def _contract_name_edits(self, root: yaml.Node, old: str, new: str) -> List[Edit]:
+        """The names of a contract's two blocks that say ``old``: what ``gives`` is read from, the parameters ``takes``
+        names of it (``old.level``) and the key a dataset's folder is put in. A record entry's ``from:`` names a key of
+        the record, never an object, and stays."""
+        takes, gives = contract_block(root, "takes"), contract_block(root, "gives")
+        named: List[Optional[yaml.Node]] = []
+        if gives is not None:
+            named.append(_within(gives, "dataset", "from"))
+            for slot in _GIVEN_SLOTS:
+                named += [_within(gives, slot), _within(gives, slot, "from")]
+        if takes is not None:
+            several, methods = _within(takes, "datasets"), _within(takes, "methods")
+            named += [_within(takes, "dataset", "to"), _within(takes, "model")]
+            named += [_within(one, "to") for _key, one in several.value] if _is_map(several) else []
+            for _key, method in methods.value if _is_map(methods) else ():
+                named += [_within(method, "pick"), *_items_of(_within(method, "parameters"))]
+            named += _items_of(_within(takes, "parameters"))
+        edits: List[Edit] = []
+        for node in named:
+            if isinstance(node, yaml.ScalarNode) and (node.value == old or node.value.startswith(f"{old}.")):
+                edits.append(self.replace_scalar_edit(node, spell(new + node.value[len(old) :])))
+        return edits
 
     def rename(self, old: str, new: str, *, flow_key: str = "flow") -> str:
         return self.apply(self.rename_edits(old, new, flow_key=flow_key))
@@ -590,19 +655,31 @@ def _scalars_of(node: yaml.Node) -> List[yaml.ScalarNode]:
 
 def _walk(node: yaml.Node, *, scoped: bool = False) -> List[yaml.Node]:
     """Every node of the tree, parents before children, in document order — with ``scoped``, never the
-    ``steps:`` value of a subgraph marker (a flow of its own; the module docstring)."""
+    ``steps:`` value of a subgraph marker (a flow of its own; the module docstring), nor a contract's two blocks (a
+    ``from:`` there names an object or a record's entry, never a step)."""
     out: List[yaml.Node] = [node]
     if isinstance(node, yaml.MappingNode):
         inner_flow = scoped and is_subgraph_marker(node)
+        contract = scoped and is_contract_marker(node)
         for key, value in node.value:
             out.extend(_walk(key, scoped=scoped))
             if inner_flow and isinstance(key, yaml.ScalarNode) and key.value == _STEPS_KEY:
+                continue
+            if contract and isinstance(key, yaml.ScalarNode) and key.value in _SIDES:
                 continue
             out.extend(_walk(value, scoped=scoped))
     elif isinstance(node, yaml.SequenceNode):
         for item in node.value:
             out.extend(_walk(item, scoped=scoped))
     return out
+
+
+def _is_map(node: Optional[yaml.Node]) -> TypeGuard[yaml.MappingNode]:
+    return isinstance(node, yaml.MappingNode)
+
+
+def _items_of(node: Optional[yaml.Node]) -> List[yaml.Node]:
+    return list(node.value) if isinstance(node, yaml.SequenceNode) else []
 
 
 def _dedupe(edits: List[Edit]) -> List[Edit]:

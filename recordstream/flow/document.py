@@ -136,6 +136,18 @@ from recordstream.flow.settings import (  # the node walk's rules, one copy
     set_setting,
 )
 from recordstream.flow.settings import settings_path as settings_path_of
+from recordstream.flow.side_cards import (
+    LABEL,
+    METRICS,
+    MODEL,
+    SELECTION,
+    Line,
+    entry_edits,
+    given_lines,
+    taken_lines,
+    unwire_edits,
+    wire_edits,
+)
 from recordstream.flow.steps import RESERVED_STEP_KEYS, SUBGRAPH_SEPARATOR, _declaration
 from recordstream.flow.trace import Tracer
 from recordstream.flow.yamltext import (
@@ -158,6 +170,7 @@ from recordstream.ops.contract import (
     makes_type,
     match_entries,
 )
+from recordstream.sides import Given, Taken
 
 if TYPE_CHECKING:
     from recordstream.flow.subgraph import Steps, Subgraph
@@ -218,6 +231,9 @@ CLASS_KINDS: Tuple[NodeKind, ...] = (
 WireKind = Literal[
     "record", "entry", "gate", "bind", "ref", "delivered", "list", "host", "text", "then", "named", "feed"
 ]
+
+#: Which of a contract's two cards a node is (:attr:`Node.side`).
+Side = Literal["", "takes", "gives"]
 
 RECORD: SocketType = "Record"
 #: A socket naming a source slot: ``source``, or an item of ``sources``.
@@ -324,6 +340,9 @@ class Socket:
         required: An input nothing may leave unwired.
         doc: One line from the declaration.
         entry: For an entry socket, the record key it reads or writes (after ``keys``); blank otherwise.
+        section: On a contract's two cards (:mod:`recordstream.flow.side_cards`), the title it stands under
+            (``dataset · train, val``); blank otherwise.
+        optional: On those cards, whether the app, or a record, can do without it.
     """
 
     name: str
@@ -331,6 +350,31 @@ class Socket:
     required: bool = False
     doc: str = ""
     entry: str = ""
+    section: str = ""
+    optional: bool = False
+
+
+@dataclass(frozen=True)
+class Row:
+    """A line of a contract's card that no wire ends at: a parameter a person sets in the app (``takes``), what a
+    training keeps and reports (``gives``).
+
+    Args:
+        name: The parameter, the file, the metric.
+        section: The title it stands under (``method · outliers``, ``parameters``, ``metrics``).
+        node: The card whose parameter it is; blank for a value at the top of the graph and for what is none.
+        param: That card's parameter — its value, type and choices are read there — or the top-level value's key;
+            blank for a line that names no value (a metric, a model that is an object of the graph).
+        value: The value of a top-level key; ``None`` otherwise.
+        schema: The JSON-schema fragment of that value, as a ``values`` card's field has one; empty otherwise.
+    """
+
+    name: str
+    section: str
+    node: str = ""
+    param: str = ""
+    value: Any = None  # any YAML scalar or container
+    schema: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -388,6 +432,9 @@ class Node:
         alias_of: For an ``alias`` node, the node it is the same object as.
         opens: The parameter naming a config this node's class starts (``config`` of a workflow step that runs
             another config: :func:`config_parameter`); blank for any other class. The page offers to open that config.
+        rows: The lines of a contract's card no wire ends at (:class:`Row`); empty for any other node.
+        side: ``takes`` for the host card of a contract written as two blocks, ``gives`` for the contract's own card;
+            blank for any other node.
     """
 
     name: str
@@ -401,6 +448,8 @@ class Node:
     note: str = ""
     alias_of: str = ""
     opens: str = ""
+    rows: List[Row] = field(default_factory=list)
+    side: Side = ""
 
     def input(self, name: str) -> Optional[Socket]:
         return next((socket for socket in self.inputs if socket.name == name), None)
@@ -967,6 +1016,8 @@ class _Description(NamedTuple):
 def _describe(cls: type, kind: NodeKind, kwargs: Dict[str, Any], marker: Target) -> _Description:
     """Params and sockets of a class as the document configures it."""
     if kind == "contract":
+        if _sides_spelled(kwargs):
+            return _describe_gives(kwargs, format_yaml_loc(marker))
         return _describe_contract(kwargs)
     if kind == "subgraph":
         # Its steps are its inside (Model.inside), never a slot and never a form field: a form edit of
@@ -1074,6 +1125,45 @@ def _describe_contract(kwargs: Dict[str, Any]) -> _Description:
                 slot, declared_records.get(slot, maybe_records.get(slot, declared_optional.get(slot, ANY)))
             )
             params[str(slot)] = Param(str(slot), _slot_kind(kind), value, None, DELIVERED_LITERALLY, {}, True)
+    return _Description(params, inputs, [], "", None, _NO_DECLARATION, None)
+
+
+def _sides_spelled(kwargs: Mapping[str, Any]) -> bool:
+    """Whether a contract is written as ``takes`` / ``gives``."""
+    return kwargs.get("takes") is not None or kwargs.get("gives") is not None
+
+
+def _read_sides(kwargs: Mapping[str, Any]) -> GraphContract:
+    """The contract as its two blocks say it — raises :class:`ContractError` for one that cannot be read."""
+    return GraphContract(name=str(kwargs.get("name") or ""), takes=kwargs.get("takes"), gives=kwargs.get("gives"))
+
+
+def _side_socket(line: Line, *, required: bool = False) -> Socket:
+    kind = _entry_type(line.kind) if line.entry else _slot_kind(line.kind)
+    doc = OPTIONAL_RECORD_ENTRY if line.optional and line.entry else ""
+    if line.fills:
+        doc = f"put into {' and '.join(line.fills)}"
+    return Socket(line.name, kind, required, doc, line.entry, line.section, line.optional)
+
+
+def _describe_gives(kwargs: Dict[str, Any], loc: str) -> _Description:
+    """A ``GraphContract`` written as ``takes`` / ``gives``: what it GIVES, an input per line of the block
+    (:func:`~recordstream.flow.side_cards.given_lines`). What it takes is the host card's (:meth:`_Builder.root_host`).
+    An object it must be given (its dataset, a sink) is a required input; one the block names is a spelled parameter,
+    so a name that is nothing of the graph is one problem and not a second, "nothing is wired into it"."""
+    params = {name: param for name, param in _params(GraphContract, kwargs, set()).items() if name == "name"}
+    try:
+        given = _read_sides(kwargs).given
+    except ContractError as exc:
+        return _Description(params, [], [], "", None, _NO_DECLARATION, f"{exc} at {loc}")
+    inputs = []
+    for line in given_lines(given):
+        inputs.append(_side_socket(line, required=not line.entry and not line.optional))
+        if line.read_from:
+            params[line.name] = Param(line.name, "string", line.read_from, None, DELIVERED_LITERALLY, {}, True)
+    for slot, one in given.slots.items():
+        if one.typed is not None:
+            params[slot] = Param(slot, _slot_kind(one.kind), list(one.typed), None, DELIVERED_LITERALLY, {}, True)
     return _Description(params, inputs, [], "", None, _NO_DECLARATION, None)
 
 
@@ -1225,6 +1315,8 @@ class Derivation(NamedTuple):
     provided: Dict[str, str]  # the record entries the host provides, each with its type's name
     files: List[Path]  # the main file and every included one
     subflows: Dict[str, _Flow]  # each subgraph node's inner steps, by its (qualified) name
+    sides: Optional[GraphContract] = None  # the contract, when it is written as ``takes`` / ``gives``
+    top: Tuple[str, ...] = ()  # the document's top-level keys: what the two blocks may name
 
 
 #: A ``!ref:`` still to be wired: (target node, target socket, the reference, the wire kind).
@@ -1251,6 +1343,20 @@ def _value_schema(value: Any) -> Dict[str, Any]:  # a plain document value of an
     if isinstance(value, dict):
         return {"type": "object"}
     return {}
+
+
+def _import_classes(value: Any) -> None:  # any part of a loaded document
+    """Import the classes ``value`` names, before its first card is drawn: a module registers its item types as it is
+    imported, and a contract is drawn before the steps beside it. Measured 2026-12-15: the first opening of a pane
+    in a process drew two wires less than the second, its ``input: Signal`` not yet known as a record entry."""
+    if isinstance(value, Target):
+        _resolve(value.target)
+        value = value.kwargs
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, (list, tuple)):
+        for each in value:
+            _import_classes(each)
 
 
 class _Builder:
@@ -1300,12 +1406,15 @@ class _Builder:
         #: slots or read there by ``!ref:<card>`` — decided once every card of the level is known (:meth:`stream_boxes`)
         self.box_holders: List[Tuple[str, List[str]]] = []
         self.contract: Optional[str] = None
+        #: the contract, when it is written as ``takes`` / ``gives``
+        self.sides: Optional[GraphContract] = None
         self.host: Optional[Node] = None
         self.provided: Dict[str, str] = {}
 
     # -- entry -------------------------------------------------------------------------------
 
     def derive(self, doc: Any) -> Derivation:  # the loaded document: a mapping, or a root marker
+        _import_classes(doc)
         if isinstance(doc, Target):
             self.add_marker(self.path.stem, doc)
         elif isinstance(doc, dict):
@@ -1339,8 +1448,12 @@ class _Builder:
         self.resolve_references()
         self.block_wires()
         self.stream_entry_wires()
-        self.record_entry_wires()
-        self.host_wires()
+        if self.sides is None:
+            self.record_entry_wires()
+            self.host_wires()
+        else:
+            self.given_wires(self.sides.given)
+            self.taken_wires(self.sides.taken, self.sides.given.dataset)
         if self.host is not None:
             self.model.nodes.append(self.host)
         return Derivation(
@@ -1352,6 +1465,8 @@ class _Builder:
             self.provided,
             [self.path.resolve()],
             self.subflows,
+            self.sides,
+            tuple(str(key) for key in doc) if isinstance(doc, dict) else (),
         )
 
     def derive_inside(self, steps: "Steps", result: str, file: str) -> None:
@@ -1497,7 +1612,11 @@ class _Builder:
         if kind == "contract":
             if self.contract is None:
                 self.contract = name
-                self.root_host(node)
+                if _sides_spelled(kwargs) and not described.error:
+                    self.sides = _read_sides(kwargs)
+                    self.side_cards(node, self.sides)
+                else:
+                    self.root_host(node)
             else:
                 self.problem(f"{name}: a second graph contract at {loc} — the root is {self.contract}", loc)
         if kind == "subgraph":
@@ -1895,6 +2014,89 @@ class _Builder:
         self.host = Node(HOST, "", "host", {}, [], outputs, "", str(self.path))
         self.host.note = f"the inputs {root.name} declares — what the host hands the graph when it runs it"
 
+    def side_cards(self, root: Node, sides: GraphContract) -> None:
+        """The two cards of a contract written as ``takes`` / ``gives``: ``root`` is what the graph gives, the host
+        card what it takes — an output per dataset and entry, per axis of the selection, per other value."""
+        given = sides.given
+        root.side = "gives"
+        if given.model:
+            root.rows.append(Row(given.model, MODEL))
+        root.rows += [Row(metric, METRICS) for metric in given.metrics]
+        if self.prefix or self.host is not None:
+            return
+        self.host = Node(HOST, "", "host", {}, [], [_side_socket(line) for line in taken_lines(sides.taken)])
+        self.host.source_file = str(self.path)
+        self.host.side = "takes"
+
+    def given_wires(self, given: Given) -> None:
+        """What each line of the ``gives`` card is read from: the object the block names, wired ``delivered``; and for
+        a record entry the card that writes its key LAST into the records the graph gives (:meth:`given_records`) —
+        ``delivered`` where the block names the key, else an ``entry`` wire, as a step reads an entry."""
+        if self.contract is None:
+            return
+        root = self.model.node(self.contract)
+        lines = given_lines(given)
+        for line in lines:
+            if line.entry or not line.read_from:
+                continue
+            if line.read_from in self.model.names():
+                self.wire_into(self.model.node(line.read_from), root, line.name, "delivered")
+            elif self.has_value(line.read_from):
+                self.problem(
+                    f"{root.name}: gives {line.name} is read from {line.read_from!r}, which is a value and no object "
+                    f"of the graph at {root.loc}",
+                    root.loc,
+                )
+        written: Dict[str, Tuple[Node, Socket]] = {}
+        for name in self.given_records(given):
+            card = self.model.node(name)
+            written.update({output.entry: (card, output) for output in card.outputs if output.entry})
+        for line in lines:
+            found = written.get(line.read_from or line.entry) if line.entry else None
+            socket = root.input(line.name)
+            if found is None or socket is None:
+                continue
+            accepted = (ANY,) if line.section == LABEL else (socket.type,)  # a path into the entry, not the entry
+            self.wire(*found, root, line.name, "delivered" if line.read_from else "entry", accepted)
+
+    def given_records(self, given: Given) -> List[str]:
+        """The cards that write the records a graph gives, in order: the given stream's, else the steps its
+        ``outputs`` step comes after and that step, else the one Stream's the graph holds."""
+        names = self.model.names()
+        if given.dataset is not None:
+            return self.stream_cards(given.dataset) if given.dataset in [name for name, _ in self.streams] else []
+        if self.flow is not None:
+            last = self.flow.outputs
+            before = reversed(_lineages(self.flow.steps).get(last, []))
+            return [name for name in (*before, last) if name in names]
+        return self.stream_cards(self.streams[0][0]) if len(self.streams) == 1 else []
+
+    def taken_wires(self, taken: Taken, stream: Optional[str]) -> None:
+        """Where the app puts what a graph takes, each a ``host`` wire: a dataset into the source slot the given stream
+        leaves open (the last of its chain), a drawn box into every node holding both parameters of an axis. A dataset
+        whose folder is put in a key of the graph is wired once every value is read (:func:`_wire_taken_folders`); an
+        entry is wired into the steps that read it as any entry is (:meth:`entry_wires`)."""
+        host = self.host
+        if host is None:
+            return
+        for line in taken_lines(taken):
+            output = host.output(line.name)
+            if output is None:  # pragma: no cover - the card was made from these lines
+                continue
+            if line.section == SELECTION:
+                for level in self.model.levels():
+                    for node in level.nodes:
+                        if all(name in node.params for name in line.fills):
+                            level.wires += [
+                                Wire(HOST, line.name, node.name, name, "host", output.type) for name in line.fills
+                            ]
+            elif output.type == STREAM and len(taken.datasets) == 1 and stream and stream in self.model.names():
+                last = _source_chain(self.model, stream)[-1]
+                if "source" in _parameter_names(last):
+                    if last.input("source") is None and "source" not in last.params:
+                        last.inputs.append(Socket("source", STREAM))
+                    self.model.wires.append(Wire(HOST, line.name, last.name, "source", "host", output.type))
+
     def host_wires(self) -> None:
         """Where the host PUTS what it hands in: for each output of the host card that names a constructor PARAMETER of
         exactly one card of the delivered stream's source chain (:func:`_source_chain`), a ``host`` wire into that
@@ -2073,18 +2275,12 @@ class _Builder:
             previous = name
         self.flow = _Flow(steps, self.prefix + outputs if outputs else (steps[-1].name if steps else ""), sound)
         self.gate_wires(steps)
-        lineage: Dict[str, List[str]] = {}
-        for step in steps:
-            reaching: List[str] = []
-            for head in ([step.source] if step.source else []) + list(step.merge_from):
-                for candidate in [head, *lineage.get(head, [])]:
-                    if candidate not in reaching:
-                        reaching.append(candidate)
-            lineage[step.name] = reaching
+        lineage = _lineages(steps)
         for step in steps:
             self.entry_wires(step.name, lineage[step.name], host=self.contract is None)
         if self.contract is not None:
-            self.provided = _contract_slots(self.model.node(self.contract), "inputs")
+            declared = _contract_slots(self.model.node(self.contract), "inputs")
+            self.provided = self.sides.inputs if self.sides is not None else declared
         elif self.host is not None:
             self.provided = {socket.name: socket.type for socket in self.host.outputs}
 
@@ -2138,6 +2334,19 @@ class _Builder:
                     self.wire(producer, out, node, "record", "gate", (RECORD,))
             for flag in declaration.flags:
                 raised.setdefault(flag, step.name)
+
+
+def _lineages(steps: Sequence[_Step]) -> Dict[str, List[str]]:
+    """Per step, the steps its record came through, the nearest first."""
+    lineage: Dict[str, List[str]] = {}
+    for step in steps:
+        reaching: List[str] = []
+        for head in ([step.source] if step.source else []) + list(step.merge_from):
+            for candidate in [head, *lineage.get(head, [])]:
+                if candidate not in reaching:
+                    reaching.append(candidate)
+        lineage[step.name] = reaching
+    return lineage
 
 
 def _delivered_stream(model: Model, root: str) -> Tuple[Optional[str], Optional[str]]:
@@ -2530,6 +2739,8 @@ def _apply_settings(model: Model, path: Path, texts: Mapping[Path, str], setting
     found = settings_declared(graph_text, path, model)
     entries, problems = read_settings(texts[settings], settings, found, graph_name(settings))
     for field_, value in entries:
+        if not field_.node:  # a top-level value: the document was loaded with the settings over it, and has it
+            continue
         node = model.node(field_.node)
         param = node.params.get(field_.param)
         if param is not None:
@@ -2573,6 +2784,8 @@ def derive(
         _apply_settings(derivation.model, path, texts, settings)
     if not derivation.model.problems:
         _handed_by_name(derivation.model, doc, entry, loaded, scopes, path, texts)
+    if derivation.sides is not None:
+        _fill_sides(derivation, doc, texts[path.resolve()] if path.resolve() in texts else path.read_text(), path)
     if not derivation.model.problems:
         # The document stage keeps the markers, so it can derive a document that does not BUILD — a
         # top-level key handed to a same-named constructor parameter, a value its class refuses. Only when
@@ -2584,6 +2797,36 @@ def derive(
             problem = _load_problem(path, exc, "does not build", texts=loaded, included=known)
             derivation.model.problems.append(problem)
     return derivation._replace(files=files)
+
+
+def _fill_sides(derivation: Derivation, doc: Any, text: str, path: Path) -> None:  # doc: the loaded document
+    """The ``takes`` card's rows — a parameter a person sets, each where the graph's settings resolve it
+    (:func:`settings_declared`), or a model that is an object of the graph — and its wires into every parameter that
+    reads the key a dataset's folder is put in, by ``!ref:`` or by its name: once every value is read."""
+    model, sides = derivation.model, derivation.sides
+    host = next((node for node in model.nodes if node.kind == "host"), None)
+    if sides is None or host is None:
+        return
+    taken = sides.taken
+    fields = settings_declared(text, path, model).fields
+    if taken.model and not any(each.section == MODEL for each in fields):
+        host.rows.append(Row(taken.model, MODEL))
+    for each in fields:
+        row = Row(each.param, each.section, each.node, each.param)
+        if not each.node and isinstance(doc, dict):
+            value = doc.get(each.param)
+            row = replace(row, value=value, schema=_value_schema(value))
+        host.rows.append(row)
+    for line in taken_lines(taken):
+        if line.entry or line.section == SELECTION or not line.fills:
+            continue
+        for level in model.levels():
+            for node in level.nodes:
+                level.wires += [
+                    Wire(HOST, line.name, node.name, param.name, "host", _slot_kind(line.kind))
+                    for param in node.params.values()
+                    if line.fills[0] in (param.ref, param.by_name)
+                ]
 
 
 # ================================================================================================
@@ -3059,6 +3302,8 @@ def _contract_problems(derivation: Derivation) -> List[Problem]:
     assert derivation.contract is not None
     model = derivation.model
     root = model.node(derivation.contract)
+    if root.side:
+        return _sides_problems(derivation, root)
     delivered: Dict[str, Any] = {}
     for wire in model.wires:
         socket = root.input(wire.target_socket)
@@ -3083,6 +3328,19 @@ def _contract_problems(derivation: Derivation) -> List[Problem]:
     )
     try:
         contract.check_declaration()
+    except ContractError as exc:
+        return [Problem(f"{exc} at {root.loc}", root.loc)]
+    return []
+
+
+def _sides_problems(derivation: Derivation, root: Node) -> List[Problem]:
+    """What ``GraphContract`` refuses of a contract written as ``takes`` / ``gives``: a type or an axis nothing
+    registered, a name that is nothing at the top of the graph."""
+    if derivation.sides is None:
+        return []  # the blocks could not be read: that problem is the node's
+    try:
+        derivation.sides.check_declaration()
+        derivation.sides.bound({name: None for name in derivation.top if name != root.name})
     except ContractError as exc:
         return [Problem(f"{exc} at {root.loc}", root.loc)]
     return []
@@ -3710,15 +3968,19 @@ class Graph:
         """Set one parameter: the located line is patched, or the line is inserted under the node when
         the file left it at its default. Comments and ``$VAR`` spellings elsewhere are untouched.
 
-        A SETTING (a field the graph's ``app:`` block names) goes to the settings file, never the graph: its line
-        there is replaced, or one is appended (``flow.settings.set_setting``). One the block names but no
+        A SETTING (a field the graph's ``app:`` block, or what its contract takes, names) goes to the settings file,
+        never the graph: its line there is replaced, or one is appended (``flow.settings.set_setting``). A setting at
+        the top of the graph (``batch_size``) is named with a blank ``node``. One the block names but no
         setting can reach — two nodes with no name share its class — is refused, saying so."""
         found = self._own_param(node, param)
         settings = self.declared()
         setting = settings.field(node, param)
         if setting is not None:
-            self._set_fields([(setting, value)], f"{node}.{param} = {value!r}", found.loc)
+            at = f"{node}.{param}" if node else param
+            self._set_fields([(setting, value)], f"{at} = {value!r}", found.loc)
             return
+        if not node:
+            raise ValueError(f"{param} is not a setting of {self.path.stem} — change it in the text tab")
         unreachable = settings.unaddressable.get((node, param))
         if unreachable is not None:
             raise ValueError(f"{node}.{param} cannot be set: {unreachable}")
@@ -3755,14 +4017,39 @@ class Graph:
         located = [self._own_param(setting.node, setting.param).loc for setting, _value in chosen]
         if len(chosen) == 1:
             setting, value = chosen[0]
-            self._set_fields(chosen, f"{setting.node}.{setting.param} = {value!r}", located[0])
+            at = f"{setting.node}.{setting.param}" if setting.node else setting.param
+            self._set_fields(chosen, f"{at} = {value!r}", located[0])
         else:
             self._set_fields(chosen, f"{len(chosen)} settings", "")  # each problem names its own place
         return True
 
+    def top_setting(self, key: str) -> Row:
+        """The setting ``key`` at the top of the graph (``batch_size``, a :class:`SettingField` with a blank ``node``),
+        as the ``takes`` card lists it: its value and its schema."""
+        rows = [row for node in self.model.nodes if node.side == "takes" for row in node.rows]
+        found = next((row for row in rows if row.param == key and not row.node), None)
+        if found is None:
+            raise ValueError(f"{self.path.stem} takes no setting {key!r} at its top")
+        return found
+
+    def setting_values(self) -> Dict[str, Any]:  # {key: any YAML scalar or container}
+        """``{key: value}`` of the graph's settings as held now (:meth:`declared`), in the order they are declared."""
+        return {
+            field.key: (
+                self.model.node(field.node).params[field.param].value
+                if field.node
+                else self.top_setting(field.param).value
+            )
+            for field in self.declared().fields
+        }
+
     def _own_param(self, node: str, param: str) -> Node:
         """The card whose ``param`` an edit sets — or the refusal: a step of a pipeline file, a parameter the card has
-        not, and one whose value is a top-level key's (``!ref:``), set there."""
+        not, and one whose value is a top-level key's (``!ref:``), set there. A blank ``node`` is a value at the top of
+        the graph, which the ``takes`` card lists: that card."""
+        if not node:
+            self.top_setting(param)
+            return next(each for each in self.model.nodes if each.side == "takes")
         self._refuse_in_pipeline([node])
         found = self.model.node(node)
         if param not in found.params:
@@ -3771,6 +4058,8 @@ class Graph:
         if knob:
             card, dot, entry = knob.partition(".")
             where = f"set {entry} on the {card} card" if dot else f"change {knob} in the text tab"
+            if self.declared().field("", knob) is not None:
+                where = f"set {knob} on the takes card"
             raise ValueError(f"{node}.{param} is the value of the top-level key {knob} (!ref:{knob}) — {where}")
         return found
 
@@ -3986,6 +4275,8 @@ class Graph:
         if taker.kind == "contract" and socket is None:
             raise ValueError(WIRE_NOT_YET)  # the root's own declaration (name, outputs …) is typed, never wired
         if origin.kind == "values":  # each key is an output of its own: !ref:<card>.<key>
+            if taker.side:
+                raise ValueError(WIRE_NOT_YET)  # a contract's block names an object of the graph, never a value
             return self._wire_from_card(origin, source_socket, taker, target_socket)
         moving = origin.name not in self._top_keys()
         owner, slot = self._movable(origin, model) if moving else ("", "")
@@ -4012,7 +4303,9 @@ class Graph:
         key = Path(file).resolve()
         text = main_text if key == main else YamlText(self._text_of(key))
         reference = f"!ref:{name}"
-        if taker.kind == "contract":
+        if taker.side:  # a contract of two blocks holds names, never a reference
+            taking = wire_edits(text, target_socket, name)
+        elif taker.kind == "contract":
             taking = text.set_entry_edits(line, col, "delivered", target_socket, reference)
         else:
             taking = [text.set_marker_edit(line, col, target_socket, reference)]
@@ -4136,6 +4429,11 @@ class Graph:
             raise ValueError(WIRE_CHANGES_ORDER)
         if wire.kind in ("bind", "gate"):
             raise ValueError(WIRE_IN_A_FLOW)
+        if wire.kind == "entry" and model.node(target).side:
+            raise ValueError(
+                f"{target}.{target_socket} is read from the record under its own name — wire another entry into it, or "
+                "take it out of the contract in the text tab."
+            )
         if wire.kind == "entry":
             raise ValueError(
                 f"The editor can't save this wire yet: {target}.{target_socket} is fed by what the steps before it "
@@ -4148,6 +4446,12 @@ class Graph:
         file, line, col = _split_loc(taker.loc)
         key = Path(file).resolve()
         text = YamlText(self._text_of(key))
+        if taker.side:
+            edits = (
+                entry_edits(text, socket.entry, None) if socket and socket.entry else unwire_edits(text, target_socket)
+            )
+            self._commit({key: text.apply(edits)}, what, taker.loc, allow=allow)
+            return None
         marker = text.node_at(line, col)
         delivered = wire.kind == "delivered"
         found = text.pair(marker, "delivered") if delivered and isinstance(marker, yaml.MappingNode) else None
@@ -4304,6 +4608,10 @@ class Graph:
         if not output.entry:
             raise ValueError(WIRE_ENTRY_ONLY.format(entry=entry))
         slot, stream = _delivered_stream(model, root.name)
+        if slot is None and root.side:
+            raise ValueError(
+                f"{root.name} gives one record, not a dataset: {entry} is read from it under its own name."
+            )
         if slot is None:
             raise ValueError(
                 f"{root.name} delivers no stream, and {root.name}.{entry} is read from a stream's records."
@@ -4328,7 +4636,8 @@ class Graph:
         key = Path(file).resolve()
         text = YamlText(self._text_of(key))
         edits = _Edits()
-        edits.add(key, text, text.set_entry_edits(line, col, "delivered", entry, spell(output.entry)))
+        taking = text.set_entry_edits(line, col, "delivered", entry, spell(output.entry)) if not root.side else []
+        edits.add(key, text, entry_edits(text, socket.entry, output.entry) if root.side else taking)
         self._commit(
             edits.texts(),
             f"the wire {producer.name}.{output.name} → {root.name}.{entry}",
@@ -4659,6 +4968,10 @@ class Graph:
                 edits.append(text.drop_pair_edit(parent, place))
             elif isinstance(parent, yaml.SequenceNode) and isinstance(place, int):
                 edits.append(self._drop_item_edit(text, parent, place))
+        if derivation.sides is not None:
+            for each in given_lines(derivation.sides.given):
+                if each.read_from == name and not each.entry:
+                    edits.extend(unwire_edits(text, each.name))
         allow = []
         for wire in derivation.model.wires:
             if wire.source == name and wire.kind in ("ref", "delivered", "list"):
@@ -6076,6 +6389,7 @@ __all__ = [
     "Param",
     "Problem",
     "RECORD",
+    "Row",
     "SEPARATOR",
     "SINK",
     "SOURCE",
