@@ -43,6 +43,17 @@ app:
 A word that is both a node's name and a class (a step named `FilterSource`) is refused where it is written; give the
 node another name. A word that is neither is refused listing the graph's named nodes and its classes.
 
+A graph whose contract is written as [`takes` / `gives`](graph-contract.md#two-blocks-takes-and-gives) names its
+settings there and has no `app: inputs`: its `model`, its `methods` and its `parameters`, each `<node or
+Class>.<parameter>`. A value at the top of the graph is named by its bare key and set by it:
+
+```yaml
+batch_size: 8
+contract: !class:recordstream.ops.contract.GraphContract
+  takes:
+    parameters: [batch_size, RangeSource.stop]
+```
+
 ## The settings file
 
 The values go into `<graph>.settings.yaml` beside the graph, one line each, and the graph names that file in its

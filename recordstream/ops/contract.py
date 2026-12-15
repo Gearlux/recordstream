@@ -14,18 +14,18 @@ boundary in errors ("classification input" vs "classification output"); there is
 deliberately no ``role`` knob — position already IS the role.
 """
 
+import copy
+import numbers
 from typing import Any, ClassVar, Dict, Iterable, List, Literal, Mapping, Optional, Sequence, Tuple, Union, get_args
 
-from confluid import configurable, input_specs, output
+import numpy as np
+from confluid import Fluid, NoBroadcast, configurable, flow, input_specs, output
 
 from recordstream.exceptions import RecordstreamError
 from recordstream.items import Record, get_item_type, item_type_names
 from recordstream.matching import ANY_TYPE, EntryMatch
-
-
-class ContractError(RecordstreamError, ValueError):
-    """A record violated a :class:`RecordContract` — the message names the boundary,
-    the record ordinal, the offending entry, and what the record does carry."""
+from recordstream.sides import GIVEN_DATASET, ContractError, Given, Taken, axis_words, read_given, read_taken
+from recordstream.uri import target_class
 
 
 class ChainContractError(RecordstreamError, ValueError):
@@ -42,6 +42,26 @@ def _describe(record: Record) -> str:
     return ", ".join(f"{key}[{type(value).__name__}]" for key, value in record.items()) or "<empty record>"
 
 
+#: A record entry's type that is no item: a plain value, by the word a contract writes. A whole number is a ``float``
+#: too, and a ``bool`` is no number; numpy's scalars count as the Python value they hold.
+PLAIN_TYPES: Dict[str, Tuple[type, ...]] = {
+    "str": (str,),
+    "bool": (bool, np.bool_),
+    "int": (numbers.Integral,),
+    "float": (numbers.Real,),
+}
+
+
+def _is_a(value: Any, type_name: str) -> bool:
+    """Whether ``value`` is of the declared type — a plain word or a registered item type's name."""
+    plain = PLAIN_TYPES.get(type_name)
+    if plain is None:
+        return isinstance(value, get_item_type(type_name))
+    if type_name in ("int", "float") and isinstance(value, (bool, np.bool_)):
+        return False
+    return isinstance(value, plain)
+
+
 @configurable(category="op", group="contract")
 class RecordContract:
     """Pass-through op asserting each record carries the declared entries with the declared item types.
@@ -53,7 +73,8 @@ class RecordContract:
     and the entries the record does carry. The record itself is returned UNCHANGED.
 
     Args:
-        fields: Entry key -> registered item type name (e.g. ``{"image": "Image"}``); ``"*"`` = present, any type.
+        fields: Entry key -> registered item type name (e.g. ``{"image": "Image"}``) or a plain type (``str``, ``int``,
+            ``float``, ``bool``); ``"*"`` = present, any type.
         name: Boundary label used in error messages (e.g. "classification input").
     """
 
@@ -88,14 +109,15 @@ class RecordContract:
                 self._fail(f"{label}: record #{self._count} has no entry {key!r} (expected {type_name})", record)
             if type_name == ANY_TYPE:
                 continue
-            try:
-                expected = get_item_type(type_name)
-            except KeyError as error:
-                self._fail(f"{label}: entry {key!r} declares {error.args[0]}", record)
+            if type_name not in PLAIN_TYPES:
+                try:
+                    get_item_type(type_name)
+                except KeyError as error:
+                    self._fail(f"{label}: entry {key!r} declares {error.args[0]}", record)
             value = record[key]
             if self._stand_ins_pass and isinstance(value, (StandIn, Absent)):
                 continue
-            if not isinstance(value, expected):
+            if not _is_a(value, type_name):
                 self._fail(
                     f"{label}: record #{self._count} entry {key!r} is a {type(value).__name__}, expected {type_name}",
                     record,
@@ -157,9 +179,9 @@ class WiredEntries:
                     f"(wired into {entry!r}, expected {type_name})",
                     record,
                 )
-            if type_name != ANY_TYPE and type_name in item_type_names():
+            if type_name in PLAIN_TYPES or type_name in item_type_names():
                 value = record[read]
-                if not isinstance(value, get_item_type(type_name)):
+                if not _is_a(value, type_name):
                     self._fail(
                         f"{label}: record #{self._count} entry {read!r} (wired into {entry!r}) is a "
                         f"{type(value).__name__}, expected {type_name}",
@@ -169,7 +191,8 @@ class WiredEntries:
             type_name = self.fields.get(entry, ANY_TYPE)
             if entry in self.entries or entry not in record or type_name == ANY_TYPE:
                 continue
-            if type_name in item_type_names() and not isinstance(record[entry], get_item_type(type_name)):
+            known = type_name in PLAIN_TYPES or type_name in item_type_names()
+            if known and not _is_a(record[entry], type_name):
                 self._fail(
                     f"{label}: record #{self._count} entry {entry!r} is a {type(record[entry]).__name__}, expected "
                     f"{type_name}",
@@ -378,6 +401,13 @@ class GraphContract:
     delivers less than it promised — in the same words, because :meth:`check` is the ONE
     verification both of them call.
 
+    **It is written as two blocks, ``takes`` and ``gives``** (:mod:`recordstream.sides`): what a person picks or does in
+    the app — a dataset, a model, methods, parameters, the box drawn on the open record — and what the app shows or
+    keeps. The maps below (:attr:`inputs`, :attr:`outputs`, :attr:`records`, …) are then worked out from them, so
+    whoever reads a contract reads it one way. The two blocks point at the graph's objects by NAME
+    (``from: stream``); :func:`contract_of` finds a document's contract and looks the names up. A contract may instead
+    be written as those maps, the older form, never as both.
+
     Every entry of ``outputs`` is REQUIRED. A slot the host can do without is declared apart, under
     ``optional``, and only where the host has its own answer for it — the class list of a graph of
     dropped files: typed into the graph, it is that list; left unwired, the host uses its source graph's.
@@ -422,29 +452,117 @@ class GraphContract:
         optional_records: ``{entry: item type}`` a record of a delivered stream MAY carry, because the host has
             its own answer for a record without it (a map placed by another method): wired and checked for its
             type like a ``records`` entry when a record carries it, and a record without it passes.
+        takes: What the app hands the graph: ``dataset``, ``model``, ``methods``, ``parameters``, ``selection``, …
+        gives: What the app gets back: ``dataset``, or ``record`` / ``plot`` / ``label`` / ``boxes``; ``sink``, ….
     """
 
+    # No map takes a bare key of the document: a flow's own top-level `outputs: verdict` is no map of its contract.
     def __init__(
         self,
         name: str = "",
-        inputs: Optional[Dict[str, str]] = None,
-        outputs: Optional[Dict[str, str]] = None,
-        records: Optional[Dict[str, str]] = None,
-        delivered: Optional[Dict[str, Any]] = None,
-        optional: Optional[Dict[str, str]] = None,
-        optional_records: Optional[Dict[str, str]] = None,
+        inputs: NoBroadcast[Optional[Dict[str, str]]] = None,
+        outputs: NoBroadcast[Optional[Dict[str, str]]] = None,
+        records: NoBroadcast[Optional[Dict[str, str]]] = None,
+        delivered: NoBroadcast[Optional[Dict[str, Any]]] = None,
+        optional: NoBroadcast[Optional[Dict[str, str]]] = None,
+        optional_records: NoBroadcast[Optional[Dict[str, str]]] = None,
+        takes: NoBroadcast[Optional[Dict[str, Any]]] = None,
+        gives: NoBroadcast[Optional[Dict[str, Any]]] = None,
     ) -> None:
         self.name = name
+        self.takes = takes
+        self.gives = gives
         self.inputs: Dict[str, str] = dict(inputs or {})
         self.outputs: Dict[str, str] = dict(outputs or {})
         self.records: Dict[str, str] = dict(records or {})
         self.delivered: Dict[str, Any] = dict(delivered or {})
         self.optional: Dict[str, str] = dict(optional or {})
         self.optional_records: Dict[str, str] = dict(optional_records or {})
+        self._taken = read_taken(takes, self.label)  # read off takes and gives: not config, so never dumped
+        self._given = read_given(gives, self.label)
+        if self.two_sided:
+            self._work_out()
 
     @property
     def label(self) -> str:
         return self.name or "graph contract"
+
+    @property
+    def taken(self) -> Taken:
+        """The ``takes`` block as it was read; empty for a contract written as the maps."""
+        return self._taken
+
+    @property
+    def given(self) -> Given:
+        """The ``gives`` block as it was read; empty for a contract written as the maps."""
+        return self._given
+
+    @property
+    def two_sided(self) -> bool:
+        """Whether the contract is written as ``takes`` / ``gives``, not as the maps."""
+        return self.takes is not None or self.gives is not None
+
+    def _work_out(self) -> None:
+        """The maps of a contract written as two blocks. A map given beside them must say the same: a dumped contract
+        lists every parameter, so the worked-out maps come back with the blocks they were worked out from."""
+        maps = contract_maps(self.taken, self.given)
+        for name, worked_out in maps.items():
+            said = getattr(self, name)
+            if said and said != worked_out:
+                raise ContractError(
+                    f"{self.label}: {name} is written beside takes and gives and says something else — write the "
+                    "contract as takes and gives alone"
+                )
+            setattr(self, name, dict(worked_out))
+        typed = {slot: list(one.typed) for slot, one in self.given.slots.items() if one.typed is not None}
+        self.delivered = {**self.given.record.read_from, **typed, **self.delivered}
+
+    def _named_objects(self) -> Dict[str, str]:
+        """``{slot: the name of the object it is read from}``, as ``gives`` writes them."""
+        found = {GIVEN_DATASET: self.given.dataset} if self.given.dataset is not None else {}
+        return {**found, **{slot: one.read_from for slot, one in self.given.slots.items() if one.read_from}}
+
+    def bound(self, document: Any) -> "GraphContract":  # the built document: a mapping, or its one root object
+        """This contract with the names its blocks write looked up in ``document``: a copy, the document's own object
+        left as it is. A contract written as maps holds its objects already and is answered itself.
+
+        Raises:
+            ContractError: a name that is no object of the document.
+        """
+        if not self.two_sided:
+            return self
+        held: Mapping[Any, Any] = document if isinstance(document, Mapping) else {}
+        there = ", ".join(str(key) for key in held if held[key] is not self) or "nothing"
+        found = copy.copy(self)
+        found.delivered = dict(self.delivered)
+        for slot, name in self._named_objects().items():
+            if name not in held:
+                raise ContractError(
+                    f"{self.label}: gives {slot} is read from {name!r}, which is nothing at the top of the graph "
+                    f"(it holds: {there})"
+                )
+            found.delivered[slot] = _built(held[name])
+        for dataset in self.taken.datasets.values():
+            if dataset.to and dataset.to.split(".", 1)[0] not in held:
+                raise ContractError(
+                    f"{self.label}: the taken dataset is put in {dataset.to!r}, which is nothing at the top of the "
+                    f"graph (it holds: {there})"
+                )
+        return found
+
+    def with_stream(self, stream: Any) -> "GraphContract":  # a Stream
+        """This contract delivering ``stream`` in place of the graph's own — how a host feeds a graph that takes
+        records: the graph's ops over the host's source. A copy; everything else is as it was.
+
+        Raises:
+            ContractError: the graph delivers no stream.
+        """
+        slot = next((slot for slot, kind in self.outputs.items() if kind == "Stream"), None)
+        if slot is None:
+            raise ContractError(f"{self.label}: this graph delivers no stream (it delivers: {', '.join(self.outputs)})")
+        found = copy.copy(self)
+        found.delivered = {**self.delivered, slot: stream}
+        return found
 
     def missing(self) -> List[str]:
         """The outputs nothing was wired into, in declaration order — what an editor marks and a host refuses.
@@ -460,7 +578,13 @@ class GraphContract:
         takes is pushed into that sibling — the slot's value lands in the wrong object, and either
         fails to load or arrives silently. With nothing delivered yet there is no object to collide
         with, so the editor's draw-time call passes and the check bites when the graph is applied.
+
+        A contract written as ``takes`` / ``gives`` holds no object, so no name of it can collide; its types and the
+        axes of its selection are checked against what is registered now (a block's own shape was, when it was read).
         """
+        if self.two_sided:
+            self._check_sides()
+            return
         for side, slots in (("input", self.inputs), ("output", self.outputs), ("optional", self.optional)):
             for slot, kind in slots.items():
                 if not _slot_kind_known(str(kind)):
@@ -505,6 +629,37 @@ class GraphContract:
                         f"— rename the slot{hint}"
                     )
 
+    def _check_sides(self) -> None:
+        given = self.given
+        datasets = [entry for dataset in self.taken.datasets.values() for entry in dataset.record.types.items()]
+        sides = [("takes", self.taken.record.types.items()), ("takes", datasets)]
+        sides += [("gives", given.record.types.items()), ("gives", given.boxes.types.items())]
+        for side, entries in sides:
+            for entry, kind in entries:
+                if kind != ANY_TYPE and kind not in PLAIN_TYPES and kind not in item_type_names():
+                    raise ContractError(
+                        f"{self.label}: {side} {entry!r} of type {kind!r}, which is neither a plain type "
+                        f"({', '.join(PLAIN_TYPES)}), Any, nor a registered item type"
+                    )
+        for slot, kind in self.taken.values.items():
+            if not _slot_kind_known(kind):
+                raise ContractError(
+                    f"{self.label}: takes {slot!r} of type {kind!r}, which is neither a graph slot type "
+                    f"({', '.join(GRAPH_SLOT_KINDS)}) nor a registered item type"
+                )
+        words = axis_words()
+        named: Dict[str, str] = {}
+        for word in self.taken.selection.axes if self.taken.selection is not None else ():
+            if word not in words:
+                raise ContractError(
+                    f"{self.label}: takes a selection over {word!r} — an axis of a box is one of: {', '.join(words)}"
+                )
+            if words[word] in named:
+                raise ContractError(
+                    f"{self.label}: {named[words[word]]} and {word} are the same axis of the selection — name it once"
+                )
+            named[words[word]] = word
+
     def check(self) -> None:
         """Refuse a graph that does not deliver what it declares — :class:`ContractError`, in the reader's words.
 
@@ -523,6 +678,12 @@ class GraphContract:
                     "from, a word like 'image'"
                 )
         missing = self.missing()
+        unread = self._named_objects().get(missing[0]) if missing else None
+        if unread is not None:
+            raise ContractError(
+                f"{self.label}: gives {missing[0]} is read from {unread!r}, which was not looked up — take the "
+                "contract with contract_of(document)"
+            )
         if missing:
             raise ContractError(
                 f"{self.label}: {missing[0]!r} is not delivered — wire it in the graph "
@@ -617,6 +778,57 @@ class GraphContract:
         if isinstance(value, (list, tuple)):
             return [str(name) for name in value]
         return _declared_class_names(value)
+
+
+def contract_maps(taken: Taken, given: Given) -> Dict[str, Dict[str, str]]:
+    """The maps of a :class:`GraphContract` (``inputs``, ``outputs``, ``optional``, ``records``, ``optional_records``)
+    that say what the two blocks say — for whoever draws or checks a contract it does not build."""
+    outputs = {GIVEN_DATASET: "Stream"} if given.dataset is not None else {}
+    outputs.update({slot: one.kind for slot, one in given.slots.items() if not one.optional})
+    optional = {slot: one.kind for slot, one in given.slots.items() if one.optional}
+    return {
+        "inputs": taken.inputs,
+        "outputs": outputs,
+        "optional": {**optional, **given.boxes.optional},
+        "records": given.records,
+        "optional_records": dict(given.record.optional),
+    }
+
+
+def _built(value: Any) -> Any:  # a built value, or the confluid marker a document still holds
+    return flow(value) if isinstance(value, Fluid) else value
+
+
+def contract_in(document: Any, graph: str = "the graph") -> Optional[GraphContract]:
+    """The one :class:`GraphContract` of a built graph ``document``, found by its class whatever its key, with the
+    names it writes looked up (:meth:`GraphContract.bound`) — ``None`` for a graph that has none.
+
+    Args:
+        document: What loading the graph's file answered: its top-level objects by key, or the contract itself.
+        graph: The graph, as a refusal names it.
+
+    Raises:
+        ContractError: the graph has several, or the contract names something the graph does not hold.
+    """
+    values = list(document.values()) if isinstance(document, Mapping) else [document]
+    found = [value for value in values if isinstance(value, GraphContract)]
+    if not found:
+        found = [_built(value) for value in values if isinstance(value, Fluid) and target_class(value) is GraphContract]
+    if len(found) > 1:
+        raise ContractError(f"{graph}: the graph has {len(found)} contracts — it says what it takes and gives in one")
+    return found[0].bound(document) if found else None
+
+
+def contract_of(document: Any, graph: str = "the graph") -> GraphContract:
+    """:func:`contract_in` for a graph that must have one.
+
+    Raises:
+        ContractError: as :func:`contract_in`, and for a graph with no contract.
+    """
+    found = contract_in(document, graph)
+    if found is None:
+        raise ContractError(f"{graph}: the graph has no GraphContract — it does not say what it takes and gives")
+    return found
 
 
 # =======================================================================================

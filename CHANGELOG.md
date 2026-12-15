@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **A graph says what it takes and what it gives.** A `GraphContract` is written as two blocks: `takes` (a dataset, a
+  model, methods with their parameters, the box drawn on the open record) and `gives` (a dataset, or a plot, a label and
+  boxes). Types are written as in an algorithm (`Any`, `Optional[Boxes]`), and the graph's settings and box are listed
+  there instead of in an `app:` block. `contract_of(document)` finds a graph's contract. The older maps still work
+  ([docs/graph-contract.md](docs/graph-contract.md)).
+- **A record entry may be declared a plain type.** `RecordContract({"outlier": "bool"})` checks a `str`, `int`, `float` or
+  `bool`; before, only item types could be named.
 - **The wheel on PyPI tells a coding agent how to use recordstream.** It carries the README and the docs pages as an agent
   skill, at `recordstream/.agents/skills/recordstream/` in the installed package.
 - **An `Embedding` says which space it is in.** `Embedding(vector, space="resnet18:1f3a")` names the model the vector is
@@ -28,6 +35,8 @@ All notable changes to this project are documented here. The format follows
   folder holds, and where it holds none the source given reads the folder's own records.
 
 ### Changed
+- **A key at the top of a graph no longer reaches its contract.** A flow's own `outputs: verdict` was handed to a
+  `GraphContract` that wrote no `outputs` of its own, and the graph did not load.
 - **An algorithm is written as a typed function.** Settings are fields (`percentile: float = 25.0`), inputs the arguments
   of `compute`, outputs its return value, named by `@returns(...)` above it: `@returns("total")` over `-> float`, or
   `@returns("floor", "level")` over `-> Tuple[float, float]` with the values returned as a tuple. A single item needs no

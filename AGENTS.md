@@ -19,7 +19,7 @@ A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record m
 
 | area | modules (`recordstream/`) |
 |---|---|
-| data model | `items.py`, `io.py` (the codec), `dispatch.py`, `transform.py` (`Transform`, `Pipeline`), `algorithm.py`, `matching.py` (which entry an input reads), `frames.py`, `quantity.py`, `exceptions.py`, `_compat.py` |
+| data model | `items.py`, `io.py` (the codec), `dispatch.py`, `transform.py` (`Transform`, `Pipeline`), `algorithm.py`, `matching.py` (which entry an input reads), `sides.py` (what a contract `takes` and `gives`), `frames.py`, `quantity.py`, `exceptions.py`, `_compat.py` |
 | engine | `core/` (`families` → `mapstyle` → `wrappers` → `stream`), `flow/` (`steps` → `parse` → `execute` → `graph`; `subgraph`, `trace`, `picture`; a graph's settings file: `settings`, `yamltext`, `classes`; its model and edits: `document`; a graph on one record: `session`), `compute.py` (kernels, backends, tracks) |
 | ops | `ops/`: `numpy`, `image`, `torch`, `target`, `structure`, `formula`, `formats` (`ReadFile`), `contract`, `predict`, `sink`, `debug`, `crop` (`RandomCropDetection`), `flip` (`FlipDetection`), `keep_where` (`KeepWhere`), `augmentations` (the albumentations transforms registered as augmentation steps); composing: `configure`, `enable`, `random_apply`, `parallel`, `derive` |
 | sources | `sources/`: `base`, `huggingface`, `files`, `selection`, `grouped`, `split`, `range`, `concat`, `config`, `difference`, `draw`, `filter`, `where`, `interleaved`, `random_order`, `ordered`, `repeat`, `identified`, `picked`, `piece` (`PieceSource`), `selected`, `tagged`, `example` (`ExamplePicture`); `draws.py`; `formats.py` (the file-format registry) |
@@ -54,7 +54,7 @@ Each is a record of `docs/architecture.md`, by number.
 - Sources: §13 dataset identity · §17 a format answers from metadata · §74 a format's optional parts are protocols ·
   §18 view sources forward a key-restricted walk · §19 cheap chains and twins · §61 `FilterSource`, a walk over a twin · §68 `WhereSource`, conditions combined · §75 `InterleavedSource`, classes taking turns · §77 an order is a view, a kept one a file of ids · §79 links of a chain, a split by name · §24 draws · §29 `Quantity` · §31
   `DifferenceSource` · §33 `FileSelection` · §34 grouped files · §26, §27, §63 a graph root's record entries, optional
-  slots and view.
+  slots and view · §81 a contract is two blocks that hold names.
 - Ids, parts, stores: §35 record ids · §41 a file under a named root · §40 a box's id · §47 `box_of` · §48 parts
   · §36 `DerivedStore` · §69 `SelectedRecordsSink`, a run that keeps records writes their ids · §43 a kept value is on disk when put · §45 `MadeFrom` · §49 tags.
 - Runnables: §7 `@entrypoint` is the dispatch table · §8a the autograd flag · §28 a dataset run on workers · §32
@@ -385,6 +385,10 @@ Each is a record of `docs/architecture.md`, by number.
   The view a graph's records are drawn by is a slot of kind `View`, declared `optional` (§63): the host hands it to
   `views_of` as `own`, whose order is the host's answer where it wires none or it draws no record. A drawing view's
   card offers a `View` (`View.sockets`); the contract takes no view setting of its own.
+- **A contract is written as `takes` / `gives` (§81, `sides.py`, `tests/test_graph_sides.py`):** the blocks hold names,
+  never a `!ref:` or an object. A graph's contract is found by `contract_of` / `contract_in`, never by a loop of a
+  reader's own, and fed by `with_stream`. The maps are worked out by `contract_maps` alone. An axis word of a domain is
+  registered (`register_axis`), never named here.
 - Fork safety: `ensure_materialized` reads one whole record in the parent (`len()` is not enough);
   `prepare_record_dataset` composes it with `ensure_record_dataset` (`tests/test_record_source.py`).
 

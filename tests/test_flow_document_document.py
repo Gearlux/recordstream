@@ -364,9 +364,8 @@ outputs: mask
 """
 
 # The same flow rooted in a contract: the host's record is declared, so the chain can be REFUSED by name.
-# The root is APPENDED after the flow, the shape that builds: placed before it, the flow's own top-level
-# ``outputs: mask`` line is a GraphContract parameter too and confluid gives it to the contract (the
-# document is resolved in order, last spec wins) — CONTRACT_FIRST_TEXT below is that shape.
+# The root stands after the flow; CONTRACT_FIRST_TEXT below has it before, where the flow's own top-level
+# ``outputs: mask`` line once reached the contract's parameter of that name.
 _CONTRACT_ROOT = """\
 contract: !class:recordstream.ops.contract.GraphContract
   name: doc view
@@ -400,8 +399,10 @@ outputs: mask
     + _CONTRACT_ROOT
 )
 
-# The shape that does NOT build (measured 2026-09-28 on a shipped pane).
+# The shape that did not build (measured 2026-09-28 on a shipped pane) until the contract took no bare key.
 CONTRACT_FIRST_TEXT = _CONTRACT_ROOT + CONTRACT_FLOW_TEXT[: -len(_CONTRACT_ROOT)]
+# A shape that derives and does NOT build: a word where the contract's own map belongs.
+WORD_FOR_A_MAP_TEXT = CONTRACT_FIRST_TEXT.replace("  outputs: {}\n", "  outputs: mask\n")
 
 # A graph whose `app:` block names one parameter as its SETTING — a pane's shape; three comment lines.
 SETTINGS_TEXT = f"""\
@@ -878,17 +879,20 @@ class TestProblems:
         assert problems[0].loc == f"{path}:{_line_of(text, 'DocNeedsSpectrogram')}:9"
 
     def test_a_document_that_derives_but_does_not_build_is_one_located_problem(self, tmp_path: Path) -> None:
-        """The contract placed BEFORE the flow derives (the document stage keeps the markers) but does not
-        BUILD: the flow's own ``outputs: mask`` is a GraphContract parameter too, so the contract is handed
-        a string where a mapping belongs. Measured before the fix: ``check()`` answered ``[]`` for a
-        document every consumer refuses to load. CON: the same root appended after the flow builds, and
-        ``test_check_never_raises_and_passes_a_sound_graph`` pins that ``check()`` stays ``[]`` for it."""
-        path = _write(tmp_path, CONTRACT_FIRST_TEXT)
+        """A contract whose ``outputs`` is a word derives (the document stage keeps the markers) but does not
+        BUILD: it is handed a string where a mapping belongs. Measured before the fix: ``check()`` answered ``[]``
+        for a document every consumer refuses to load. CON: ``test_check_never_raises_and_passes_a_sound_graph``
+        pins that ``check()`` stays ``[]`` for one that builds."""
+        path = _write(tmp_path, WORD_FOR_A_MAP_TEXT)
         problems = Graph.open(path).check()
         assert len(problems) == 1
         assert problems[0].message.startswith(f"{path}: does not build: ")
         assert "Failed to construct GraphContract" in problems[0].message
         assert problems[0].loc == f"{path}:1:11"
+
+    def test_a_contract_placed_before_the_flow_builds(self, tmp_path: Path) -> None:
+        """The flow's own ``outputs: mask`` is no map of the contract, wherever the contract stands."""
+        assert Graph.open(_write(tmp_path, CONTRACT_FIRST_TEXT)).check() == []
 
     def test_a_syntax_error_in_an_included_file_is_located_in_that_file(self, tmp_path: Path) -> None:
         """Measured 2026-09-30: ``loc`` was ``…/graph.yaml:3:7`` — the GRAPH file with the steps file's line
@@ -967,7 +971,7 @@ class TestAFolderWithASpaceKeepsTheLine:
 
     @pytest.mark.parametrize("folder", SPACED)
     def test_a_build_error(self, tmp_path: Path, folder: str) -> None:
-        path = _write(tmp_path / folder, CONTRACT_FIRST_TEXT, "demo.yaml")
+        path = _write(tmp_path / folder, WORD_FOR_A_MAP_TEXT, "demo.yaml")
         [problem] = Graph.open(path).check()
         assert problem.message.startswith(f"{path}: does not build: ConstructionError: Failed to construct ")
         assert problem.loc == f"{path}:1:11"

@@ -1066,7 +1066,7 @@ def _describe_contract(kwargs: Dict[str, Any]) -> _Description:
         for entry, kind in maybe_records.items()
     ]
     inputs += [Socket(str(slot), _slot_kind(kind)) for slot, kind in declared_optional.items()]
-    params = _params(GraphContract, kwargs, {"delivered"})
+    params = _params(GraphContract, kwargs, {"delivered", "takes", "gives"})
     delivered: Dict[str, Any] = raw_delivered if isinstance(raw_delivered, dict) else {}
     for slot, value in delivered.items():
         if value is not None and not _holds_fluid(value):
@@ -2575,9 +2575,8 @@ def derive(
         _handed_by_name(derivation.model, doc, entry, loaded, scopes, path, texts)
     if not derivation.model.problems:
         # The document stage keeps the markers, so it can derive a document that does not BUILD — a
-        # top-level key handed to a same-named constructor parameter, measured 2026-09-28 on a contract
-        # placed before a flow whose ``outputs:`` line the contract then received. Only when deriving
-        # found nothing, so one defect is one message.
+        # top-level key handed to a same-named constructor parameter, a value its class refuses. Only when
+        # deriving found nothing, so one defect is one message.
         try:
             _load_document(entry, loaded, build=True, scopes=scopes)
         except Exception as exc:  # noqa: BLE001 — every failure to build is reported as a problem

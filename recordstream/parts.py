@@ -86,15 +86,12 @@ def _chain(document: Any, graph: str, record: Record) -> List[Any]:
     """The ops of the stream a part graph's contract delivers, fed ``record`` and checked as the contract says —
     refused in words when it is no part graph."""
     from recordstream.core.stream import Stream
-    from recordstream.ops.contract import ContractError, GraphContract
+    from recordstream.ops.contract import ContractError, contract_of
 
-    roots = [document] if isinstance(document, GraphContract) else []
-    if isinstance(document, dict):
-        roots = [value for value in document.values() if isinstance(value, GraphContract)]
-    if len(roots) != 1:
-        found = "no GraphContract root" if not roots else f"{len(roots)} GraphContract roots"
-        raise PartError(f"{graph}: the graph has {found} — a part graph says what it delivers through one contract")
-    contract = roots[0]
+    try:
+        contract = contract_of(document, graph)
+    except ContractError as exc:
+        raise PartError(str(exc)) from exc
     slot = next((name for name, kind in contract.outputs.items() if kind == "Stream"), "")
     delivered = contract.delivered.get(slot) if slot else None
     if not isinstance(delivered, Stream):
@@ -105,14 +102,7 @@ def _chain(document: Any, graph: str, record: Record) -> List[Any]:
         raise PartError(
             f"{graph}: its Stream has a source of its own — a part graph is handed the one record it takes apart"
         )
-    fed = GraphContract(
-        name=contract.name,
-        inputs=contract.inputs,
-        outputs=contract.outputs,
-        records=contract.records,
-        optional=contract.optional,
-        delivered={**contract.delivered, slot: Stream(source=[record], ops=list(delivered.ops or []))},
-    )
+    fed = contract.with_stream(Stream(source=[record], ops=list(delivered.ops or [])))
     try:
         return list(fed.stream().ops or [])
     except ContractError as exc:

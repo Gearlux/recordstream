@@ -262,6 +262,7 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | a graph renamed together with its settings file | `included_renamed` points its include line at the new name | none: nothing in the crate copies or renames a graph |
 | a pane over one box (`flow/box.py`) | `box_fill` and `fill`, and `over_box` growing the band until the run names something | `box_fill` and `fill` (`boxfill.rs`), the nodes handed over as `BoxNode`s; nothing grows a box, the `grow` block is read only |
 | a graph's edits | also the editor's: `convert_to_subgraph`, copy and paste, `extract_steps` / `include_steps` / `insert_steps`, the several-at-once `move_members` / `remove_steps`, `replace_text`, `reset_settings`, `set_settings`, `set_map`, `set_slot` | the eight the graph tools serve |
+| a contract written as `takes` / `gives`, a record entry of a plain type (`bool`) | read, its names looked up by `contract_of`; its settings and its box are the graph's | none yet: the crate reads the maps alone |
 | a contract's classes | `RecordContract` runs as an op; `ClassNamesOutput`, `ClassNamesScan`, `WiredEntries`, `flag_producers` | none: a contract is read and checked, never built or run |
 | a `Stream`'s methods | `batch`, `joint`, `project`, `parallel`, `to_sink`, `from_source`, `from_ops_yaml`, `iter_noting`, `len` and an index | none: a `Stream` is a graph file's ops and source, run one record at a time |
 | a trace read by a program | `Tracer.report`, `Tracer.snapshot` | `to_json` |

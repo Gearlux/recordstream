@@ -13,7 +13,91 @@ both of them call.
 `GraphContract` states what a whole GRAPH hands back. The two meet in `records`: the graph
 contract appends a `RecordContract` as the delivered stream's last op.
 
-## What a contract declares
+## Two blocks: `takes` and `gives`
+
+A contract says what a person picks or does in the app (`takes`) and what the app shows or keeps (`gives`):
+
+```yaml
+scores: !class:curaitor.ops.FlagOutliers {method: iforest, contamination: 0.1}
+stream: !class:recordstream.core.stream.Stream
+  ops:
+    - !ref:scores
+contract: !class:recordstream.ops.contract.GraphContract
+  name: outliers of a dataset
+  takes:
+    dataset:
+      record: {embedding: Embedding}
+    methods:
+      outliers: {pick: FlagOutliers.method, parameters: [FlagOutliers.contamination]}
+  gives:
+    dataset:
+      from: stream
+      record:
+        outlier: bool
+        outlier_score: float
+        projection: Optional[Any]
+```
+
+A type is written as in an algorithm's `compute`: an item type (`Image`), a plain type (`str`, `int`, `float`,
+`bool`), `Any`, or `Optional[…]` of one for an entry a record may lack. Write an `Optional[…]` on a line of its own:
+inside `{…}` YAML reads its brackets as a list.
+
+| `takes` | meaning | example |
+| --- | --- | --- |
+| `dataset` | the records the app hands in: what each carries, the parts it must have, and the key its folder is put in | `{to: dataset_dir, parts: [train, val], record: {image: Image, target: Boxes}}` |
+| `datasets` | several, by name | `{candidate: {}, reference: {}}` |
+| `record` | the one open record, entry by entry | `{input: Image, annotations: Boxes}` |
+| `model` | the parameter that holds the model | `ExtractImageEmbedding.model_name` |
+| `methods` | each choice of method: what picks it, and the parameters that go with it | `{map: {pick: ProjectEmbeddings.method}}` |
+| `parameters` | what else a person sets | `[batch_size, FindSimilarRecords.k]` |
+| `selection` | the box drawn on the record: the two parameters each axis fills, how it `grow`s, the `range` read when nothing is drawn | `{y: [top, bottom], grow: {step: 0.05, max: 0.25, stop: cell.refused}}` |
+| `values` | anything else the app hands in, by kind | `{files: "List[str]"}` |
+
+| `gives` | meaning | example |
+| --- | --- | --- |
+| `dataset` | the stream handed back, and what each record carries; `{type: Label, from: class}` for an entry kept under another name | `{from: stream, record: {image: Image}}` |
+| `record` | what the one record carries when the graph is done | `{psd: Any}` |
+| `plot` | the entry that is the plot, or a list of them | `psd` |
+| `label` | the path, in the record, of the label the graph found | `cell.annotation.label` |
+| `boxes` | entries that are boxes the graph found | `{found: Boxes}` |
+| `classes` | the class names: what declares them, or the names | `data`, `[cat, dog]` |
+| `view` | the [drawing view](views.md); the app has its own when there is none | `drawing` |
+| `sink` | the sink | `kept` |
+| `model`, `metrics` | the file a training keeps its model in, and what it measures | `checkpoints/model.safetensors`, `[val/map_50]` |
+
+A graph gives a `dataset`, or answers one record (`record`, `plot`, `label`, `boxes`); never both.
+
+**What a person sets is listed here, not in an `app:` block.** The model, the methods and the parameters are the
+graph's [settings](settings.md), in that order: `<node or Class>.<parameter>`, or the bare key of a value at the top
+of the graph. The `selection` is its box ([`Pane`](architecture.md), `flow/box.py`). A graph that also lists them
+under `app: inputs` or `app: box` is told so.
+
+**An axis of a selection** is `y` or `x`. A domain package may register a word for one,
+`recordstream.sides.register_axis("time", "y")`, as it registers its item types.
+
+**Names, never references.** `from: stream` names the object at the top of the graph called `stream`. With
+`from: !ref:stream` confluid would hold that object inside the block and hand it the block's other keys: a stage with
+a parameter `model` would be given the contract's `model`. One function finds a graph's contract and looks the names
+up:
+
+```python
+from recordstream.ops.contract import contract_in, contract_of
+
+contract = contract_of(confluid.load(text), "outliers")     # refused when the graph has none, or two
+contract.taken.methods["outliers"].pick                      # 'FlagOutliers.method'
+contract.given.record.types                                  # {'outlier': 'bool', 'outlier_score': 'float', 'projection': '*'}
+fed = contract.with_stream(Stream(source=records, ops=contract.delivered["stream"].ops))
+for record in fed.stream(): ...                              # each checked for what the contract gives
+```
+
+`contract_in` answers `None` for a graph without one.
+
+## The older form: maps
+
+A contract may instead be written as the maps below, which is how a contract of two blocks is read too: `inputs`,
+`outputs`, `records`, … are worked out from the blocks, so a program asks the same attributes of either. One contract
+is written one way; a map beside the blocks that says something else is refused. The rest of this page describes the
+maps.
 
 | key | meaning | example |
 | --- | --- | --- |
@@ -265,6 +349,17 @@ naming the parameter and the object; with nothing delivered yet (the editor's dr
 there is no object to collide with, so the check bites when the graph is applied.
 
 ## Refusals
+
+A block that cannot be read is refused where the contract is built, naming the place and what may stand there:
+
+| you did | it says |
+| --- | --- |
+| misspelled a key | `g: takes has no 'data' — it may say: dataset, datasets, record, model, methods, parameters, selection, values` |
+| wrote `"*"` | `g: takes: record: input is '*' — any type is written Any` |
+| named an object the graph does not hold | `g: gives stream is read from 'strem', which is nothing at the top of the graph (it holds: scores, stream)` |
+| took the contract without `contract_of` | `g: gives stream is read from 'stream', which was not looked up — take the contract with contract_of(document)` |
+| named a type nobody registered | `g: takes 'input' of type 'Imag', which is neither a plain type (str, bool, int, float), Any, nor a registered item type` |
+| gave a dataset and a plot | `g: gives has both dataset and plot — a graph gives one or the other` |
 
 Every refusal is a `ContractError` and names the graph first. They are checked in this order,
 so the first one a reader sees is the one to act on:

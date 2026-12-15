@@ -16,6 +16,11 @@ its centre each time, up to ``max``; the first run whose record holds something 
 the record) is the answer, a run whose record holds something true under ``refused`` is the answer at once, and a box
 nothing named in answers its as-drawn run. A box without a band is never grown.
 
+A graph whose contract is written as ``takes`` / ``gives`` (:mod:`recordstream.sides`) states the same there, and has
+no ``app: box``: ``takes: selection: {y: [start_s, stop_s], x: [f0_hz, f1_hz], grow: {step: 0.05, max: 0.25, stop:
+cell.refused}}``, the path of what names being its ``gives: label``. An axis may go by a word a domain registered
+(:func:`recordstream.sides.register_axis`).
+
 The names are the graph's: recordstream names no domain's parameter. Every caller asks the one :func:`over_box` — an
 app with its chain built and cached passes its own runner, a program that holds only the file opens a :class:`Pane`.
 """
@@ -29,6 +34,8 @@ from confluid.fluid import Fluid
 
 from recordstream.exceptions import RecordstreamError
 from recordstream.items import Record
+from recordstream.ops.contract import ContractError, GraphContract, contract_in
+from recordstream.sides import axis_words
 
 
 def flow_value(value: Any) -> Any:  # a built value, or a confluid Fluid a document nests
@@ -80,14 +87,39 @@ def _number(value: Any, what: str, where: str) -> float:
     return float(value)
 
 
+def _of_selection(contract: GraphContract, where: str) -> Optional[BoxFill]:
+    """The selection a contract takes, as a box's fill; ``None`` for one that takes none."""
+    selection = contract.taken.selection
+    if selection is None:
+        return None
+    try:
+        contract.check_declaration()
+    except ContractError as refused:
+        raise BoxError(f"{where}: {refused}") from refused
+    words = axis_words()
+    pairs = {words[word]: pair for word, pair in selection.axes.items()}
+    if selection.grow is None:
+        return BoxFill(pairs)
+    if not contract.given.label:
+        raise BoxError(f"{where}: the selection grows until the graph names something — say where under gives: label")
+    return BoxFill(pairs, Growth(selection.grow.step, selection.grow.max, contract.given.label, selection.grow.stop))
+
+
 def box_fill(document: Any, where: str) -> BoxFill:
-    """The ``app: box`` / ``app: grow`` of a built graph document; ``where`` names the graph in a refusal.
+    """The box a built graph document states — its contract's ``selection``, else its ``app: box`` / ``app: grow``;
+    ``where`` names the graph in a refusal.
 
     Raises:
-        BoxError: the graph states no box, or a block that is not as the module says.
+        BoxError: the graph states no box, states it twice, or in a block that is not as the module says.
     """
     app = document.get("app") if isinstance(document, Mapping) else None
     box = app.get("box") if isinstance(app, Mapping) else None
+    contract = _contract(document, where)
+    selected = _of_selection(contract, where) if contract is not None else None
+    if selected is not None and box is not None:
+        raise BoxError(f"{where}: the graph states its box twice, as app: box and as the selection its contract takes")
+    if selected is not None:
+        return selected
     if box is None:
         raise BoxError(f"{where}: the graph states no app: box — which of its parameters take the box's span")
     if not isinstance(box, Mapping) or not box:
@@ -115,6 +147,13 @@ def box_fill(document: Any, where: str) -> BoxFill:
             _number(grow.get("step"), "step", where), _number(grow.get("max"), "max", where), grow["named"], refused
         ),
     )
+
+
+def _contract(document: Any, where: str) -> Optional[GraphContract]:
+    try:
+        return contract_in(document, where)
+    except ContractError as refused:
+        raise BoxError(str(refused)) from refused
 
 
 def flow_nodes(ops: Iterable[Any]) -> List[Any]:
@@ -245,9 +284,9 @@ class Pane:
             self._steps, self._output = linear_steps(list(getattr(through, "ops", None) or []))
         self.ops = [step.op for step in self._steps if step.op is not None]
         self.nodes = flow_nodes(self.ops)
-        contract = built.get("contract") if isinstance(built, Mapping) else None
+        contract = _contract(built, str(self.graph))
         #: What the pane MAY deliver beside its answer, ``{entry: item type}`` — its contract's ``optional`` slots.
-        self.optional: Dict[str, str] = dict(getattr(flow_value(contract), "optional", None) or {})
+        self.optional: Dict[str, str] = dict(contract.optional) if contract is not None else {}
 
     def run(self, record: Record) -> Record:
         """One run of the chain over ``record``, with whatever box its nodes hold."""

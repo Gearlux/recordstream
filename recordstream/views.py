@@ -751,11 +751,13 @@ def describe_views(fields: Mapping[str, Field]) -> Dict[str, List[Dict[str, Any]
 
 def _plot_reads(graph: Path) -> Optional[str]:
     """The item type the plot graph ``graph`` reads, off its contract as written: the one input type of its one
-    ``GraphContract`` (``inputs: {input: Signal}`` → ``Signal``); ``None`` for a graph that reads more, holds no such
+    ``GraphContract`` (``takes: {record: {input: Signal}}``, or ``inputs: {input: Signal}`` → ``Signal``);
+    ``None`` for a graph that reads more, holds no such
     contract, or cannot be read — in the log. Nothing is built."""
     import confluid
 
     from recordstream.ops.contract import GraphContract
+    from recordstream.sides import ContractError, read_taken
     from recordstream.uri import target_class
 
     try:
@@ -766,6 +768,12 @@ def _plot_reads(graph: Path) -> Optional[str]:
     values = document.values() if isinstance(document, Mapping) else [document]
     contracts = [one for one in values if isinstance(one, confluid.Fluid) and target_class(one) is GraphContract]
     inputs = contracts[0].kwargs.get("inputs") if len(contracts) == 1 else None
+    if len(contracts) == 1 and contracts[0].kwargs.get("takes") is not None:
+        try:
+            inputs = read_taken(contracts[0].kwargs["takes"], str(graph)).inputs
+        except ContractError as exc:
+            logger.debug(f"plots_for: {exc}")
+            return None
     if not isinstance(inputs, Mapping) or len(inputs) != 1:
         logger.debug(f"plots_for: {graph} reads no one entry by one contract, so it plots none")
         return None

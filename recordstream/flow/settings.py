@@ -42,6 +42,7 @@ from pathlib import Path
 from typing import (
     Any,
     Dict,
+    Iterator,
     List,
     Literal,
     Mapping,
@@ -69,6 +70,7 @@ from recordstream.flow.steps import RESERVED_STEP_KEYS, SUBGRAPH_SEPARATOR
 from recordstream.flow.yamltext import YamlText, spell
 from recordstream.items import item_types
 from recordstream.ops.contract import GraphContract
+from recordstream.sides import split_parameter
 
 #: The suffix of a graph's settings file: ``view_bte.yaml`` → ``view_bte.settings.yaml``.
 SETTINGS_SUFFIX = ".settings.yaml"
@@ -118,10 +120,11 @@ class SettingField(NamedTuple):
     that declares it.
 
     Args:
-        node: The node's name.
+        node: The node's name; blank for a value at the top of the graph (``batch_size: 8``).
         param: The parameter (a range's two halves are one parameter).
-        key: Its key in the settings file — ``flow.<step>.op.<param>``, ``<key>.<param>`` or ``<Class>.<param>``.
-        loc: The ``file:line:col`` of the ``app:`` entry.
+        key: Its key in the settings file — ``flow.<step>.op.<param>``, ``<key>.<param>``, ``<Class>.<param>``, or a
+            top-level value's own key.
+        loc: The ``file:line:col`` of the entry that names it.
     """
 
     node: str
@@ -131,7 +134,7 @@ class SettingField(NamedTuple):
 
 
 class Declared(NamedTuple):
-    """A graph's settings, as its ``app:`` block declares them.
+    """A graph's settings, as its contract's ``takes`` block or its ``app:`` block declares them.
 
     Args:
         declared: Whether the graph has an ``app:`` block listing its inputs.
@@ -211,6 +214,65 @@ def _app_entry(entry: yaml.Node) -> Optional[Tuple[str, str]]:
     return str(first.value), str(second.value)
 
 
+class _Named(NamedTuple):
+    """One parameter a graph names as a setting, where it is written."""
+
+    loc: str
+    #: The node or the class; blank for a value at the top of the graph.
+    word: str
+    param: str
+    #: The entry as a refusal names it.
+    spelled: str
+    #: Whether a parameter that holds an object is passed over: a taken model may be one, and no form sets it.
+    may_be_object: bool = False
+
+
+def _is_contract(node: yaml.Node) -> bool:
+    """Whether a node of the text is a :class:`GraphContract`, in either of confluid's spellings."""
+    if not isinstance(node, yaml.MappingNode):
+        return False
+    target = YamlText.pair(node, "_target_")
+    spelled = [node.tag, target[1].value if target is not None and isinstance(target[1], yaml.ScalarNode) else ""]
+    return any(_short(str(one).rsplit(":", 1)[-1].split("(", 1)[0]) == GraphContract.__name__ for one in spelled)
+
+
+def _taken_node(root: Optional[yaml.Node]) -> Optional[yaml.MappingNode]:
+    """The ``takes`` block of the contract the text holds; ``None`` without one."""
+    if not isinstance(root, yaml.MappingNode):
+        return None
+    for node in [root, *(value for _key, value in root.value)]:
+        found = YamlText.pair(node, "takes") if _is_contract(node) and isinstance(node, yaml.MappingNode) else None
+        if found is not None and isinstance(found[1], yaml.MappingNode):
+            return found[1]
+    return None
+
+
+def _taken_settings(takes: yaml.MappingNode, file: Path) -> List[_Named]:
+    """What a ``takes`` block names for a person to set, in the order a form shows it: the model, each method with its
+    parameters, then the parameters. What is no name is left out: the contract itself refuses it, in its own words."""
+    found: List[_Named] = []
+
+    def take(node: Optional[yaml.Node], may_be_object: bool = False) -> None:
+        if isinstance(node, yaml.SequenceNode):
+            for one in node.value:
+                take(one)
+        elif isinstance(node, yaml.ScalarNode) and node.value:
+            word, param = split_parameter(str(node.value))
+            found.append(_Named(_at(file, node), word, param, str(node.value), may_be_object))
+
+    def held(node: yaml.Node, key: str) -> Optional[yaml.Node]:
+        pair = YamlText.pair(node, key) if isinstance(node, yaml.MappingNode) else None
+        return pair[1] if pair is not None else None
+
+    take(held(takes, "model"), True)
+    methods = held(takes, "methods")
+    for _name, method in methods.value if isinstance(methods, yaml.MappingNode) else ():
+        take(held(method, "pick"))
+        take(held(method, "parameters"))
+    take(held(takes, "parameters"))
+    return found
+
+
 def graph_mode(text: str, file: Path) -> Tuple[GraphMode, Optional[Tuple[str, str]]]:
     """What the graph ``text`` lets a person change — its ``app: {graph: …}`` word, ``editable`` without one — and the
     located problem of a word that is not a :data:`GraphMode` (the graph is then ``editable``)."""
@@ -241,6 +303,10 @@ def declared_settings(text: str, file: Path, nodes: Sequence[SettingNode], *, ga
     node's alone and that name holds no dot — else the node is :attr:`Declared.unaddressable`. An entry that is not a
     pair, names the gate a branch sets (``gate``), a word that is both a named node and a class, no node, or no
     parameter of its node or class is a located problem in words.
+
+    A graph whose contract is written as ``takes`` / ``gives`` names them there and has no ``app.inputs``: its
+    ``model``, each method's ``pick`` and ``parameters``, and ``parameters``, in that order, each ``<node or
+    Class>.<param>`` or a bare key at the top of the graph. A model that is an object of the graph is no field.
     """
     mode, mode_problem = graph_mode(text, file)
     problems: List[Tuple[str, str]] = [mode_problem] if mode_problem is not None else []
@@ -250,8 +316,17 @@ def declared_settings(text: str, file: Path, nodes: Sequence[SettingNode], *, ga
         root = yaml_text.root
     except yaml.YAMLError:
         return Declared(False, mode, (), {}, tuple(problems))
-    if not isinstance(inputs, yaml.SequenceNode):
+    takes = _taken_node(root)
+    taken = _taken_settings(takes, file) if takes is not None else []
+    if not isinstance(inputs, yaml.SequenceNode) and not taken:
         return Declared(False, mode, (), {}, tuple(problems))
+    listed_entries = inputs.value if isinstance(inputs, yaml.SequenceNode) else []
+    if taken and listed_entries and inputs is not None:
+        loc = _at(file, inputs)
+        problems.append(
+            (f"{loc}: the graph lists its settings twice, as app: inputs and in what its contract takes", loc)
+        )
+        listed_entries = []
     # The drawing names a top-level object by its key — a plain name; a nested one or a list member by a path.
     top: Set[str] = set(YamlText.keys(root)) if isinstance(root, yaml.MappingNode) else set()
     flow = yaml_text.path(_FLOW)
@@ -288,24 +363,38 @@ def declared_settings(text: str, file: Path, nodes: Sequence[SettingNode], *, ga
     known_names = f"its named nodes are: {', '.join(sorted(named_nodes)) or 'none'}; its classes are: {classes}"
     fields: List[SettingField] = []
     unaddressable: Dict[Tuple[str, str], str] = {}
-    for entry in inputs.value:
-        loc = _at(file, entry)
-        pair = _app_entry(entry)
-        if pair is None:
-            problems.append((f"{loc}: an app input is a [node, param] or [Class, param] pair", loc))
-            continue
-        word, param = pair
-        spelled = f"[{word}, {param}]"
+
+    def named_settings() -> Iterator[_Named]:  # read one by one, so the problems stand in the block's order
+        yield from taken
+        for entry in listed_entries:
+            loc = _at(file, entry)
+            pair = _app_entry(entry)
+            if pair is None:
+                problems.append((f"{loc}: an app input is a [node, param] or [Class, param] pair", loc))
+                continue
+            yield _Named(loc, *pair, f"[{pair[0]}, {pair[1]}]")
+
+    what = "parameter" if taken else "app input"
+    for loc, word, param, spelled, may_be_object in named_settings():
         if param == gate:
             problems.append(
-                (f"{loc}: the app input {spelled} is the gate a branch sets, not a setting — it is never a field", loc)
+                (f"{loc}: the {what} {spelled} is the gate a branch sets, not a setting — it is never a field", loc)
             )
+            continue
+        if not word:  # a value at the top of the graph: ``batch_size``, set by its own key
+            is_object = any(node.name == param for node in classed)
+            if param not in top:
+                problems.append((f"{loc}: the {what} {spelled} is nothing at the top of this graph", loc))
+            elif is_object and not may_be_object:
+                problems.append((f"{loc}: the {what} {spelled} is an object of this graph, not a value", loc))
+            elif not is_object and not any(field.key == param for field in fields):
+                fields.append(SettingField("", param, param, loc))
             continue
         matched = [node for node in classed if word in (node.class_path, _short(node.class_path))]
         if word in named_nodes and matched:
             problems.append(
                 (
-                    f"{loc}: the app input {spelled} names both the node {word} and the class {word} — give the "
+                    f"{loc}: the {what} {spelled} names both the node {word} and the class {word} — give the "
                     "node another name",
                     loc,
                 )
@@ -314,15 +403,17 @@ def declared_settings(text: str, file: Path, nodes: Sequence[SettingNode], *, ga
         if word in named_nodes:
             matched = [named_nodes[word]]
         if not matched:
-            problems.append((f"{loc}: the app input {spelled} names no node of this graph ({known_names})", loc))
+            problems.append((f"{loc}: the {what} {spelled} names no node of this graph ({known_names})", loc))
             continue
         known = matched[0].params
         field_param = _field_param(param, known)
+        if field_param is None and may_be_object and param in _parameters(matched[0].class_path):
+            continue
         if field_param is None:
             listed = ", ".join(sorted(known)) or "none"
             problems.append(
                 (
-                    f"{loc}: the app input {spelled} names no parameter of {word} (its parameters are: {listed})",
+                    f"{loc}: the {what} {spelled} names no parameter of {word} (its parameters are: {listed})",
                     loc,
                 )
             )
@@ -353,7 +444,18 @@ def declared_settings(text: str, file: Path, nodes: Sequence[SettingNode], *, ga
                 continue
             fields.append(SettingField(node.name, field_param, f"{head}.{field_param}", loc))
         if shared:
-            problems.append((f"{loc}: the app input {spelled} names {shared[0]}", loc))
+            problems.append((f"{loc}: the {what} {spelled} names {shared[0]}", loc))
+    for field in [one for one in fields if not one.node]:
+        sharing = [one.key for one in fields if one.node and one.param == field.param]
+        if sharing:  # its line would be read as that node's bare one
+            problems.append(
+                (
+                    f"{field.loc}: the parameter {field.key} is a value at the top of the graph and {sharing[0]} a "
+                    f"parameter of the same name — a line {field.key}: could mean either, so name only one",
+                    field.loc,
+                )
+            )
+            fields.remove(field)
     # A parameter ONE node of the whole drawing has may be written bare: confluid broadcasts a bare key to every node
     # with that parameter, so the bare line is exact only then; shared by two or more, the full keys are the spelling.
     carriers: Dict[str, List[SettingNode]] = {}
@@ -363,7 +465,7 @@ def declared_settings(text: str, file: Path, nodes: Sequence[SettingNode], *, ga
     bare: Dict[str, str] = {}
     ambiguous: Dict[str, str] = {}
     for param, holders in carriers.items():
-        keyed = [field for field in fields if field.param == param]
+        keyed = [field for field in fields if field.param == param and field.node]
         named = [node for node in holders if (node.name, param) in unaddressable]
         if not keyed and not named:
             continue  # no app: entry names it: not a setting, bare or not
@@ -419,7 +521,7 @@ def read_settings(
             )
         ]
     by_key = {field.key: field for field in declared.fields}
-    owners = {field.key.rsplit(".", 1)[0] for field in declared.fields}
+    owners = {field.key.rsplit(".", 1)[0] for field in declared.fields if field.node}
     shared = {why.split(" ", 1)[0]: why for why in declared.unaddressable.values()}
     listed = ", ".join(sorted(by_key)) if by_key else "none — it has no app: block naming any"
     if declared.bare:
@@ -469,14 +571,14 @@ def set_setting(text: str, field: SettingField, value: Any) -> str:  # value: a 
     one line, or as a param of its owner's block), else appended as a line of its own. Every other line — comments
     included — stays as it was."""
     spelled = spell(value)
-    owner, param = field.key.rsplit(".", 1)
+    owner, param = split_parameter(field.key)  # no owner: a value at the top of the graph, set by its own line
     yaml_text = YamlText(text)
     root = yaml_text.root if text.strip() else None
     if isinstance(root, yaml.MappingNode):
         found = YamlText.pair(root, field.key) or YamlText.pair(root, field.param)  # its full line, or its bare one
         if found is not None:
             return yaml_text.apply([yaml_text.replace_value_edit(found[0], found[1], spelled)])
-        block = YamlText.pair(root, owner)
+        block = YamlText.pair(root, owner) if owner else None
         if block is not None and isinstance(block[1], yaml.MappingNode) and not block[1].flow_style:
             inner = YamlText.pair(block[1], param)
             if inner is not None:
@@ -723,6 +825,12 @@ def _typed_params(cls: type, kwargs: Mapping[str, Any], wired: Sequence[str] = (
     return tuple(found)
 
 
+def _parameters(class_path: str) -> Tuple[str, ...]:
+    """Every constructor parameter of the class at ``class_path``, wired ones too; none when it cannot be found."""
+    cls = resolve_target(class_path)
+    return tuple(parameter.name for parameter in _signature(cls)) if cls is not None else ()
+
+
 class _Nodes:
     """One level of a graph's nodes — the document's top, or the inside of one subgraph (``prefix``: ``prep/``)."""
 
@@ -751,7 +859,7 @@ class _Nodes:
             return
         class_path = f"{cls.__module__}.{cls.__qualname__}"
         if issubclass(cls, GraphContract):
-            params = list(_typed_params(GraphContract, kwargs, ("delivered",)))
+            params = list(_typed_params(GraphContract, kwargs, ("delivered", "takes", "gives")))
             delivered = kwargs.get("delivered")
             for slot, value in delivered.items() if isinstance(delivered, dict) else ():
                 # a slot delivered by a value written in place (``classes: [cat, dog]``) is set there

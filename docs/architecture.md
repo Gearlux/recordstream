@@ -4451,3 +4451,31 @@ to the model in one call, so the picture's size sets the memory.
 
 **What you may change.** The merge rule, with the numbers above measured again. Not: a second copy of it in a package
 that predicts. Pins: `tests/test_sliding.py`.
+
+## 81. A contract is two blocks that hold names (`recordstream.sides`, `GraphContract(takes=, gives=)`)
+
+**Context.** A contract was seven flat maps, half of them empty in most graphs, and said "records in, a stream out".
+What a person picks in the app — the method, its parameters, the box drawn on the record — stood apart from it in an
+`app:` block, and a training said what it needs in comments. Nobody could read off a graph what it needs.
+
+**Decision.** A contract is written as `takes` (a dataset, a model, methods, parameters, a selection) and `gives` (a
+dataset, or a record, a plot, a label, boxes). `sides.py` reads the two blocks into `Taken` and `Given`; the maps every
+reader asks are worked out from them (`contract_maps`), so an app reads either form the same way while graphs are
+converted.
+
+The blocks hold NAMES. Measured 2026-12-15: with `from: !ref:scores` inside `gives`, confluid handed the block's
+`model` and `plot` to the object, when the contract stood before it or the object was built in place. Marking the
+contract `broadcast=False` or its parameters `NoBroadcast` changed nothing: the keys reach the object held, not the
+contract. `contract_of` finds the contract by class and looks the names up in the built document, on a copy.
+
+The contract's own parameters are `NoBroadcast`: a flow's top-level `outputs: verdict` was handed to a contract that
+wrote no `outputs`, which is why so many graphs write `outputs: {}`.
+
+Rejected: one word per axis here (`time`, `frequency`) — a table has neither; a domain registers its words
+(`register_axis`). Rejected: a second class — every reader asks `isinstance(…, GraphContract)`.
+
+**Consequences.** A dumped contract lists its worked-out maps beside the blocks; they are accepted when they say the
+same. The Rust crate reads the maps alone ([rust.md](rust.md#where-it-differs-from-python)).
+
+**What you may change.** A new section, read in `sides.py` and worked out in `contract_maps`. Not: an object or a
+`!ref:` inside a block. Pins: `tests/test_graph_sides.py`.
