@@ -58,11 +58,16 @@ feature map pooled over a box, scores turned into classes. A model package's sta
 ```python
 from recordstream import Embedding, FeatureMap, Logits, Probabilities
 
-Embedding(vector)                                    # one dimension: the record's place in a model's space
+Embedding(vector, space="resnet18:1f3a")             # one dimension: the record's place in a model's space
 FeatureMap(planes_chw, stride=32)                    # planes first; one cell spans 32 pixels of the network's input
 Logits(scores, classes=["cat", "dog"])               # a score per class, before probabilities
 Probabilities(p, classes=["cat", "dog"])             # a probability per class, each 0..1
 ```
+
+`Embedding.space` names the space the vector is in, as whatever made it states it. Two embeddings can be compared only
+when their spaces are the same: vectors of two models may have the same length and still have no distance between them.
+An embedding made without one has `space=None`, not stated. `ModelPredict` leaves it unstated, since a network does not
+say which weights it holds; what knows the model fills it in.
 
 `Label` / `MultiLabel` hold either class **names** or already-encoded **ids** — `.is_encoded`
 (built on the free function `is_class_id`) is the single rule that decides which, and

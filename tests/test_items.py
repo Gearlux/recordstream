@@ -105,7 +105,7 @@ class TestWhatAModelGivesHasATypeOfItsOwn:
         planes = FeatureMap(np.zeros((8, 7, 7), dtype=np.float32), stride=32)
         scores = Logits(np.array([2.0, -1.0, 0.5]), classes=["cat", "dog", "bird"])
         kept: List[NDArrayItem] = [
-            Embedding(np.arange(4, dtype=np.float32)),
+            Embedding(np.arange(4, dtype=np.float32), space="encoder:1f3a"),
             planes,
             scores,
             Probabilities(np.array([0.7, 0.1, 0.2]), classes=["cat", "dog", "bird"]),
@@ -117,6 +117,15 @@ class TestWhatAModelGivesHasATypeOfItsOwn:
                 name: getattr(item, name) for name in type(item)._item_attrs
             }
         assert planes.stride == 32 and scores.classes == ["cat", "dog", "bird"]
+
+    def test_an_embedding_keeps_its_space_through_numpy_and_pickle(self) -> None:
+        vector = Embedding(np.arange(4, dtype=np.float32), space="encoder:1f3a")
+        rows = Embedding(np.zeros((3, 4)), space="encoder:1f3a")
+        assert {getattr(kept, "space") for kept in (vector[:2], vector * 2, rows[1])} == {"encoder:1f3a"}
+        assert pickle.loads(pickle.dumps(vector)).space == "encoder:1f3a"
+
+    def test_an_embedding_of_no_stated_space_says_none(self) -> None:
+        assert Embedding(np.zeros(3)).space is None
 
     def test_a_feature_map_of_unknown_stride_and_scores_of_no_named_classes_say_none(self) -> None:
         assert FeatureMap(np.zeros((2, 3, 3))).stride is None

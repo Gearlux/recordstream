@@ -274,6 +274,8 @@ Each is a record of `docs/architecture.md`, by number.
   model's step is part of everything that step writes (`::TestCutScoresKeepsTheBoxesThatScoreEnough`).
 - What a model gives at a stage is an array item (`Embedding`, `FeatureMap`, `Logits`, `Probabilities`);
   `kind="embedding"` writes one vector per record, never a flatten of a feature map (`tests/test_items.py`).
+- **Only what knows the model states an `Embedding`'s `space`**: `None` is "not stated", never a
+  guess (`tests/test_items.py::TestWhatAModelGivesHasATypeOfItsOwn`).
 - **Model boundary (§8b):** the `outputs` contracts are generic in the array type; detection has no builder;
   `RestorationOutput` is the one key `image`, with no `residual` key and no clamping in the builder.
   `DataSink.write(record)` and `PredictionsSink.write(prediction, metadata)` stay two protocols (`TASKS.md`).

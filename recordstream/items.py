@@ -214,7 +214,16 @@ class Mask(NDArrayItem):
 # says how it is read — a vector placed in a space, a feature map pooled over a box, scores turned into classes.
 @register_item
 class Embedding(NDArrayItem):
-    """A record's vector in a model's space: one dimension, the record's place in that space."""
+    """A record's vector in a model's space: one dimension, the record's place in that space.
+
+    Attributes:
+        space: The name of that space, stated by what made the vector: the model and where in it the vector is read.
+            Two vectors have a distance between them only in ONE space, and their length does not tell the spaces of
+            two models apart. Compare names for equality, nothing else is read from one; ``None``: not stated.
+    """
+
+    _item_attrs: Tuple[str, ...] = ("space",)
+    space: Optional[str] = None
 
 
 @register_item

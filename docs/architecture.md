@@ -3142,7 +3142,8 @@ another preprocessing.
   writes the model's own `last_frames()` into the record's frames (§37) and never works a mapping out from sizes.
 - What a model gives at a stage has a type of its own (`Embedding`, `FeatureMap`, `Logits`, `Probabilities`);
   `kind="embedding"` writes one vector per record and refuses any other shape in words — never a flatten of a
-  feature map.
+  feature map. An `Embedding` names its `space`, because vectors of two models can be equally long; the op leaves it
+  `None`, since a network does not say which weights it holds, and what knows the model states it.
 - The op's parameters are only ever appended, never inserted: a saved node of a visual editor holds its settings
   in their order.
 
