@@ -86,6 +86,13 @@ class TestTheMapsAreWorkedOut:
         assert (contract.outputs, contract.records) == ({}, {})
         assert (contract.given.model, contract.given.metrics) == ("checkpoints/model.safetensors", ("val/map_50",))
 
+    def test_a_dataset_says_what_reads_its_folder_and_what_such_a_folder_is_called(self) -> None:
+        said = {"to": "dataset_dir", "read_by": "my_package.BoxFolder", "written_as": "a folder of boxes"}
+        dataset = GraphContract(name="boxes", takes={"dataset": said}).taken.datasets["records"]
+        assert (dataset.read_by, dataset.written_as) == (("my_package.BoxFolder",), "a folder of boxes")
+        several = GraphContract(name="boxes", takes={"dataset": {"read_by": ["a.B", "c.D"]}})
+        assert several.taken.datasets["records"].read_by == ("a.B", "c.D")
+
     def test_a_dataset_given_back_is_the_stream_and_its_entries(self) -> None:
         contract = GraphContract(
             gives={
@@ -151,7 +158,11 @@ class TestWhatIsRefusedWhereItIsRead:
         ("takes", "gives", "words"),
         [
             ({"data": {}}, None, "takes has no 'data' — it may say: dataset, datasets"),
-            ({"dataset": {"folder": "x"}}, None, "takes: dataset has no 'folder' — it may say: record, parts, to"),
+            (
+                {"dataset": {"folder": "x"}},
+                None,
+                "takes: dataset has no 'folder' — it may say: record, parts, to, read_by, written_as",
+            ),
             ({"dataset": {}, "datasets": {}}, None, "both dataset and datasets"),
             ({"record": {"input": "*"}}, None, "any type is written Any"),
             ({"record": {"input": None}}, None, "takes: record: input is None"),

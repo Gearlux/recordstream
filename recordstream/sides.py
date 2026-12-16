@@ -80,11 +80,15 @@ class Entries(NamedTuple):
 
 
 class TakenDataset(NamedTuple):
-    """A dataset a graph takes: what its records carry, the parts it must have, and the key its folder is put in."""
+    """A dataset a graph takes: what its records carry, the parts it must have, and the key its folder is put in — with
+    the classes such a folder is ``read_by`` and what a person calls the way it is ``written_as``, where the graph's
+    own sources do not say so."""
 
     record: Entries = Entries()
     parts: Tuple[str, ...] = ()
     to: str = ""
+    read_by: Tuple[str, ...] = ()
+    written_as: str = ""
 
 
 class Method(NamedTuple):
@@ -235,11 +239,14 @@ def _entries(value: Any, where: str, *, wired: bool = False) -> Entries:
 
 def _dataset(value: Any, where: str) -> TakenDataset:
     block = _map(value, where)
-    _known(block, ("record", "parts", "to"), where)
+    _known(block, ("record", "parts", "to", "read_by", "written_as"), where)
+    readers = block.get("read_by", [])
     return TakenDataset(
         _entries(block["record"], f"{where}: record") if "record" in block else Entries(),
         _names(block["parts"], f"{where}: parts", "train, val") if "parts" in block else (),
         _name(block["to"], f"{where}: to", "dataset_dir") if "to" in block else "",
+        _names([readers] if isinstance(readers, str) else readers, f"{where}: read_by", "my_package.BoxFolder"),
+        _name(block["written_as"], f"{where}: written_as", "a folder of boxes") if "written_as" in block else "",
     )
 
 

@@ -67,6 +67,11 @@ inside `{…}` YAML reads its brackets as a list.
 
 A graph gives a `dataset`, or answers one record (`record`, `plot`, `label`, `boxes`); never both.
 
+**A dataset handed over as a folder** (`to`) is read by the sources the key is wired into, so an app knows which folders
+fit without being told. Two words of the `dataset` block say it where the graph's own sources do not: `read_by`, the
+class (or a list) such a folder is read by, as a sink names it in its own `read_by` ([storage](storage.md)); and
+`written_as`, what a person calls such a folder (`a YOLO folder`).
+
 **What a person sets is listed here, not in an `app:` block.** The model, the methods and the parameters are the
 graph's [settings](settings.md), in that order: `<node or Class>.<parameter>`, or the bare key of a value at the top
 of the graph. The `selection` is its box ([`Pane`](architecture.md), `flow/box.py`). A graph that also lists them

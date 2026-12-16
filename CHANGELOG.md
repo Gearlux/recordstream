@@ -10,7 +10,8 @@ All notable changes to this project are documented here. The format follows
 - **A graph says what it takes and what it gives.** A `GraphContract` is written as two blocks: `takes` (a dataset, a
   model, methods with their parameters, the box drawn on the open record) and `gives` (a dataset, or a plot, a label and
   boxes). Types are written as in an algorithm (`Any`, `Optional[Boxes]`), and the graph's settings and box are listed
-  there instead of in an `app:` block. `contract_of(document)` finds a graph's contract. The older maps still work
+  there instead of in an `app:` block. A dataset handed over as a folder may say `read_by` and `written_as`: the class
+  that reads it and what to call it. `contract_of(document)` finds a graph's contract. The older maps still work
   ([docs/graph-contract.md](docs/graph-contract.md)).
 - **A graph's model draws what it takes and gives as two cards.** `Node.side`, `Node.rows`, `Socket.section` and
   `Socket.optional` describe them; a wire into one is saved as a name, and a value at the top of the graph is set with
