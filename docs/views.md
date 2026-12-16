@@ -124,24 +124,20 @@ A dataset without records answers what its source declares
 The fields are the first record's. A dataset whose records differ — pictures of several sizes, a set of boxes on
 some records only — is described as its first record is; describe a record of your choice with `describe_record`.
 
-A graph says what its first record may lack. An entry its contract declares with a type under
-[`optional_records`](graph-contract.md#a-record-entry-a-record-may-lack-optional_records) — one a record may lack —
+A graph says what its first record may lack. An entry its contract gives as
+[`Optional[…]` of a type](graph-contract.md#a-record-entry-a-record-may-lack) — one a record may lack —
 is a field of the dataset also where the first record does not carry it, as its type alone:
 
 ```python
-contract = GraphContract(
-    name="pictures",
-    outputs={"stream": "Stream"},
-    records={"image": "Image"},
-    optional_records={"boxes": "Boxes"},
-    delivered={"stream": Stream(source=[{"image": picture}, {"image": picture, "boxes": boxes}])},
-)
-spec = describe(contract.stream())      # still one record read
+pictures = Stream(source=[{"image": picture}, {"image": picture, "boxes": boxes}])
+carried = {"image": "Image", "boxes": "Optional[Boxes]"}
+contract = GraphContract(name="pictures", gives={"dataset": {"from": "stream", "record": carried}})
+spec = describe(contract.bound({"stream": pictures}).stream())      # still one record read
 spec.fields["boxes"]                    # Field(type='Boxes') — declared; the first picture is not labelled yet
 summaries_for(spec.fields)["boxes"]     # [BoxSizes, ClassCounts]
 ```
 
-An entry the first record carries is described from the record. One declared without a type (`"*"`) is
+An entry the first record carries is described from the record. One declared `Optional[Any]` is
 not listed: nothing says what it holds. A stream no contract delivered is described from its first record alone.
 
 ## A record's picture as a payload (`ImageView`)
@@ -442,7 +438,7 @@ out: the answer is keyed by it. How a program lays them out — a popup's list, 
 ### Which plot graphs draw an entry (`plots_for`)
 
 A PLOT GRAPH is a graph that reads one entry and delivers one plot (a `Series`, `Scatter` or `Table`); its
-`GraphContract` says which: `inputs: {input: Signal}`, `records: {psd: '*'}`. Which graphs a program offers is its own
+`GraphContract` says which: `takes: {record: {input: Signal}}`, `gives: {plot: psd}`. Which graphs a program offers is its own
 (a workspace type's files, an editor's plugins); `plots_for` answers which of them draw which entry, off each
 contract as written — nothing is built:
 

@@ -127,6 +127,57 @@ pub(crate) fn value_repr(value: &crate::value::Value) -> String {
     }
 }
 
+/// A document value as Python's `repr()` writes the value it stands for.
+pub(crate) fn fluid_repr(value: &confluid::Value) -> String {
+    use confluid::Value as Fluid;
+    match value {
+        Fluid::Null => "None".to_owned(),
+        Fluid::Bool(true) => "True".to_owned(),
+        Fluid::Bool(false) => "False".to_owned(),
+        Fluid::Int(number) => number.to_string(),
+        Fluid::Float(number) => format!("{number:?}"),
+        Fluid::Str(text) => repr(text),
+        Fluid::Seq(members) => format!(
+            "[{}]",
+            members
+                .iter()
+                .map(fluid_repr)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Fluid::Map(entries) => format!(
+            "{{{}}}",
+            entries
+                .iter()
+                .map(|(key, inner)| format!("{}: {}", key_repr(key), fluid_repr(inner)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Fluid::Target(marker) => {
+            let marker = marker
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let kind = if marker.partial {
+                "PartialClass"
+            } else {
+                "Target"
+            };
+            let kwargs: Vec<String> = marker
+                .kwargs
+                .iter()
+                .map(|(key, inner)| format!("{}: {}", repr(key), fluid_repr(inner)))
+                .collect();
+            format!("{kind}({}, {{{}}})", marker.target, kwargs.join(", "))
+        }
+        Fluid::Reference(reference) => format!("Reference({}, {{}})", reference.path),
+        other => format!("{other:?}"),
+    }
+}
+
+pub(crate) fn key_repr(key: &confluid::MapKey) -> String {
+    key.as_str().map_or_else(|| key.to_key_string(), repr)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{repr, repr_list};

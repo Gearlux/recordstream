@@ -4174,7 +4174,7 @@
    "name": "add_node",
    "files": {
     "streamed.yaml": "counting: !class:twins.Count {stop: 2}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Times {}\n    - !class:twins.Plus {amount: 0.5}\n",
-    "delivering.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  outputs: {stream: Stream}\n",
+    "delivering.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  gives:\n    dataset: {}\n",
     "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n",
     "whole.yaml": "!class:recordstream.core.stream.Stream\nops:\n  - !class:twins.Times {}\n"
    },
@@ -4368,7 +4368,7 @@
     ]
    ],
    "after": {
-    "delivering.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncount: !class:twins.Count {}\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  outputs: {stream: Stream}\n",
+    "delivering.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncount: !class:twins.Count {}\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  gives:\n    dataset: {}\n",
     "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n",
     "streamed.yaml": "counting: !class:twins.Count {stop: 2}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Times {}\n    - !class:twins.Plus {amount: 0.5}\ncount: !class:twins.Count {stop: 5}\ncount_2: !class:twins.Count {}\n",
     "whole.yaml": "!class:recordstream.core.stream.Stream\nops:\n  - !class:twins.Times {}\n"
@@ -4378,7 +4378,7 @@
    "name": "add_wire",
    "files": {
     "wiring.yaml": "counting: !class:twins.Count {stop: 2}\nother: !class:twins.Count {stop: 4}\ntotal: !class:twins.Total\n  source: !ref:counting\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Needs {}\n",
-    "delivering.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  outputs: {stream: Stream}\n",
+    "delivering.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  gives:\n    dataset: {}\n",
     "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n",
     "whole.yaml": "!class:recordstream.core.stream.Stream\nops:\n  - !class:twins.Times {}\n"
    },
@@ -4623,7 +4623,7 @@
     ]
    ],
    "after": {
-    "delivering.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  outputs: {stream: Stream}\n  delivered:\n    stream: !ref:stream\n",
+    "delivering.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  gives:\n    dataset: {from: stream}\n",
     "numbers.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\n    from: first\noutputs: then\napp:\n  inputs:\n    - [Times, factor]\n",
     "whole.yaml": "!class:recordstream.core.stream.Stream\nops:\n  - !class:twins.Times {}\n",
     "wiring.yaml": "counting: !class:twins.Count {stop: 2}\nother: !class:twins.Count {stop: 4}\ntotal: !class:twins.Total\n  source: !ref:stream\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:other\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Needs {}\n"
@@ -4633,7 +4633,9 @@
    "name": "remove_wire",
    "files": {
     "wiring.yaml": "counting: !class:twins.Count {stop: 2}\nother: !class:twins.Count {stop: 4}\ntotal: !class:twins.Total\n  source: !ref:counting\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Needs {}\n",
-    "delivering.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  outputs: {stream: Stream}\n  delivered:\n    stream: !ref:stream\n"
+    "delivering.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  gives:\n    dataset: {from: stream}\n",
+    "trained.yaml": "folder: here\nlimit: 2\nnoted: !class:twins.Needs\n  note: !ref:folder\ncounting: !class:twins.Count\n  stop: !ref:limit\ntotal: !class:twins.Total\n  source: !ref:counting\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}, !class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: trained\n  takes:\n    dataset: {to: folder, parts: [train, val], record: {number: Any}}\n    methods:\n      scaling: {pick: Times.factor, parameters: [Label.text]}\n    parameters: [limit]\n  gives:\n    dataset:\n      from: stream\n      record: {name: {type: Any, from: label}, number: 'Optional[Any]'}\n    classes: [cat, dog]\n    view:\n",
+    "paned.yaml": "flow:\n  within:\n    op: !class:twins.Between {}\n  label:\n    op: !class:twins.Label {}\noutputs: label\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: paned\n  takes:\n    record: {number: Any}\n    selection:\n      y: [low, high]\n      grow: {step: 0.05, max: 0.25, stop: refused}\n  gives:\n    record: {label: Any}\n    plot: number\n    label: label.text\n"
    },
    "calls": [
     [
@@ -4732,10 +4734,81 @@
        "{folder}/delivering.yaml"
       ]
      }
+    ],
+    [
+     "remove_wire",
+     {
+      "graph": "{folder}/trained.yaml",
+      "source": "stream.ops[1]",
+      "source_socket": "label",
+      "target": "contract",
+      "target_socket": "name"
+     },
+     {
+      "files": [
+       "{folder}/trained.yaml"
+      ]
+     }
+    ],
+    [
+     "remove_wire",
+     {
+      "graph": "{folder}/trained.yaml",
+      "source": "total",
+      "source_socket": "object",
+      "target": "contract",
+      "target_socket": "view"
+     },
+     {
+      "error": "total.object → contract.view is not a wire of this graph"
+     }
+    ],
+    [
+     "remove_wire",
+     {
+      "graph": "{folder}/trained.yaml",
+      "source": "stream",
+      "source_socket": "stream",
+      "target": "contract",
+      "target_socket": "stream"
+     },
+     {
+      "files": [
+       "{folder}/trained.yaml"
+      ]
+     }
+    ],
+    [
+     "remove_wire",
+     {
+      "graph": "{folder}/paned.yaml",
+      "source": "label",
+      "source_socket": "label",
+      "target": "contract",
+      "target_socket": "label"
+     },
+     {
+      "error": "The editor can't save wires in this kind of graph yet."
+     }
+    ],
+    [
+     "remove_wire",
+     {
+      "graph": "{folder}/paned.yaml",
+      "source": "<host>",
+      "source_socket": "y",
+      "target": "within",
+      "target_socket": "low"
+     },
+     {
+      "error": "The host fills this when it runs the graph — it isn't a wire you can remove."
+     }
     ]
    ],
    "after": {
-    "delivering.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  outputs: {stream: Stream}\n",
+    "delivering.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  gives:\n    dataset: {}\n",
+    "paned.yaml": "flow:\n  within:\n    op: !class:twins.Between {}\n  label:\n    op: !class:twins.Label {}\noutputs: label\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: paned\n  takes:\n    record: {number: Any}\n    selection:\n      y: [low, high]\n      grow: {step: 0.05, max: 0.25, stop: refused}\n  gives:\n    record: {label: Any}\n    plot: number\n    label: label.text\n",
+    "trained.yaml": "folder: here\nlimit: 2\nnoted: !class:twins.Needs\n  note: !ref:folder\ncounting: !class:twins.Count\n  stop: !ref:limit\ntotal: !class:twins.Total\n  source: !ref:counting\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}, !class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: trained\n  takes:\n    dataset: {to: folder, parts: [train, val], record: {number: Any}}\n    methods:\n      scaling: {pick: Times.factor, parameters: [Label.text]}\n    parameters: [limit]\n  gives:\n    dataset:\n      record: {name: Any, number: 'Optional[Any]'}\n    classes: [cat, dog]\n    view:\n",
     "wiring.yaml": "counting: !class:twins.Count {stop: 2}\nother: !class:twins.Count {stop: 4}\ntotal: !class:twins.Total\nstream: !class:recordstream.core.stream.Stream\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Needs {}\n"
    }
   },
@@ -4743,8 +4816,7 @@
    "name": "moved_out",
    "files": {
     "nested.yaml": "# the file's own comment\ncounting: !class:twins.Count {}\ntotal: !class:twins.Total\n  source: !class:twins.Count {stop: 4}\nother: !class:twins.Total {}\nthird: !class:twins.Total {}\n# about the block total\nblock: !class:twins.Total\n  source: !class:twins.Count\n    # how far it counts\n    stop: 3\n",
-    "inside.yaml": "# the file's own comment\ncounting: !class:twins.Count {}\ntotal: !class:twins.Total\n  source: !class:twins.Count {stop: 4}\nother: !class:twins.Total {}\nthird: !class:twins.Total {}\n# about the block total\nblock: !class:twins.Total\n  source: !class:twins.Count\n    # how far it counts\n    stop: 3\n",
-    "delivered.yaml": "counting: !class:twins.Count {}\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  outputs: {stream: Stream}\n  delivered:\n    stream: !class:recordstream.core.stream.Stream\n      source: !ref:counting\n"
+    "inside.yaml": "# the file's own comment\ncounting: !class:twins.Count {}\ntotal: !class:twins.Total\n  source: !class:twins.Count {stop: 4}\nother: !class:twins.Total {}\nthird: !class:twins.Total {}\n# about the block total\nblock: !class:twins.Total\n  source: !class:twins.Count\n    # how far it counts\n    stop: 3\n"
    },
    "calls": [
     [
@@ -4791,21 +4863,6 @@
      {
       "files": [
        "{folder}/inside.yaml"
-      ]
-     }
-    ],
-    [
-     "remove_wire",
-     {
-      "graph": "{folder}/delivered.yaml",
-      "source": "contract.delivered.stream",
-      "source_socket": "stream",
-      "target": "contract",
-      "target_socket": "stream"
-     },
-     {
-      "files": [
-       "{folder}/delivered.yaml"
       ]
      }
     ],
@@ -4877,7 +4934,6 @@
     ]
    ],
    "after": {
-    "delivered.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  outputs: {stream: Stream}\n",
     "inside.yaml": "# the file's own comment\ncounting: !class:twins.Count {}\ncount: !class:twins.Count {stop: 4}\ntotal: !class:twins.Total\nother: !class:twins.Total {}\nthird: !class:twins.Total {}\n# about the block total\nblock: !class:twins.Total\n  source: !class:twins.Count\n    # how far it counts\n    stop: 3\n",
     "nested.yaml": "# the file's own comment\ncounting: !class:twins.Count {}\ncount: !class:twins.Count {stop: 4}\ntotal: !class:twins.Total\n  source: !ref:count\nother: !class:twins.Total {source: !ref:count }\nthird: !class:twins.Total {source: !ref:count_2 }\ncount_2: !class:twins.Count\n  # how far it counts\n  stop: 3\n# about the block total\nblock: !class:twins.Total\n  source: !ref:count_2\n"
    }
@@ -4885,11 +4941,11 @@
   {
    "name": "record_entry",
    "files": {
-    "records.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {stream: Stream}\n  records: {label: Any}\n  delivered:\n    stream: !ref:stream\n",
-    "undelivered.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {stream: Stream}\n  records: {label: Any}\n",
-    "streamless.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {}\n  records: {label: Any}\n",
-    "quoted.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {stream: Stream}\n  records: {label: Any}\n  delivered:\n    stream: !ref:stream\n    label: 'null'\n",
-    "bare.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {stream: Stream}\n  records: {label: Any}\n  delivered:\n    stream: !ref:stream\n    label: null\n"
+    "records.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  gives:\n    dataset:\n      from: stream\n      record: {label: Any}\n",
+    "undelivered.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  gives:\n    dataset:\n      record: {label: Any}\n",
+    "streamless.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  gives:\n    record: {label: Any}\n",
+    "quoted.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  gives:\n    dataset:\n      from: stream\n      record: {label: {type: Any, from: 'null'}}\n",
+    "bare.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  gives:\n    dataset:\n      from: stream\n      record: {label: {type: Any, from: null}}\n"
    },
    "calls": [
     [
@@ -4928,7 +4984,7 @@
       "target_socket": "label"
      },
      {
-      "error": "counting.stream (Source) cannot be wired into contract.label (Any): the types do not meet."
+      "error": "Only a record entry — like a source's image — can be wired into label."
      }
     ],
     [
@@ -4941,10 +4997,7 @@
       "target_socket": "label"
      },
      {
-      "node": "stream.ops[2]",
-      "files": [
-       "{folder}/records.yaml"
-      ]
+      "error": "stream.ops[2].label is already wired into contract.label."
      }
     ],
     [
@@ -5026,13 +5079,7 @@
         "node": "contract",
         "class": "recordstream.ops.contract.GraphContract",
         "params": [
-         "name",
-         "inputs",
-         "outputs",
-         "records",
-         "optional",
-         "optional_records",
-         "label"
+         "name"
         ]
        }
       ],
@@ -5051,9 +5098,7 @@
       "target_socket": "label"
      },
      {
-      "files": [
-       "{folder}/records.yaml"
-      ]
+      "error": "contract.label is read from the record under its own name — wire another entry into it, or take it out of the contract in the text tab."
      }
     ],
     [
@@ -5079,7 +5124,7 @@
       "target_socket": "label"
      },
      {
-      "error": "contract delivers no stream, and contract.label is read from a stream's records."
+      "error": "contract gives one record, not a dataset: label is read from it under its own name."
      }
     ],
     [
@@ -5148,13 +5193,7 @@
         "node": "contract",
         "class": "recordstream.ops.contract.GraphContract",
         "params": [
-         "name",
-         "inputs",
-         "outputs",
-         "records",
-         "optional",
-         "optional_records",
-         "label"
+         "name"
         ]
        }
       ],
@@ -5229,12 +5268,7 @@
         "node": "contract",
         "class": "recordstream.ops.contract.GraphContract",
         "params": [
-         "name",
-         "inputs",
-         "outputs",
-         "records",
-         "optional",
-         "optional_records"
+         "name"
         ]
        }
       ],
@@ -5245,11 +5279,11 @@
     ]
    ],
    "after": {
-    "bare.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {stream: Stream}\n  records: {label: Any}\n  delivered:\n    stream: !ref:stream\n    label: null\n",
-    "quoted.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {stream: Stream}\n  records: {label: Any}\n  delivered:\n    stream: !ref:stream\n    label: 'null'\n",
-    "records.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {stream: Stream}\n  records: {label: Any}\n  delivered:\n    stream: !ref:stream\n",
-    "streamless.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {}\n  records: {label: Any}\n",
-    "undelivered.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {stream: Stream}\n  records: {label: Any}\n"
+    "bare.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  gives:\n    dataset:\n      from: stream\n      record: {label: {type: Any, from: null}}\n",
+    "quoted.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  gives:\n    dataset:\n      from: stream\n      record: {label: {type: Any, from: 'null'}}\n",
+    "records.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  gives:\n    dataset:\n      from: stream\n      record: {label: Any}\n",
+    "streamless.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  gives:\n    record: {label: Any}\n",
+    "undelivered.yaml": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  gives:\n    dataset:\n      record: {label: Any}\n"
    }
   },
   {
@@ -5876,7 +5910,7 @@
   {
    "name": "chain_rooted",
    "files": {
-    "rooted.yaml": "flow:\n  label:\n    op: !class:twins.Label {}\n  need:\n    op: !class:twins.Needs {}\n    from: label\noutputs: need\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  inputs: {number: Any}\n  outputs: {}\n"
+    "rooted.yaml": "flow:\n  label:\n    op: !class:twins.Label {}\n  need:\n    op: !class:twins.Needs {}\n    from: label\noutputs: need\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  takes:\n    record: {number: Any}\n"
    },
    "calls": [
     [
@@ -5920,13 +5954,383 @@
     ]
    ],
    "after": {
-    "rooted.yaml": "flow:\n  first:\n    op: !class:twins.Label {}\n  again:\n    op: !class:twins.Needs {}\n    from: first\n  need:\n    op: !class:twins.Needs {}\n    from: again\noutputs: need\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  inputs: {number: Any}\n  outputs: {}\n"
+    "rooted.yaml": "flow:\n  first:\n    op: !class:twins.Label {}\n  again:\n    op: !class:twins.Needs {}\n    from: first\n  need:\n    op: !class:twins.Needs {}\n    from: again\noutputs: need\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  takes:\n    record: {number: Any}\n"
+   }
+  },
+  {
+   "name": "contract_names",
+   "files": {
+    "trained.yaml": "folder: here\nlimit: 2\nnoted: !class:twins.Needs\n  note: !ref:folder\ncounting: !class:twins.Count\n  stop: !ref:limit\ntotal: !class:twins.Total\n  source: !ref:counting\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}, !class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: trained\n  takes:\n    dataset: {to: folder, parts: [train, val], record: {number: Any}}\n    methods:\n      scaling: {pick: Times.factor, parameters: [Label.text]}\n    parameters: [limit]\n  gives:\n    dataset:\n      from: stream\n      record: {name: {type: Any, from: label}, number: 'Optional[Any]'}\n    classes: [cat, dog]\n    view:\n",
+    "paned.yaml": "flow:\n  within:\n    op: !class:twins.Between {}\n  label:\n    op: !class:twins.Label {}\noutputs: label\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: paned\n  takes:\n    record: {number: Any}\n    selection:\n      y: [low, high]\n      grow: {step: 0.05, max: 0.25, stop: refused}\n  gives:\n    record: {label: Any}\n    plot: number\n    label: label.text\n"
+   },
+   "calls": [
+    [
+     "describe_graph",
+     {
+      "graph": "{folder}/trained.yaml"
+     },
+     {
+      "graph": "trained",
+      "file": "{folder}/trained.yaml",
+      "settings_file": "{folder}/trained.settings.yaml",
+      "mode": "editable",
+      "nodes": [
+       {
+        "node": "noted",
+        "class": "twins.Needs",
+        "params": [
+         "note"
+        ]
+       },
+       {
+        "node": "counting",
+        "class": "twins.Count",
+        "params": [
+         "stop"
+        ]
+       },
+       {
+        "node": "total",
+        "class": "twins.Total",
+        "params": [
+         "start"
+        ]
+       },
+       {
+        "node": "stream",
+        "class": "recordstream.core.stream.Stream",
+        "params": [
+         "chunk_size",
+         "class_names"
+        ]
+       },
+       {
+        "node": "stream.ops[0]",
+        "class": "twins.Times",
+        "params": [
+         "factor"
+        ]
+       },
+       {
+        "node": "stream.ops[1]",
+        "class": "twins.Label",
+        "params": [
+         "text"
+        ]
+       },
+       {
+        "node": "contract",
+        "class": "recordstream.ops.contract.GraphContract",
+        "params": [
+         "name"
+        ]
+       }
+      ],
+      "settings": [
+       {
+        "key": "Times.factor",
+        "node": "stream.ops[0]",
+        "param": "factor"
+       },
+       {
+        "key": "Label.text",
+        "node": "stream.ops[1]",
+        "param": "text"
+       },
+       {
+        "key": "limit",
+        "node": "",
+        "param": "limit"
+       }
+      ],
+      "set": {},
+      "problems": []
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/trained.yaml",
+      "node": "stream.ops[0]",
+      "param": "factor",
+      "value": 4.0
+     },
+     {
+      "node": "stream.ops[0]",
+      "files": [
+       "{folder}/trained.settings.yaml",
+       "{folder}/trained.yaml"
+      ]
+     }
+    ],
+    [
+     "set_setting",
+     {
+      "graph": "{folder}/trained.yaml",
+      "key": "Label.text",
+      "value": "y"
+     },
+     {
+      "file": "{folder}/trained.settings.yaml"
+     }
+    ],
+    [
+     "set_setting",
+     {
+      "graph": "{folder}/trained.yaml",
+      "key": "limit",
+      "value": 5
+     },
+     {
+      "file": "{folder}/trained.settings.yaml"
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/trained.yaml",
+      "node": "counting",
+      "param": "stop",
+      "value": 6
+     },
+     {
+      "error": "counting.stop is the value of the top-level key limit (!ref:limit) — set limit on the takes card"
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/trained.yaml",
+      "node": "contract",
+      "param": "classes",
+      "value": [
+       "bird"
+      ]
+     },
+     {
+      "error": "contract.classes = ['bird'] refused at {folder}/trained.yaml:12:11: contract: a GraphContract has no 'classes' — it says what the graph takes: and what it gives: at {folder}/trained.yaml:12:11"
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/trained.yaml",
+      "node": "contract",
+      "param": "stream",
+      "value": "other"
+     },
+     {
+      "error": "contract.stream = 'other' refused at {folder}/trained.yaml:12:11: contract: a GraphContract has no 'stream' — it says what the graph takes: and what it gives: at {folder}/trained.yaml:12:11"
+     }
+    ],
+    [
+     "rename_node",
+     {
+      "graph": "{folder}/trained.yaml",
+      "old": "stream",
+      "new": "kept"
+     },
+     {
+      "node": "kept",
+      "files": [
+       "{folder}/trained.yaml"
+      ]
+     }
+    ],
+    [
+     "rename_node",
+     {
+      "graph": "{folder}/trained.yaml",
+      "old": "total",
+      "new": "counted"
+     },
+     {
+      "node": "counted",
+      "files": [
+       "{folder}/trained.yaml"
+      ]
+     }
+    ],
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/trained.yaml",
+      "name": "counted"
+     },
+     {
+      "node": "counted",
+      "files": [
+       "{folder}/trained.yaml"
+      ]
+     }
+    ],
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/trained.yaml",
+      "name": "kept"
+     },
+     {
+      "error": "remove kept refused at {folder}/trained.yaml:7:7: {folder}/trained.settings.yaml:1:1: Times.factor is not a setting of trained — its settings are: limit; {folder}/trained.settings.yaml:2:1: Label.text is not a setting of trained — its settings are: limit"
+     }
+    ],
+    [
+     "describe_graph",
+     {
+      "graph": "{folder}/trained.yaml"
+     },
+     {
+      "graph": "trained",
+      "file": "{folder}/trained.yaml",
+      "settings_file": "{folder}/trained.settings.yaml",
+      "mode": "editable",
+      "nodes": [
+       {
+        "node": "noted",
+        "class": "twins.Needs",
+        "params": [
+         "note"
+        ]
+       },
+       {
+        "node": "counting",
+        "class": "twins.Count",
+        "params": [
+         "stop"
+        ]
+       },
+       {
+        "node": "kept",
+        "class": "recordstream.core.stream.Stream",
+        "params": [
+         "chunk_size",
+         "class_names"
+        ]
+       },
+       {
+        "node": "kept.ops[0]",
+        "class": "twins.Times",
+        "params": [
+         "factor"
+        ]
+       },
+       {
+        "node": "kept.ops[1]",
+        "class": "twins.Label",
+        "params": [
+         "text"
+        ]
+       },
+       {
+        "node": "contract",
+        "class": "recordstream.ops.contract.GraphContract",
+        "params": [
+         "name"
+        ]
+       }
+      ],
+      "settings": [
+       {
+        "key": "Times.factor",
+        "node": "kept.ops[0]",
+        "param": "factor"
+       },
+       {
+        "key": "Label.text",
+        "node": "kept.ops[1]",
+        "param": "text"
+       },
+       {
+        "key": "limit",
+        "node": "",
+        "param": "limit"
+       }
+      ],
+      "set": {
+       "Times.factor": 4.0,
+       "Label.text": "y",
+       "limit": 5
+      },
+      "problems": []
+     }
+    ],
+    [
+     "describe_graph",
+     {
+      "graph": "{folder}/paned.yaml"
+     },
+     {
+      "graph": "paned",
+      "file": "{folder}/paned.yaml",
+      "settings_file": "{folder}/paned.settings.yaml",
+      "mode": "editable",
+      "nodes": [
+       {
+        "node": "contract",
+        "class": "recordstream.ops.contract.GraphContract",
+        "params": [
+         "name"
+        ]
+       },
+       {
+        "node": "within",
+        "class": "twins.Between",
+        "params": [
+         "low",
+         "high"
+        ]
+       },
+       {
+        "node": "label",
+        "class": "twins.Label",
+        "params": [
+         "text"
+        ]
+       }
+      ],
+      "settings": [],
+      "set": {},
+      "problems": []
+     }
+    ],
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/paned.yaml",
+      "name": "label"
+     },
+     {
+      "node": "label",
+      "files": [
+       "{folder}/paned.yaml"
+      ]
+     }
+    ],
+    [
+     "rename_node",
+     {
+      "graph": "{folder}/paned.yaml",
+      "old": "within",
+      "new": "inside"
+     },
+     {
+      "node": "inside",
+      "files": [
+       "{folder}/paned.yaml"
+      ]
+     }
+    ]
+   ],
+   "after": {
+    "paned.yaml": "flow:\n  inside:\n    op: !class:twins.Between {}\noutputs: inside\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: paned\n  takes:\n    record: {number: Any}\n    selection:\n      y: [low, high]\n      grow: {step: 0.05, max: 0.25, stop: refused}\n  gives:\n    record: {label: Any}\n    plot: number\n    label: label.text\n",
+    "trained.settings.yaml": "Times.factor: 4.0\nLabel.text: y\nlimit: 5\n",
+    "trained.yaml": "folder: here\nlimit: 2\nnoted: !class:twins.Needs\n  note: !ref:folder\ncounting: !class:twins.Count\n  stop: !ref:limit\nkept: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}, !class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: trained\n  takes:\n    dataset: {to: folder, parts: [train, val], record: {number: Any}}\n    methods:\n      scaling: {pick: Times.factor, parameters: [Label.text]}\n    parameters: [limit]\n  gives:\n    dataset:\n      from: kept\n      record: {name: {type: Any, from: label}, number: 'Optional[Any]'}\n    classes: [cat, dog]\n    view:\ninclude: trained.settings.yaml\n"
    }
   },
   {
    "name": "contract_declared",
    "files": {
-    "contracted.yaml": "extra: !class:twins.Times {}\nflow:\n  label:\n    op: !class:twins.Label {}\n  need:\n    op: !class:twins.Needs {}\n    from: label\noutputs: need\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  inputs: {number: float}\n  outputs: {}\n"
+    "contracted.yaml": "extra: !class:twins.Times {}\nflow:\n  label:\n    op: !class:twins.Label {}\n  need:\n    op: !class:twins.Needs {}\n    from: label\noutputs: need\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  takes:\n    values: {number: float}\n"
    },
    "calls": [
     [
@@ -5951,12 +6355,7 @@
         "node": "contract",
         "class": "recordstream.ops.contract.GraphContract",
         "params": [
-         "name",
-         "inputs",
-         "outputs",
-         "records",
-         "optional",
-         "optional_records"
+         "name"
         ]
        },
        {
@@ -6000,7 +6399,7 @@
       "value": {}
      },
      {
-      "error": "contract has no parameter 'kinds' (its parameters are: ['name', 'inputs', 'outputs', 'records', 'optional', 'optional_records'])"
+      "error": "contract has no parameter 'kinds' (its parameters are: ['name'])"
      }
     ],
     [
@@ -6023,72 +6422,13 @@
      {
       "graph": "{folder}/contracted.yaml",
       "node": "contract",
-      "param": "inputs",
+      "param": "takes",
       "value": {
-       "number": "Nope"
+       "values": {}
       }
      },
      {
-      "error": "contract.inputs = {'number': 'Nope'} refused at {folder}/contracted.yaml:9:11: labelled: input 'number' declares the type 'Nope', which is neither a graph slot type (Stream, Source, Sink, Op, Record, View, List[str], str, int, float, bool) nor a registered item type at {folder}/contracted.yaml:9:11"
-     }
-    ],
-    [
-     "set_param",
-     {
-      "graph": "{folder}/contracted.yaml",
-      "node": "contract",
-      "param": "optional",
-      "value": {
-       "x": "Nope"
-      }
-     },
-     {
-      "error": "contract.optional = {'x': 'Nope'} refused at {folder}/contracted.yaml:9:11: labelled: optional 'x' declares the type 'Nope', which is neither a graph slot type (Stream, Source, Sink, Op, Record, View, List[str], str, int, float, bool) nor a registered item type at {folder}/contracted.yaml:9:11"
-     }
-    ],
-    [
-     "set_param",
-     {
-      "graph": "{folder}/contracted.yaml",
-      "node": "contract",
-      "param": "optional",
-      "value": {
-       "x": "Image"
-      }
-     },
-     {
-      "node": "contract",
-      "files": [
-       "{folder}/contracted.yaml"
-      ]
-     }
-    ],
-    [
-     "set_param",
-     {
-      "graph": "{folder}/contracted.yaml",
-      "node": "contract",
-      "param": "records",
-      "value": {
-       "x": "str"
-      }
-     },
-     {
-      "error": "contract.records = {'x': 'str'} refused at {folder}/contracted.yaml:9:11: labelled: 'x' is declared both as an output and as a record entry — they are wired into the same place, so give them different names at {folder}/contracted.yaml:9:11"
-     }
-    ],
-    [
-     "set_param",
-     {
-      "graph": "{folder}/contracted.yaml",
-      "node": "contract",
-      "param": "optional_records",
-      "value": {
-       "x": "str"
-      }
-     },
-     {
-      "error": "contract.optional_records = {'x': 'str'} refused at {folder}/contracted.yaml:9:11: labelled: 'x' is declared both as an output and as a record entry — they are wired into the same place, so give them different names at {folder}/contracted.yaml:9:11"
+      "error": "contract has no parameter 'takes' (its parameters are: ['name'])"
      }
     ],
     [
@@ -6104,51 +6444,6 @@
       "files": [
        "{folder}/contracted.yaml"
       ]
-     }
-    ],
-    [
-     "set_param",
-     {
-      "graph": "{folder}/contracted.yaml",
-      "node": "contract",
-      "param": "records",
-      "value": {
-       "y": "str"
-      }
-     },
-     {
-      "node": "contract",
-      "files": [
-       "{folder}/contracted.yaml"
-      ]
-     }
-    ],
-    [
-     "set_param",
-     {
-      "graph": "{folder}/contracted.yaml",
-      "node": "contract",
-      "param": "optional",
-      "value": {
-       "y": "str"
-      }
-     },
-     {
-      "error": "contract.optional = {'y': 'str'} refused at {folder}/contracted.yaml:9:11: other: 'y' is declared both as an output and as a record entry — they are wired into the same place, so give them different names at {folder}/contracted.yaml:9:11"
-     }
-    ],
-    [
-     "set_param",
-     {
-      "graph": "{folder}/contracted.yaml",
-      "node": "contract",
-      "param": "optional_records",
-      "value": {
-       "y": "str"
-      }
-     },
-     {
-      "error": "contract.optional_records = {'y': 'str'} refused at {folder}/contracted.yaml:9:11: other: 'y' is declared both as a record entry and as an optional one — a record must carry it or may lack it, so give it one place at {folder}/contracted.yaml:9:11"
      }
     ],
     [
@@ -6258,7 +6553,7 @@
     ]
    ],
    "after": {
-    "contracted.yaml": "flow:\n  label:\n    op: !class:twins.Label {}\n  need:\n    op: !class:twins.Needs {}\n    from: label\noutputs: need\ncontract: !class:recordstream.ops.contract.GraphContract\n  records: {y: str}\n  optional: {x: Image}\n  name: other\n  inputs: {number: float}\n  outputs: {}\n"
+    "contracted.yaml": "flow:\n  label:\n    op: !class:twins.Label {}\n  need:\n    op: !class:twins.Needs {}\n    from: label\noutputs: need\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: other\n  takes:\n    values: {number: float}\n"
    }
   },
   {
@@ -11510,7 +11805,7 @@
   },
   {
    "name": "contracted",
-   "text": "extra: !class:twins.Times {}\nflow:\n  label:\n    op: !class:twins.Label {}\n  need:\n    op: !class:twins.Needs {}\n    from: label\noutputs: need\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  inputs: {number: float}\n  outputs: {}\n",
+   "text": "extra: !class:twins.Times {}\nflow:\n  label:\n    op: !class:twins.Label {}\n  need:\n    op: !class:twins.Needs {}\n    from: label\noutputs: need\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  takes:\n    values: {number: float}\n",
    "model": {
     "nodes": [
      {
@@ -11548,12 +11843,7 @@
       "kind": "contract",
       "loc": "{folder}/contracted.yaml:9:11",
       "params": [
-       "name",
-       "inputs",
-       "outputs",
-       "records",
-       "optional",
-       "optional_records"
+       "name"
       ],
       "inputs": [],
       "outputs": []
@@ -12166,7 +12456,7 @@
   },
   {
    "name": "entry_by_key",
-   "text": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  outputs: {stream: Stream}\n  records: {label: Any}\n  delivered:\n    stream: !ref:stream\n    label: label\n",
+   "text": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Times {}\n    - !class:twins.Label {text: y}\nother: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: labelled\n  gives:\n    dataset:\n      from: stream\n      record: {class: {type: Any, from: label}}\n",
    "model": {
     "nodes": [
      {
@@ -12398,12 +12688,8 @@
       "loc": "{folder}/entry_by_key.yaml:11:11",
       "params": [
        "name",
-       "inputs",
-       "outputs",
-       "records",
-       "optional",
-       "optional_records",
-       "label"
+       "stream",
+       "class"
       ],
       "inputs": [
        {
@@ -12413,12 +12699,21 @@
         "entry": ""
        },
        {
-        "name": "label",
-        "type": "Any",
+        "name": "class",
+        "type": "*",
         "required": false,
-        "entry": "label"
+        "entry": "class"
        }
       ],
+      "outputs": []
+     },
+     {
+      "node": "<host>",
+      "class": "",
+      "kind": "host",
+      "loc": "",
+      "params": [],
+      "inputs": [],
       "outputs": []
      }
     ],
@@ -12499,7 +12794,7 @@
       "source": "stream.ops[2]",
       "source_socket": "label",
       "target": "contract",
-      "target_socket": "label",
+      "target_socket": "class",
       "kind": "delivered",
       "type": "Any"
      }
@@ -12508,15 +12803,215 @@
    }
   },
   {
-   "name": "shared_name",
-   "text": "counting: !class:twins.Count {}\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  outputs: {stop: Source}\n  delivered:\n    stop: !ref:counting\n",
+   "name": "paned",
+   "text": "flow:\n  within:\n    op: !class:twins.Between {}\n  label:\n    op: !class:twins.Label {}\noutputs: label\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: paned\n  takes:\n    record: {number: Any}\n    selection:\n      y: [low, high]\n      grow: {step: 0.05, max: 0.25, stop: refused}\n  gives:\n    record: {label: Any}\n    plot: number\n    label: label.text\n",
    "model": {
     "nodes": [
+     {
+      "node": "contract",
+      "class": "recordstream.ops.contract.GraphContract",
+      "kind": "contract",
+      "loc": "{folder}/paned.yaml:7:11",
+      "params": [
+       "name"
+      ],
+      "inputs": [
+       {
+        "name": "label",
+        "type": "*",
+        "required": false,
+        "entry": "label"
+       },
+       {
+        "name": "number",
+        "type": "*",
+        "required": false,
+        "entry": "number"
+       },
+       {
+        "name": "label.text",
+        "type": "*",
+        "required": false,
+        "entry": "label"
+       }
+      ],
+      "outputs": []
+     },
+     {
+      "node": "within",
+      "class": "twins.Between",
+      "kind": "op",
+      "loc": "{folder}/paned.yaml:3:9",
+      "params": [
+       "low",
+       "high"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "label",
+      "class": "twins.Label",
+      "kind": "op",
+      "loc": "{folder}/paned.yaml:5:9",
+      "params": [
+       "text"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       },
+       {
+        "name": "label",
+        "type": "Any",
+        "entry": "label"
+       }
+      ]
+     },
+     {
+      "node": "<host>",
+      "class": "",
+      "kind": "host",
+      "loc": "",
+      "params": [],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "number",
+        "type": "*",
+        "entry": "number"
+       },
+       {
+        "name": "y",
+        "type": "number",
+        "entry": ""
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "within",
+      "source_socket": "record",
+      "target": "label",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     },
+     {
+      "source": "label",
+      "source_socket": "label",
+      "target": "contract",
+      "target_socket": "label",
+      "kind": "entry",
+      "type": "Any"
+     },
+     {
+      "source": "label",
+      "source_socket": "label",
+      "target": "contract",
+      "target_socket": "label.text",
+      "kind": "entry",
+      "type": "Any"
+     },
+     {
+      "source": "<host>",
+      "source_socket": "y",
+      "target": "within",
+      "target_socket": "low",
+      "kind": "host",
+      "type": "number"
+     },
+     {
+      "source": "<host>",
+      "source_socket": "y",
+      "target": "within",
+      "target_socket": "high",
+      "kind": "host",
+      "type": "number"
+     }
+    ],
+    "problems": []
+   }
+  },
+  {
+   "name": "trained",
+   "text": "folder: here\nlimit: 2\nnoted: !class:twins.Needs\n  note: !ref:folder\ncounting: !class:twins.Count\n  stop: !ref:limit\ntotal: !class:twins.Total\n  source: !ref:counting\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}, !class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: trained\n  takes:\n    dataset: {to: folder, parts: [train, val], record: {number: Any}}\n    methods:\n      scaling: {pick: Times.factor, parameters: [Label.text]}\n    parameters: [limit]\n  gives:\n    dataset:\n      from: stream\n      record: {name: {type: Any, from: label}, number: 'Optional[Any]'}\n    classes: [cat, dog]\n    view:\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "noted",
+      "class": "twins.Needs",
+      "kind": "op",
+      "loc": "{folder}/trained.yaml:3:8",
+      "params": [
+       "note"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "label",
+        "type": "Any",
+        "required": true,
+        "entry": "label"
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
      {
       "node": "counting",
       "class": "twins.Count",
       "kind": "source",
-      "loc": "{folder}/shared_name.yaml:1:11",
+      "loc": "{folder}/trained.yaml:5:11",
       "params": [
        "stop"
       ],
@@ -12530,41 +13025,2331 @@
       ]
      },
      {
-      "node": "contract",
-      "class": "recordstream.ops.contract.GraphContract",
-      "kind": "contract",
-      "loc": "{folder}/shared_name.yaml:2:11",
+      "node": "total",
+      "class": "twins.Total",
+      "kind": "value",
+      "loc": "{folder}/trained.yaml:7:8",
       "params": [
-       "name",
-       "inputs",
-       "outputs",
-       "records",
-       "optional",
-       "optional_records"
+       "start"
       ],
       "inputs": [
        {
-        "name": "stop",
+        "name": "source",
         "type": "Source",
         "required": true,
         "entry": ""
        }
       ],
+      "outputs": [
+       {
+        "name": "object",
+        "type": "object",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream",
+      "class": "recordstream.core.stream.Stream",
+      "kind": "engine",
+      "loc": "{folder}/trained.yaml:9:9",
+      "params": [
+       "chunk_size",
+       "class_names"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[0]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[1]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[0]",
+      "class": "twins.Times",
+      "kind": "op",
+      "loc": "{folder}/trained.yaml:11:9",
+      "params": [
+       "factor"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[1]",
+      "class": "twins.Label",
+      "kind": "op",
+      "loc": "{folder}/trained.yaml:11:32",
+      "params": [
+       "text"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       },
+       {
+        "name": "label",
+        "type": "Any",
+        "entry": "label"
+       }
+      ]
+     },
+     {
+      "node": "contract",
+      "class": "recordstream.ops.contract.GraphContract",
+      "kind": "contract",
+      "loc": "{folder}/trained.yaml:12:11",
+      "params": [
+       "name",
+       "stream",
+       "classes"
+      ],
+      "inputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "required": true,
+        "entry": ""
+       },
+       {
+        "name": "name",
+        "type": "*",
+        "required": false,
+        "entry": "name"
+       },
+       {
+        "name": "number",
+        "type": "*",
+        "required": false,
+        "entry": "number"
+       },
+       {
+        "name": "classes",
+        "type": "List[str]",
+        "required": true,
+        "entry": ""
+       },
+       {
+        "name": "view",
+        "type": "View",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": []
+     },
+     {
+      "node": "<host>",
+      "class": "",
+      "kind": "host",
+      "loc": "",
+      "params": [],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "folder",
+        "type": "string",
+        "entry": ""
+       },
+       {
+        "name": "number",
+        "type": "*",
+        "entry": "number"
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[0]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "stream.ops[1]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[1]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "record",
+      "target": "stream.ops[1]",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     },
+     {
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "total",
+      "target_socket": "source",
+      "kind": "ref",
+      "type": "Source"
+     },
+     {
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "stream",
+      "target_socket": "source",
+      "kind": "ref",
+      "type": "Source"
+     },
+     {
+      "source": "stream",
+      "source_socket": "stream",
+      "target": "contract",
+      "target_socket": "stream",
+      "kind": "delivered",
+      "type": "Stream"
+     },
+     {
+      "source": "stream.ops[1]",
+      "source_socket": "label",
+      "target": "contract",
+      "target_socket": "name",
+      "kind": "delivered",
+      "type": "Any"
+     },
+     {
+      "source": "<host>",
+      "source_socket": "folder",
+      "target": "noted",
+      "target_socket": "note",
+      "kind": "host",
+      "type": "string"
+     }
+    ],
+    "problems": []
+   }
+  },
+  {
+   "name": "view_given",
+   "text": "folder: here\nlimit: 2\nnoted: !class:twins.Needs\n  note: !ref:folder\ncounting: !class:twins.Count\n  stop: !ref:limit\ntotal: !class:twins.Total\n  source: !ref:counting\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}, !class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: trained\n  takes:\n    dataset: {to: folder, parts: [train, val], record: {number: Any}}\n    methods:\n      scaling: {pick: Times.factor, parameters: [Label.text]}\n    parameters: [limit]\n  gives:\n    dataset:\n      from: stream\n      record: {name: {type: Any, from: label}, number: 'Optional[Any]'}\n    classes: [cat, dog]\n    view: {from: total}\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "noted",
+      "class": "twins.Needs",
+      "kind": "op",
+      "loc": "{folder}/view_given.yaml:3:8",
+      "params": [
+       "note"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "label",
+        "type": "Any",
+        "required": true,
+        "entry": "label"
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "counting",
+      "class": "twins.Count",
+      "kind": "source",
+      "loc": "{folder}/view_given.yaml:5:11",
+      "params": [
+       "stop"
+      ],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Source",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "total",
+      "class": "twins.Total",
+      "kind": "value",
+      "loc": "{folder}/view_given.yaml:7:8",
+      "params": [
+       "start"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": true,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "object",
+        "type": "object",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream",
+      "class": "recordstream.core.stream.Stream",
+      "kind": "engine",
+      "loc": "{folder}/view_given.yaml:9:9",
+      "params": [
+       "chunk_size",
+       "class_names"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[0]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[1]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[0]",
+      "class": "twins.Times",
+      "kind": "op",
+      "loc": "{folder}/view_given.yaml:11:9",
+      "params": [
+       "factor"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[1]",
+      "class": "twins.Label",
+      "kind": "op",
+      "loc": "{folder}/view_given.yaml:11:32",
+      "params": [
+       "text"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       },
+       {
+        "name": "label",
+        "type": "Any",
+        "entry": "label"
+       }
+      ]
+     },
+     {
+      "node": "contract",
+      "class": "recordstream.ops.contract.GraphContract",
+      "kind": "contract",
+      "loc": "{folder}/view_given.yaml:12:11",
+      "params": [
+       "name",
+       "stream",
+       "view",
+       "classes"
+      ],
+      "inputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "required": true,
+        "entry": ""
+       },
+       {
+        "name": "name",
+        "type": "*",
+        "required": false,
+        "entry": "name"
+       },
+       {
+        "name": "number",
+        "type": "*",
+        "required": false,
+        "entry": "number"
+       },
+       {
+        "name": "classes",
+        "type": "List[str]",
+        "required": true,
+        "entry": ""
+       },
+       {
+        "name": "view",
+        "type": "View",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": []
+     },
+     {
+      "node": "<host>",
+      "class": "",
+      "kind": "host",
+      "loc": "",
+      "params": [],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "folder",
+        "type": "string",
+        "entry": ""
+       },
+       {
+        "name": "number",
+        "type": "*",
+        "entry": "number"
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[0]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "stream.ops[1]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[1]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "record",
+      "target": "stream.ops[1]",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     },
+     {
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "total",
+      "target_socket": "source",
+      "kind": "ref",
+      "type": "Source"
+     },
+     {
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "stream",
+      "target_socket": "source",
+      "kind": "ref",
+      "type": "Source"
+     },
+     {
+      "source": "stream",
+      "source_socket": "stream",
+      "target": "contract",
+      "target_socket": "stream",
+      "kind": "delivered",
+      "type": "Stream"
+     },
+     {
+      "source": "stream.ops[1]",
+      "source_socket": "label",
+      "target": "contract",
+      "target_socket": "name",
+      "kind": "delivered",
+      "type": "Any"
+     },
+     {
+      "source": "<host>",
+      "source_socket": "folder",
+      "target": "noted",
+      "target_socket": "note",
+      "kind": "host",
+      "type": "string"
+     }
+    ],
+    "problems": [
+     "cannot wire total.object (object) into contract.view (View) at {folder}/view_given.yaml:12:11: the types do not meet"
+    ]
+   }
+  },
+  {
+   "name": "sink_absent",
+   "text": "folder: here\nlimit: 2\nnoted: !class:twins.Needs\n  note: !ref:folder\ncounting: !class:twins.Count\n  stop: !ref:limit\ntotal: !class:twins.Total\n  source: !ref:counting\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}, !class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: trained\n  takes:\n    dataset: {to: folder, parts: [train, val], record: {number: Any}}\n    methods:\n      scaling: {pick: Times.factor, parameters: [Label.text]}\n    parameters: [limit]\n  gives:\n    dataset:\n      from: stream\n      record: {name: {type: Any, from: label}, number: 'Optional[Any]'}\n    classes: [cat, dog]\n    sink:\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "noted",
+      "class": "twins.Needs",
+      "kind": "op",
+      "loc": "{folder}/sink_absent.yaml:3:8",
+      "params": [
+       "note"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "label",
+        "type": "Any",
+        "required": true,
+        "entry": "label"
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "counting",
+      "class": "twins.Count",
+      "kind": "source",
+      "loc": "{folder}/sink_absent.yaml:5:11",
+      "params": [
+       "stop"
+      ],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Source",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "total",
+      "class": "twins.Total",
+      "kind": "value",
+      "loc": "{folder}/sink_absent.yaml:7:8",
+      "params": [
+       "start"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": true,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "object",
+        "type": "object",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream",
+      "class": "recordstream.core.stream.Stream",
+      "kind": "engine",
+      "loc": "{folder}/sink_absent.yaml:9:9",
+      "params": [
+       "chunk_size",
+       "class_names"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[0]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[1]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[0]",
+      "class": "twins.Times",
+      "kind": "op",
+      "loc": "{folder}/sink_absent.yaml:11:9",
+      "params": [
+       "factor"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[1]",
+      "class": "twins.Label",
+      "kind": "op",
+      "loc": "{folder}/sink_absent.yaml:11:32",
+      "params": [
+       "text"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       },
+       {
+        "name": "label",
+        "type": "Any",
+        "entry": "label"
+       }
+      ]
+     },
+     {
+      "node": "contract",
+      "class": "recordstream.ops.contract.GraphContract",
+      "kind": "contract",
+      "loc": "{folder}/sink_absent.yaml:12:11",
+      "params": [
+       "name",
+       "stream",
+       "classes"
+      ],
+      "inputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "required": true,
+        "entry": ""
+       },
+       {
+        "name": "name",
+        "type": "*",
+        "required": false,
+        "entry": "name"
+       },
+       {
+        "name": "number",
+        "type": "*",
+        "required": false,
+        "entry": "number"
+       },
+       {
+        "name": "sink",
+        "type": "Sink",
+        "required": true,
+        "entry": ""
+       },
+       {
+        "name": "classes",
+        "type": "List[str]",
+        "required": true,
+        "entry": ""
+       }
+      ],
+      "outputs": []
+     },
+     {
+      "node": "<host>",
+      "class": "",
+      "kind": "host",
+      "loc": "",
+      "params": [],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "folder",
+        "type": "string",
+        "entry": ""
+       },
+       {
+        "name": "number",
+        "type": "*",
+        "entry": "number"
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[0]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "stream.ops[1]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[1]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "record",
+      "target": "stream.ops[1]",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     },
+     {
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "total",
+      "target_socket": "source",
+      "kind": "ref",
+      "type": "Source"
+     },
+     {
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "stream",
+      "target_socket": "source",
+      "kind": "ref",
+      "type": "Source"
+     },
+     {
+      "source": "stream",
+      "source_socket": "stream",
+      "target": "contract",
+      "target_socket": "stream",
+      "kind": "delivered",
+      "type": "Stream"
+     },
+     {
+      "source": "stream.ops[1]",
+      "source_socket": "label",
+      "target": "contract",
+      "target_socket": "name",
+      "kind": "delivered",
+      "type": "Any"
+     },
+     {
+      "source": "<host>",
+      "source_socket": "folder",
+      "target": "noted",
+      "target_socket": "note",
+      "kind": "host",
+      "type": "string"
+     }
+    ],
+    "problems": [
+     "contract.sink (Sink) is required and nothing is wired into it at {folder}/sink_absent.yaml:12:11"
+    ]
+   }
+  },
+  {
+   "name": "taken_whole",
+   "text": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  takes:\n    dataset: {record: {number: Any}}\n  gives:\n    dataset: {from: stream}\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "counting",
+      "class": "twins.Count",
+      "kind": "source",
+      "loc": "{folder}/taken_whole.yaml:1:11",
+      "params": [
+       "stop"
+      ],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Source",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream",
+      "class": "recordstream.core.stream.Stream",
+      "kind": "engine",
+      "loc": "{folder}/taken_whole.yaml:2:9",
+      "params": [
+       "chunk_size",
+       "class_names"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[0]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[0]",
+      "class": "twins.Times",
+      "kind": "op",
+      "loc": "{folder}/taken_whole.yaml:3:9",
+      "params": [
+       "factor"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "contract",
+      "class": "recordstream.ops.contract.GraphContract",
+      "kind": "contract",
+      "loc": "{folder}/taken_whole.yaml:4:11",
+      "params": [
+       "name",
+       "stream"
+      ],
+      "inputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "required": true,
+        "entry": ""
+       }
+      ],
+      "outputs": []
+     },
+     {
+      "node": "<host>",
+      "class": "",
+      "kind": "host",
+      "loc": "",
+      "params": [],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "records",
+        "type": "Stream",
+        "entry": ""
+       },
+       {
+        "name": "number",
+        "type": "*",
+        "entry": "number"
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[0]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "stream",
+      "source_socket": "stream",
+      "target": "contract",
+      "target_socket": "stream",
+      "kind": "delivered",
+      "type": "Stream"
+     },
+     {
+      "source": "<host>",
+      "source_socket": "records",
+      "target": "stream",
+      "target_socket": "source",
+      "kind": "host",
+      "type": "Stream"
+     }
+    ],
+    "problems": []
+   }
+  },
+  {
+   "name": "value_taken",
+   "text": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  takes:\n    values: {stop: int}\n  gives:\n    dataset: {from: stream}\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "counting",
+      "class": "twins.Count",
+      "kind": "source",
+      "loc": "{folder}/value_taken.yaml:1:11",
+      "params": [
+       "stop"
+      ],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Source",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream",
+      "class": "recordstream.core.stream.Stream",
+      "kind": "engine",
+      "loc": "{folder}/value_taken.yaml:2:9",
+      "params": [
+       "chunk_size",
+       "class_names"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[0]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[0]",
+      "class": "twins.Times",
+      "kind": "op",
+      "loc": "{folder}/value_taken.yaml:4:9",
+      "params": [
+       "factor"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "contract",
+      "class": "recordstream.ops.contract.GraphContract",
+      "kind": "contract",
+      "loc": "{folder}/value_taken.yaml:5:11",
+      "params": [
+       "name",
+       "stream"
+      ],
+      "inputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "required": true,
+        "entry": ""
+       }
+      ],
+      "outputs": []
+     },
+     {
+      "node": "<host>",
+      "class": "",
+      "kind": "host",
+      "loc": "",
+      "params": [],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "stop",
+        "type": "integer",
+        "entry": ""
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[0]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "stream",
+      "target_socket": "source",
+      "kind": "ref",
+      "type": "Source"
+     },
+     {
+      "source": "stream",
+      "source_socket": "stream",
+      "target": "contract",
+      "target_socket": "stream",
+      "kind": "delivered",
+      "type": "Stream"
+     },
+     {
+      "source": "<host>",
+      "source_socket": "stop",
+      "target": "counting",
+      "target_socket": "stop",
+      "kind": "host",
+      "type": "integer"
+     }
+    ],
+    "problems": []
+   }
+  },
+  {
+   "name": "unknown_name",
+   "text": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  gives:\n    dataset: {from: nowhere}\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "counting",
+      "class": "twins.Count",
+      "kind": "source",
+      "loc": "{folder}/unknown_name.yaml:1:11",
+      "params": [
+       "stop"
+      ],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Source",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream",
+      "class": "recordstream.core.stream.Stream",
+      "kind": "engine",
+      "loc": "{folder}/unknown_name.yaml:2:9",
+      "params": [
+       "chunk_size",
+       "class_names"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[0]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[0]",
+      "class": "twins.Times",
+      "kind": "op",
+      "loc": "{folder}/unknown_name.yaml:4:9",
+      "params": [
+       "factor"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "contract",
+      "class": "recordstream.ops.contract.GraphContract",
+      "kind": "contract",
+      "loc": "{folder}/unknown_name.yaml:5:11",
+      "params": [
+       "name",
+       "stream"
+      ],
+      "inputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "required": true,
+        "entry": ""
+       }
+      ],
+      "outputs": []
+     },
+     {
+      "node": "<host>",
+      "class": "",
+      "kind": "host",
+      "loc": "",
+      "params": [],
+      "inputs": [],
       "outputs": []
      }
     ],
     "wires": [
      {
+      "source": "stream.ops[0]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[0]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
       "source": "counting",
       "source_socket": "stream",
-      "target": "contract",
-      "target_socket": "stop",
-      "kind": "delivered",
+      "target": "stream",
+      "target_socket": "source",
+      "kind": "ref",
       "type": "Source"
      }
     ],
     "problems": [
-     "counted: output 'stop' shares its name with a parameter of Count (delivered as 'stop'); confluid would push the slot's value into that parameter — rename the slot at {folder}/shared_name.yaml:2:11"
+     "counted: gives stream is read from 'nowhere', which is nothing at the top of the graph (it holds: counting, stream) at {folder}/unknown_name.yaml:5:11"
+    ]
+   }
+  },
+  {
+   "name": "value_given",
+   "text": "kept: 3\ncounting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  gives:\n    sink: kept\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "counting",
+      "class": "twins.Count",
+      "kind": "source",
+      "loc": "{folder}/value_given.yaml:2:11",
+      "params": [
+       "stop"
+      ],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Source",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream",
+      "class": "recordstream.core.stream.Stream",
+      "kind": "engine",
+      "loc": "{folder}/value_given.yaml:3:9",
+      "params": [
+       "chunk_size",
+       "class_names"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[0]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[0]",
+      "class": "twins.Times",
+      "kind": "op",
+      "loc": "{folder}/value_given.yaml:5:9",
+      "params": [
+       "factor"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "contract",
+      "class": "recordstream.ops.contract.GraphContract",
+      "kind": "contract",
+      "loc": "{folder}/value_given.yaml:6:11",
+      "params": [
+       "name",
+       "sink"
+      ],
+      "inputs": [
+       {
+        "name": "sink",
+        "type": "Sink",
+        "required": true,
+        "entry": ""
+       }
+      ],
+      "outputs": []
+     },
+     {
+      "node": "<host>",
+      "class": "",
+      "kind": "host",
+      "loc": "",
+      "params": [],
+      "inputs": [],
+      "outputs": []
+     }
+    ],
+    "wires": [
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[0]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "stream",
+      "target_socket": "source",
+      "kind": "ref",
+      "type": "Source"
+     }
+    ],
+    "problems": [
+     "contract: gives sink is read from 'kept', which is a value and no object of the graph at {folder}/value_given.yaml:6:11"
+    ]
+   }
+  },
+  {
+   "name": "unread_block",
+   "text": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  gives:\n    stream: kept\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "counting",
+      "class": "twins.Count",
+      "kind": "source",
+      "loc": "{folder}/unread_block.yaml:1:11",
+      "params": [
+       "stop"
+      ],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Source",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream",
+      "class": "recordstream.core.stream.Stream",
+      "kind": "engine",
+      "loc": "{folder}/unread_block.yaml:2:9",
+      "params": [
+       "chunk_size",
+       "class_names"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[0]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[0]",
+      "class": "twins.Times",
+      "kind": "op",
+      "loc": "{folder}/unread_block.yaml:4:9",
+      "params": [
+       "factor"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "contract",
+      "class": "recordstream.ops.contract.GraphContract",
+      "kind": "contract",
+      "loc": "{folder}/unread_block.yaml:5:11",
+      "params": [
+       "name"
+      ],
+      "inputs": [],
+      "outputs": []
+     }
+    ],
+    "wires": [
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[0]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "stream",
+      "target_socket": "source",
+      "kind": "ref",
+      "type": "Source"
+     }
+    ],
+    "problems": [
+     "contract: counted: gives has no 'stream' — it may say: dataset, record, plot, label, boxes, sink, classes, view, model, metrics at {folder}/unread_block.yaml:5:11"
+    ]
+   }
+  },
+  {
+   "name": "old_form",
+   "text": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  outputs: {stream: Stream}\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "counting",
+      "class": "twins.Count",
+      "kind": "source",
+      "loc": "{folder}/old_form.yaml:1:11",
+      "params": [
+       "stop"
+      ],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Source",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream",
+      "class": "recordstream.core.stream.Stream",
+      "kind": "engine",
+      "loc": "{folder}/old_form.yaml:2:9",
+      "params": [
+       "chunk_size",
+       "class_names"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[0]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[0]",
+      "class": "twins.Times",
+      "kind": "op",
+      "loc": "{folder}/old_form.yaml:4:9",
+      "params": [
+       "factor"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "contract",
+      "class": "recordstream.ops.contract.GraphContract",
+      "kind": "contract",
+      "loc": "{folder}/old_form.yaml:5:11",
+      "params": [
+       "name"
+      ],
+      "inputs": [],
+      "outputs": []
+     }
+    ],
+    "wires": [
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[0]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "stream",
+      "target_socket": "source",
+      "kind": "ref",
+      "type": "Source"
+     }
+    ],
+    "problems": [
+     "contract: a GraphContract has no 'outputs' — it says what the graph takes: and what it gives: at {folder}/old_form.yaml:5:11"
+    ]
+   }
+  },
+  {
+   "name": "unknown_axis",
+   "text": "flow:\n  within:\n    op: !class:twins.Between {}\n  label:\n    op: !class:twins.Label {}\noutputs: label\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: paned\n  takes:\n    record: {number: Any}\n    selection:\n      depth: [low, high]\n      grow: {step: 0.05, max: 0.25, stop: refused}\n  gives:\n    record: {label: Any}\n    plot: number\n    label: label.text\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "contract",
+      "class": "recordstream.ops.contract.GraphContract",
+      "kind": "contract",
+      "loc": "{folder}/unknown_axis.yaml:7:11",
+      "params": [
+       "name"
+      ],
+      "inputs": [
+       {
+        "name": "label",
+        "type": "*",
+        "required": false,
+        "entry": "label"
+       },
+       {
+        "name": "number",
+        "type": "*",
+        "required": false,
+        "entry": "number"
+       },
+       {
+        "name": "label.text",
+        "type": "*",
+        "required": false,
+        "entry": "label"
+       }
+      ],
+      "outputs": []
+     },
+     {
+      "node": "within",
+      "class": "twins.Between",
+      "kind": "op",
+      "loc": "{folder}/unknown_axis.yaml:3:9",
+      "params": [
+       "low",
+       "high"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "label",
+      "class": "twins.Label",
+      "kind": "op",
+      "loc": "{folder}/unknown_axis.yaml:5:9",
+      "params": [
+       "text"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       },
+       {
+        "name": "label",
+        "type": "Any",
+        "entry": "label"
+       }
+      ]
+     },
+     {
+      "node": "<host>",
+      "class": "",
+      "kind": "host",
+      "loc": "",
+      "params": [],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "number",
+        "type": "*",
+        "entry": "number"
+       },
+       {
+        "name": "depth",
+        "type": "number",
+        "entry": ""
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "within",
+      "source_socket": "record",
+      "target": "label",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     },
+     {
+      "source": "label",
+      "source_socket": "label",
+      "target": "contract",
+      "target_socket": "label",
+      "kind": "entry",
+      "type": "Any"
+     },
+     {
+      "source": "label",
+      "source_socket": "label",
+      "target": "contract",
+      "target_socket": "label.text",
+      "kind": "entry",
+      "type": "Any"
+     },
+     {
+      "source": "<host>",
+      "source_socket": "depth",
+      "target": "within",
+      "target_socket": "low",
+      "kind": "host",
+      "type": "number"
+     },
+     {
+      "source": "<host>",
+      "source_socket": "depth",
+      "target": "within",
+      "target_socket": "high",
+      "kind": "host",
+      "type": "number"
+     }
+    ],
+    "problems": [
+     "paned: takes a selection over 'depth' — an axis of a box is one of: y, x at {folder}/unknown_axis.yaml:7:11"
+    ]
+   }
+  },
+  {
+   "name": "unknown_folder_key",
+   "text": "folder: here\nlimit: 2\nnoted: !class:twins.Needs\n  note: !ref:folder\ncounting: !class:twins.Count\n  stop: !ref:limit\ntotal: !class:twins.Total\n  source: !ref:counting\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}, !class:twins.Label {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: trained\n  takes:\n    dataset: {to: nowhere, parts: [train, val], record: {number: Any}}\n    methods:\n      scaling: {pick: Times.factor, parameters: [Label.text]}\n    parameters: [limit]\n  gives:\n    dataset:\n      from: stream\n      record: {name: {type: Any, from: label}, number: 'Optional[Any]'}\n    classes: [cat, dog]\n    view:\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "noted",
+      "class": "twins.Needs",
+      "kind": "op",
+      "loc": "{folder}/unknown_folder_key.yaml:3:8",
+      "params": [
+       "note"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "label",
+        "type": "Any",
+        "required": true,
+        "entry": "label"
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "counting",
+      "class": "twins.Count",
+      "kind": "source",
+      "loc": "{folder}/unknown_folder_key.yaml:5:11",
+      "params": [
+       "stop"
+      ],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Source",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "total",
+      "class": "twins.Total",
+      "kind": "value",
+      "loc": "{folder}/unknown_folder_key.yaml:7:8",
+      "params": [
+       "start"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": true,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "object",
+        "type": "object",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream",
+      "class": "recordstream.core.stream.Stream",
+      "kind": "engine",
+      "loc": "{folder}/unknown_folder_key.yaml:9:9",
+      "params": [
+       "chunk_size",
+       "class_names"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[0]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[1]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[0]",
+      "class": "twins.Times",
+      "kind": "op",
+      "loc": "{folder}/unknown_folder_key.yaml:11:9",
+      "params": [
+       "factor"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[1]",
+      "class": "twins.Label",
+      "kind": "op",
+      "loc": "{folder}/unknown_folder_key.yaml:11:32",
+      "params": [
+       "text"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       },
+       {
+        "name": "label",
+        "type": "Any",
+        "entry": "label"
+       }
+      ]
+     },
+     {
+      "node": "contract",
+      "class": "recordstream.ops.contract.GraphContract",
+      "kind": "contract",
+      "loc": "{folder}/unknown_folder_key.yaml:12:11",
+      "params": [
+       "name",
+       "stream",
+       "classes"
+      ],
+      "inputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "required": true,
+        "entry": ""
+       },
+       {
+        "name": "name",
+        "type": "*",
+        "required": false,
+        "entry": "name"
+       },
+       {
+        "name": "number",
+        "type": "*",
+        "required": false,
+        "entry": "number"
+       },
+       {
+        "name": "classes",
+        "type": "List[str]",
+        "required": true,
+        "entry": ""
+       },
+       {
+        "name": "view",
+        "type": "View",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": []
+     },
+     {
+      "node": "<host>",
+      "class": "",
+      "kind": "host",
+      "loc": "",
+      "params": [],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "nowhere",
+        "type": "string",
+        "entry": ""
+       },
+       {
+        "name": "number",
+        "type": "*",
+        "entry": "number"
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[0]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "stream.ops[1]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[1]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "record",
+      "target": "stream.ops[1]",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     },
+     {
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "total",
+      "target_socket": "source",
+      "kind": "ref",
+      "type": "Source"
+     },
+     {
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "stream",
+      "target_socket": "source",
+      "kind": "ref",
+      "type": "Source"
+     },
+     {
+      "source": "stream",
+      "source_socket": "stream",
+      "target": "contract",
+      "target_socket": "stream",
+      "kind": "delivered",
+      "type": "Stream"
+     },
+     {
+      "source": "stream.ops[1]",
+      "source_socket": "label",
+      "target": "contract",
+      "target_socket": "name",
+      "kind": "delivered",
+      "type": "Any"
+     }
+    ],
+    "problems": [
+     "trained: the taken dataset is put in 'nowhere', which is nothing at the top of the graph (it holds: folder, limit, noted, counting, total, stream) at {folder}/unknown_folder_key.yaml:12:11"
+    ]
+   }
+  },
+  {
+   "name": "two_contracts",
+   "text": "counting: !class:twins.Count {}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops: [!class:twins.Times {}]\ncontract: !class:recordstream.ops.contract.GraphContract\n  name: counted\n  gives:\n    dataset: {}\nsecond: !class:recordstream.ops.contract.GraphContract {gives: {dataset: {}}}\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "counting",
+      "class": "twins.Count",
+      "kind": "source",
+      "loc": "{folder}/two_contracts.yaml:1:11",
+      "params": [
+       "stop"
+      ],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Source",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream",
+      "class": "recordstream.core.stream.Stream",
+      "kind": "engine",
+      "loc": "{folder}/two_contracts.yaml:2:9",
+      "params": [
+       "chunk_size",
+       "class_names"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[0]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[0]",
+      "class": "twins.Times",
+      "kind": "op",
+      "loc": "{folder}/two_contracts.yaml:4:9",
+      "params": [
+       "factor"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "contract",
+      "class": "recordstream.ops.contract.GraphContract",
+      "kind": "contract",
+      "loc": "{folder}/two_contracts.yaml:5:11",
+      "params": [
+       "name"
+      ],
+      "inputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "required": true,
+        "entry": ""
+       }
+      ],
+      "outputs": []
+     },
+     {
+      "node": "second",
+      "class": "recordstream.ops.contract.GraphContract",
+      "kind": "contract",
+      "loc": "{folder}/two_contracts.yaml:9:9",
+      "params": [
+       "name"
+      ],
+      "inputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "required": true,
+        "entry": ""
+       }
+      ],
+      "outputs": []
+     },
+     {
+      "node": "<host>",
+      "class": "",
+      "kind": "host",
+      "loc": "",
+      "params": [],
+      "inputs": [],
+      "outputs": []
+     }
+    ],
+    "wires": [
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[0]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "counting",
+      "source_socket": "stream",
+      "target": "stream",
+      "target_socket": "source",
+      "kind": "ref",
+      "type": "Source"
+     }
+    ],
+    "problems": [
+     "second: a second graph contract at {folder}/two_contracts.yaml:9:9 — the root is contract",
+     "contract.stream (Stream) is required and nothing is wired into it at {folder}/two_contracts.yaml:5:11",
+     "second.stream (Stream) is required and nothing is wired into it at {folder}/two_contracts.yaml:9:9"
     ]
    }
   },

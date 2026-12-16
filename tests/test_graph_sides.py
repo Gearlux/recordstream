@@ -44,6 +44,14 @@ class Scores:
 
 
 @configurable
+class Holder:
+    """An object with a block of its own."""
+
+    def __init__(self, held: Optional[Dict[str, Any]] = None) -> None:
+        self.held = held
+
+
+@configurable
 class Window:
     """A step that reads the drawn box."""
 
@@ -147,12 +155,6 @@ class TestTheMapsAreWorkedOut:
         assert contract.class_names == ["cat", "dog"]
         assert GraphContract(gives={"classes": {"type": "Optional[List[str]]"}}).optional == {"classes": "List[str]"}
 
-    def test_a_contract_written_as_maps_is_as_it_was(self) -> None:
-        contract = GraphContract(outputs={"stream": "Stream"}, records={"image": "Image"})
-        assert not contract.two_sided
-        assert contract.outputs == {"stream": "Stream"}
-        assert contract_in({"contract": contract}) is contract
-
 
 class TestWhatIsRefusedWhereItIsRead:
     @pytest.mark.parametrize(
@@ -188,10 +190,6 @@ class TestWhatIsRefusedWhereItIsRead:
         contract = GraphContract(name="g", takes={"dataset": {"record": {"input": "Imag"}}})
         with pytest.raises(ContractError, match="g: takes 'input' of type 'Imag'"):
             contract.check_declaration()
-
-    def test_maps_that_say_something_else_beside_the_blocks(self) -> None:
-        with pytest.raises(ContractError, match="outputs is written beside takes and gives"):
-            GraphContract(gives={"sink": "kept"}, outputs={"stream": "Stream"})
 
 
 class TestAContractIsFoundInItsDocument:
@@ -262,7 +260,7 @@ class TestNoKeyOfABlockReachesAnObject:
     def test_why_a_reference_would(self, tmp_path: Path) -> None:
         graph = tmp_path / "g.yaml"
         graph.write_text(
-            f"contract: {CONTRACT}\n  delivered:\n    plot: psd\n    stream: !ref:scores\n"
+            f"holder: !class:{__name__}.Holder\n  held:\n    plot: psd\n    one: !ref:scores\n"
             f"scores: !class:{__name__}.Scores {{}}\n"
         )
         assert load(graph)["scores"].plot == "psd", "confluid hands a block's keys to an object held inside it"

@@ -405,7 +405,7 @@ fn the_contract_is_read_and_never_built() {
     // the host's declaration of what the graph takes: no step, and no Rust class stands behind it
     let dir = folder();
     let text = format!(
-        "{FLOW_TEXT}contract: !class:recordstream.ops.contract.GraphContract\n  name: sum\n  inputs: {{value: float}}\n  outputs: {{}}\n"
+        "{FLOW_TEXT}contract: !class:recordstream.ops.contract.GraphContract\n  name: sum\n  takes: {{values: {{value: float}}}}\n"
     );
     let mut graph = Graph::load(&write(&dir, "sum.yaml", &text)).unwrap();
     assert_eq!(value(&mut graph, 3.0), 14.0);

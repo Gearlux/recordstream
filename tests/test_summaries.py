@@ -250,13 +250,10 @@ class TestAnEntryTheGraphsContractDeclares:
     entry no record holds."""
 
     def _nothing_labelled(self, class_names: Any = None) -> Stream:
-        root = GraphContract(
-            name="pictures",
-            outputs={"stream": "Stream"},
-            optional_records={"boxes": "Boxes", "label": "Label"},
-            delivered={"stream": Stream(source=cast(Any, _Source([{}, {}, {}])), class_names=class_names)},
-        )
-        return cast(Stream, root.stream())
+        record = {"boxes": "Optional[Boxes]", "label": "Optional[Label]"}
+        root = GraphContract(name="pictures", gives={"dataset": {"from": "stream", "record": record}})
+        stream = Stream(source=cast(Any, _Source([{}, {}, {}])), class_names=class_names)
+        return cast(Stream, root.bound({"stream": stream}).stream())
 
     def test_its_classes_are_counted_as_none(self) -> None:
         stream = self._nothing_labelled(CLASSES)

@@ -143,8 +143,8 @@ flow:
 outputs: read
 contract: !class:recordstream.ops.contract.GraphContract
   name: paired
-  inputs: {{image: Image}}
-  outputs: {{}}
+  takes:
+    record: {{image: Image}}
 app:
   inputs:
     - [write, field]

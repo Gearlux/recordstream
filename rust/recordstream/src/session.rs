@@ -137,8 +137,8 @@ fn declared(graph: &Path) -> Result<Declared, Error> {
 /// What a graph is made of, as JSON: `{graph, file, settings_file, mode, nodes, settings, set,
 /// problems}`.
 ///
-/// `nodes` are `{node, class, params}`, the objects at the top of the document first, `settings` the `{key, node, param}` its `app:` block
-/// declares, `set` the values its settings file sets, by key, and `problems` the entries of the
+/// `nodes` are `{node, class, params}`, the objects at the top of the document first, `settings`
+/// the `{key, node, param}` its contract's `takes` or its `app:` block declares, `set` the values its settings file sets, by key, and `problems` the entries of the
 /// block that name nothing. Nothing is built. A settings line that names no setting is refused
 /// at its line. `settings` is a settings file kept elsewhere; `None` is the one the graph's
 /// `include:` line names (none: no setting is read, and `settings_file` is where a first one
@@ -165,9 +165,8 @@ pub fn describe_graph(graph: &Path, settings: Option<&Path>) -> Result<Json, Err
             set.insert(field.key, value.map_or(Json::Null, confluid_json));
         }
     }
-    let nodes: Vec<Json> = document::card_nodes(graph)?
+    let nodes: Vec<Json> = setting_nodes(graph)?
         .into_iter()
-        .chain(setting_nodes(graph)?)
         .map(|node| json!({"node": node.name, "class": node.class_path, "params": node.params}))
         .collect();
     let fields: Vec<Json> = declared

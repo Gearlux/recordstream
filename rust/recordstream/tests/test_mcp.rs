@@ -73,6 +73,23 @@ impl Op for Keep {
     }
 }
 
+/// Keep a record whose number lies between `low` and `high`; drop the others.
+#[configurable(name = "twins.Between", category = "op", implements(recordstream::Op))]
+#[derive(Debug)]
+pub struct Between {
+    #[confluid(default = 0.0)]
+    pub low: f64,
+    #[confluid(default = 9.0)]
+    pub high: f64,
+}
+
+impl Op for Between {
+    fn call(&mut self, record: Record) -> Result<Option<Record>, Error> {
+        let number = record["number"].as_f64().unwrap_or(f64::NAN);
+        Ok((self.low..=self.high).contains(&number).then_some(record))
+    }
+}
+
 /// Write the entry `label`.
 #[configurable(name = "twins.Label", category = "op", implements(recordstream::Op))]
 #[derive(Debug)]
@@ -402,6 +419,13 @@ impl Item for Image {
     const NAME: &'static str = "Image";
 }
 
+// Python: mcp_rust_references.py case "contract_names" (test_graph_sides.py, test_flow_document_wires.py:
+// what the blocks name is renamed, set and taken out with the object it names)
+#[test]
+fn the_names_in_a_contracts_blocks_follow_the_objects_they_name() {
+    replay("contract_names");
+}
+
 // Python: case "contract_declared" (test_graph_contract.py::TestDeclaration, TestAnOptionalSlot,
 // TestARecordEntryWiredIntoTheRoot, TestAnOptionalRecordEntry; test_flow_document_document.py's
 // cards — a top-level object is a node, the root is not removed)
@@ -592,7 +616,7 @@ fn the_server_speaks_json_rpc_over_lines() {
 
 // Python: mcp_rust_references.py "models" (test_document_model.py: the model's nodes, sockets and
 // wires; test_document_check.py: a wire whose types do not meet, a required input nothing is
-// wired into, a contract slot named like a parameter of a delivered object)
+// wired into, what a contract's blocks are refused for; test_graph_sides.py)
 #[test]
 fn a_documents_model_is_pythons_nodes_wires_and_problems() {
     let references = references();
@@ -626,7 +650,7 @@ fn a_card_is_added_above_the_contract_named_after_its_class() {
 }
 
 // Python: mcp_rust_references.py case "add_wire" (test_flow_document_wires.py::TestIntoACardsSlot,
-// TestIntoARootsOutputSlot::test_delivered_is_made_when_the_root_has_none)
+// TestIntoARootsOutputSlot)
 #[test]
 fn a_wire_is_saved_as_a_reference_in_the_slot_it_enters() {
     replay("add_wire");

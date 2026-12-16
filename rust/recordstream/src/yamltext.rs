@@ -28,8 +28,6 @@ pub(crate) struct Node {
     /// Its first and one-past-last byte in the text.
     pub(crate) start: usize,
     pub(crate) end: usize,
-    /// Whether it is a scalar written plain: neither quoted nor a block scalar.
-    pub(crate) plain: bool,
 }
 
 impl Node {
@@ -47,14 +45,6 @@ impl Node {
             Yaml::Map(pairs) => Some(pairs),
             _ => None,
         }
-    }
-
-    /// Whether it reads as null: an untagged plain scalar `null`, `~` or nothing (PyYAML's
-    /// resolver); a quoted `'null'` is a text.
-    pub(crate) fn is_null(&self) -> bool {
-        self.plain
-            && self.tag.is_none()
-            && matches!(self.scalar(), Some("" | "~" | "null" | "Null" | "NULL"))
     }
 
     /// The value under the scalar key `key` of a mapping.
@@ -135,7 +125,6 @@ fn node(events: &[(Event<'_>, Span)], place: &mut usize, bytes: &[usize], text: 
             .map(|tag| format!("{}{}", tag.handle, tag.suffix)),
         _ => None,
     };
-    let plain = matches!(event, Event::Scalar(_, ScalarStyle::Plain, ..));
     let (yaml, end) = match event {
         Event::MappingStart(..) => {
             let mut pairs = Vec::new();
@@ -180,7 +169,6 @@ fn node(events: &[(Event<'_>, Span)], place: &mut usize, bytes: &[usize], text: 
         col: span.start.col() + 1,
         start,
         end,
-        plain,
     }
 }
 
@@ -644,71 +632,6 @@ pub(crate) fn set_marker_edit(
     }
 }
 
-/// The edits setting `entry: spelled` in the mapping the marker holds under `mapping_key` (a
-/// root's `delivered:`, `set_entry_edits`): replaced when spelled, else appended; a mapping the
-/// marker does not spell yet is added as its last pair, in the marker's own form.
-pub(crate) fn set_entry_edits(
-    text: &str,
-    marker: &Node,
-    mapping_key: &str,
-    entry: &str,
-    spelled: &str,
-) -> Result<Vec<Edit>, String> {
-    if let Yaml::Map(pairs) = &marker.yaml {
-        if let Some((key, value)) = pair(marker, mapping_key) {
-            if let Yaml::Map(entries) = &value.yaml {
-                if let Some((name, held)) = pair(value, entry) {
-                    return Ok(vec![replace_value_edit(text, name, held, spelled)]);
-                }
-                if flow_style(text, value) || !entries.is_empty() {
-                    return Ok(vec![append_pair_edit(text, value, entry, spelled)?]);
-                }
-            }
-            if value.tag.is_none() && value.scalar() == Some("") && value.start == value.end {
-                if flow_style(text, marker) {
-                    return Ok(vec![replace_value_edit(
-                        text,
-                        key,
-                        value,
-                        &format!("{{{entry}: {spelled}}}"),
-                    )]);
-                }
-                let at = after_line(text, first_line(text, key));
-                let indent = " ".repeat(key.col + 1);
-                return Ok(vec![(at, at, format!("{indent}{entry}: {spelled}\n"))]);
-            }
-            let kind = match value.yaml {
-                Yaml::Scalar(_) => "ScalarNode",
-                Yaml::Seq(_) => "SequenceNode",
-                Yaml::Map(_) => "MappingNode",
-            };
-            return Err(format!(
-                "{}: {mapping_key} holds a {kind} — it must be a mapping to take '{entry}'",
-                place(text, marker)
-            ));
-        }
-        if !flow_style(text, marker) && !pairs.is_empty() {
-            let indent = " ".repeat(pairs[0].0.col - 1);
-            let at = after_line(text, last_content_line(text, &pairs[pairs.len() - 1].1));
-            return Ok(vec![(
-                at,
-                at,
-                format!(
-                    "{}{indent}{mapping_key}:\n{indent}  {entry}: {spelled}\n",
-                    lead(text, at)
-                ),
-            )]);
-        }
-    }
-    let space = if bare_tag(spelled) { " " } else { "" };
-    Ok(vec![insert_pair_edit(
-        text,
-        marker,
-        mapping_key,
-        &format!("{{{entry}: {spelled}{space}}}"),
-    )?])
-}
-
 /// The edit taking the pair `key` out of `mapping` (`cut_pair_edit`): in block form its key line
 /// through the last line of its value's content, in a one-line flow mapping its text and one
 /// separating comma.
@@ -993,7 +916,65 @@ pub(crate) fn rename(text: &str, root: &Node, old: &str, new: &str) -> String {
     let mut scoped = Vec::new();
     walk(root, true, &mut scoped);
     edits.extend(step_reference_edits(&scoped, old, new));
+    edits.extend(contract_name_edits(root, old, new));
     apply(text, &edits)
+}
+
+/// The names of a contract's two blocks that say `old` (`_contract_name_edits`): what `gives` is
+/// read from, the parameters `takes` names of it (`old.level`) and the key a dataset's folder is
+/// put in. A record entry's `from:` names a key of the record, never an object, and stays.
+fn contract_name_edits(root: &Node, old: &str, new: &str) -> Vec<Edit> {
+    let Some((_, contract)) = crate::document::cards_of(root)
+        .into_iter()
+        .find(|(_, card)| crate::document::is_contract(card))
+    else {
+        return Vec::new();
+    };
+    let mut named: Vec<&Node> = Vec::new();
+    if let Some(gives) = contract.get("gives") {
+        named.extend(gives.get("dataset").and_then(|dataset| dataset.get("from")));
+        for slot in crate::sides::slot_names() {
+            let held = gives.get(slot);
+            named.extend(held);
+            named.extend(held.and_then(|held| held.get("from")));
+        }
+    }
+    if let Some(takes) = contract.get("takes") {
+        named.extend(takes.get("dataset").and_then(|dataset| dataset.get("to")));
+        named.extend(takes.get("model"));
+        for (_, dataset) in takes
+            .get("datasets")
+            .and_then(Node::pairs)
+            .unwrap_or_default()
+        {
+            named.extend(dataset.get("to"));
+        }
+        for (_, method) in takes
+            .get("methods")
+            .and_then(Node::pairs)
+            .unwrap_or_default()
+        {
+            named.extend(method.get("pick"));
+            named.extend(members_of(method.get("parameters")));
+        }
+        named.extend(members_of(takes.get("parameters")));
+    }
+    named
+        .into_iter()
+        .filter_map(|node| {
+            let rest = node.scalar()?.strip_prefix(old)?;
+            (rest.is_empty() || rest.starts_with('.'))
+                .then(|| replace_scalar_edit(node, &spell_text(&format!("{new}{rest}"), false)))
+        })
+        .collect()
+}
+
+/// The members of a sequence, none of anything else.
+fn members_of(node: Option<&Node>) -> &[Node] {
+    match node.map(|node| &node.yaml) {
+        Some(Yaml::Seq(members)) => members,
+        _ => &[],
+    }
 }
 
 /// One-line YAML for a text (`spell`, PyYAML's choice of style): bare when it reads back as the

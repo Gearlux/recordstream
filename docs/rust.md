@@ -18,7 +18,8 @@ It is the first part of a Rust implementation. What it holds today:
 | an op, a callable on a record | `Op`; a function `Record -> Result<Option<Record>, Error>` is one |
 | an op's `consumes`, `produces` | `Op::consumes`, `Op::produces` |
 | `check_chain`, `Tracer.check` | the check a `Tracer` runs before the first node |
-| `GraphContract`, its `check_declaration` | `GraphContract`, `GraphContract::check_declaration` |
+| `GraphContract`, its `check_declaration` | `GraphContract`; its blocks are read off the document and checked with every edit |
+| `recordstream.sides.register_axis` | `register_axis` |
 | `FlowStep`, `parse_flow`, `run_steps` | `FlowStep`, `Flow::new`, `Flow::run` |
 | `ValueError`, `TypeError`, `AttributeError`, `KeyError` | `Error::Value`, `Type`, `Attribute`, `Key` |
 | `StepReferenceError` | `Error::StepReference` |
@@ -262,7 +263,6 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | a graph renamed together with its settings file | `included_renamed` points its include line at the new name | none: nothing in the crate copies or renames a graph |
 | a pane over one box (`flow/box.py`) | `box_fill` and `fill`, and `over_box` growing the band until the run names something | `box_fill` and `fill` (`boxfill.rs`), the nodes handed over as `BoxNode`s; nothing grows a box, the `grow` block is read only |
 | a graph's edits | also the editor's: `convert_to_subgraph`, copy and paste, `extract_steps` / `include_steps` / `insert_steps`, the several-at-once `move_members` / `remove_steps`, `replace_text`, `reset_settings`, `set_settings`, `set_map`, `set_slot` | the eight the graph tools serve |
-| a contract written as `takes` / `gives`, a record entry of a plain type (`bool`) | read, its names looked up by `contract_of`; its settings and its box are the graph's | none yet: the crate reads the maps alone |
 | a contract's classes | `RecordContract` runs as an op; `ClassNamesOutput`, `ClassNamesScan`, `WiredEntries`, `flag_producers` | none: a contract is read and checked, never built or run |
 | a `Stream`'s methods | `batch`, `joint`, `project`, `parallel`, `to_sink`, `from_source`, `from_ops_yaml`, `iter_noting`, `len` and an index | none: a `Stream` is a graph file's ops and source, run one record at a time |
 | a trace read by a program | `Tracer.report`, `Tracer.snapshot` | `to_json` |
@@ -278,12 +278,12 @@ record order. A miss is refused in Python's words: `Probe: field 'label' is str,
 | a class that cannot be found (`add_step`) | the derived model's problem | Rust confluid's words |
 | a step edit (`add_step`, `remove_step`, `rename_node`) | a step of any level, a member of an op list, a card | a step of the flow, a member of an op list, an object at the top of the document; removing a node written inside another that is no member of an op list is refused: `<node> is a member of an object, not a flow step — the Rust server does not add or remove one` |
 | an edit inside a subgraph | every edit, as at the top level | `set_param` alone; `add_step`, `remove_step`, `add_wire`, `remove_wire`, `move_member` and `rename_node` naming an inner node are refused: `<node> is a node inside a subgraph — the Rust server sets its parameters (set_param), and adds, removes, renames and wires nothing inside a subgraph` |
-| an edit's check (`set_param`, the step edits) | the edited graph's model derived and checked; refused when it gains a problem | the edited graph loaded, its model derived and checked (`model.rs`) and, with a contract, its chain checked from the contract's inputs; refused when it gains a problem |
+| an edit's check (`set_param`, the step edits) | the edited graph's model derived and checked; refused when it gains a problem | the edited graph loaded, its model derived and checked (`model.rs`) and, with a contract, its chain checked from what the contract takes; refused when it gains a problem |
 | a node's kind | its `node_kind`, its category or role, else its shape | its confluid category or role; a class with neither is an op in a flow step or an op list, else a value — `add_step` adds it as an op, `add_node` as a card |
 | a node's sockets | the engine grammar's slots, the class's `sockets`, else its annotations | the engine grammar's slots, else the slot's Rust type: a shared trait object (`SharedTrait<dyn Source>`) is a socket of the trait's name |
 | an `@output`'s socket type | the class's `sockets`, else its annotation | its Rust type: a float a number, an integer an integer, a string a string, a bool a boolean, anything else an object |
 | an item type into its base | meets (`issubclass`) | meets its own name only: Rust items name no base |
-| what the model draws | every wire | no stream box's feed wires, no `values` card of a top-level mapping, no gates or outcome sockets, no host wire into a source's parameter, no alias of an object written twice |
+| what the model draws | every wire | no stream box's feed wires, no `values` card of a top-level mapping, no gates or outcome sockets, no `ops: !ref:<key>` of a list at the top of the document, no alias of an object written twice |
 | a parameter confluid hands a top-level key by its name (`set_param`) | refused, naming the key | not checked |
 | `run_graph` with `file` | the file read by a registered format | refused: the crate reads no format |
 | the MCP protocol | the SDK's: the `initialize` handshake and the stateless one | the `initialize` handshake (2024-11-05 to 2025-11-25) |

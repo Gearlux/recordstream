@@ -409,11 +409,12 @@ def sides_of(
     delivered: Optional[Mapping[str, Any]] = None,
     parameters: Sequence[str] = (),
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """The two blocks, ``(takes, gives)``, that say what the maps of a contract say: for a program that writes a graph
-    and knows its contract by slot and kind. Plain values, ready to be written as YAML; an empty block says nothing.
+    """The two blocks, ``(takes, gives)``, of a contract known as maps: for a program that writes a graph
+    and knows its contract by slot and type. Plain values, ready to be written as YAML; an empty block says nothing.
 
     Args:
-        inputs, outputs, records, optional, optional_records: As a ``GraphContract`` written as maps takes them.
+        inputs, outputs, records, optional, optional_records: ``{slot or entry: type}``, as a ``GraphContract`` reads
+            them back.
         delivered: ``{slot: what it is read from}`` — the NAME of the object at the top of the graph, or the class
             names typed as a list; for a record entry the key it is read from.
         parameters: What a person sets, each ``<node or class>.<parameter>``.

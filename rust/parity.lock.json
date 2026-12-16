@@ -1,7 +1,7 @@
 {
   "pairs": {
     "recordstream/src/boxfill.rs": {
-      "commit": "6a2af92552f7ce5e330c8d66065fedc605cddae8",
+      "commit": "c5a76da5f0df3b3eaaa9f200f8be723a085c41e0",
       "python": {
         "recordstream.flow.box:BoxFill": {
           "code": "912c4457436d6231",
@@ -24,7 +24,7 @@
           }
         },
         "recordstream.flow.box:box_fill": {
-          "code": "8511f454655ab069",
+          "code": "f836a64aee7d2cb9",
           "file": "recordstream/flow/box.py",
           "surface": {
             "recordstream.flow.box:box_fill": "(document: Any, where: str) -> BoxFill"
@@ -39,14 +39,14 @@
         }
       },
       "rust": {
-        "recordstream/src/boxfill.rs": "34984c82c44b5d23"
+        "recordstream/src/boxfill.rs": "4ad21e3890b8041f"
       }
     },
     "recordstream/src/contract.rs": {
-      "commit": "a952212cd483f8bd2dd7da9bd0d0e62dc324d76b",
+      "commit": "c5a76da5f0df3b3eaaa9f200f8be723a085c41e0",
       "python": {
         "recordstream.ops.contract": {
-          "code": "01ea884dc609b200",
+          "code": "14e0936c5ec10399",
           "file": "recordstream/ops/contract.py",
           "surface": {
             "recordstream.ops.contract:ChainContractError": "class ChainContractError(RecordstreamError, ValueError)",
@@ -62,17 +62,26 @@
             "recordstream.ops.contract:ClassNamesScan.class_names": "@property @output (self) -> List[str]",
             "recordstream.ops.contract:ClassNamesScan.num_classes": "@property (self) -> int",
             "recordstream.ops.contract:ClassNamesScan.sockets": ": ClassVar[Dict[str, str]] = {'class_names': 'List[str]'}",
-            "recordstream.ops.contract:ContractError": "class ContractError(RecordstreamError, ValueError)",
             "recordstream.ops.contract:GraphContract": "@configurable(category='contract', group='graph', constant=True) class GraphContract",
-            "recordstream.ops.contract:GraphContract.__init__": "(self, name: str='', inputs: Optional[Dict[str, str]]=None, outputs: Optional[Dict[str, str]]=None, records: Optional[Dict[str, str]]=None, delivered: Optional[Dict[str, Any]]=None, optional: Optional[Dict[str, str]]=None, optional_records: Optional[Dict[str, str]]=None) -> None",
+            "recordstream.ops.contract:GraphContract.__init__": "(self, name: str='', takes: NoBroadcast[Any]=None, gives: NoBroadcast[Any]=None) -> None",
+            "recordstream.ops.contract:GraphContract.bound": "(self, document: Any) -> 'GraphContract'",
             "recordstream.ops.contract:GraphContract.check": "(self) -> None",
             "recordstream.ops.contract:GraphContract.check_declaration": "(self) -> None",
             "recordstream.ops.contract:GraphContract.class_names": "@property (self) -> List[str]",
+            "recordstream.ops.contract:GraphContract.delivered": "@property (self) -> Dict[str, Any]",
+            "recordstream.ops.contract:GraphContract.given": "@property (self) -> Given",
+            "recordstream.ops.contract:GraphContract.inputs": "@property (self) -> Dict[str, str]",
             "recordstream.ops.contract:GraphContract.label": "@property (self) -> str",
             "recordstream.ops.contract:GraphContract.missing": "(self) -> List[str]",
+            "recordstream.ops.contract:GraphContract.optional": "@property (self) -> Dict[str, str]",
+            "recordstream.ops.contract:GraphContract.optional_records": "@property (self) -> Dict[str, str]",
+            "recordstream.ops.contract:GraphContract.outputs": "@property (self) -> Dict[str, str]",
+            "recordstream.ops.contract:GraphContract.records": "@property (self) -> Dict[str, str]",
             "recordstream.ops.contract:GraphContract.records_contract": "(self) -> Optional[RecordContract]",
             "recordstream.ops.contract:GraphContract.stream": "(self) -> Any",
+            "recordstream.ops.contract:GraphContract.taken": "@property (self) -> Taken",
             "recordstream.ops.contract:GraphContract.wired_entries": "(self) -> Dict[str, str]",
+            "recordstream.ops.contract:GraphContract.with_stream": "(self, stream: Any) -> 'GraphContract'",
             "recordstream.ops.contract:RecordContract": "@configurable(category='op', group='contract') class RecordContract",
             "recordstream.ops.contract:RecordContract.__call__": "(self, record: Record) -> Record",
             "recordstream.ops.contract:RecordContract.__init__": "(self, fields: Optional[Dict[str, str]]=None, name: str='') -> None",
@@ -81,13 +90,17 @@
             "recordstream.ops.contract:WiredEntries.__call__": "(self, record: Record) -> Record",
             "recordstream.ops.contract:WiredEntries.__init__": "(self, entries: Optional[Dict[str, str]]=None, fields: Optional[Dict[str, str]]=None, name: str='', optional: Optional[List[str]]=None) -> None",
             "recordstream.ops.contract:WiredEntries.node_kind": ": ClassVar[str] = 'op'",
-            "recordstream.ops.contract:check_chain": "(ops: Sequence[Any], *, provided: Iterable[str]=(), raised: Iterable[str]=(), where: str='') -> None",
-            "recordstream.ops.contract:flag_producers": "(ops: Sequence[Any]) -> Dict[str, int]"
+            "recordstream.ops.contract:check_chain": "(ops: Sequence[Any], *, provided: Union[Mapping[str, str], Iterable[str]]=(), raised: Iterable[str]=(), where: str='') -> None",
+            "recordstream.ops.contract:contract_in": "(document: Any, graph: str='the graph') -> Optional[GraphContract]",
+            "recordstream.ops.contract:contract_of": "(document: Any, graph: str='the graph') -> GraphContract",
+            "recordstream.ops.contract:flag_producers": "(ops: Sequence[Any]) -> Dict[str, int]",
+            "recordstream.ops.contract:makes_type": "(op: Any, kind: str) -> bool",
+            "recordstream.ops.contract:match_entries": "(op: Any, available: Mapping[str, str]) -> EntryMatch"
           }
         }
       },
       "rust": {
-        "recordstream/src/contract.rs": "273874a004592d3e"
+        "recordstream/src/contract.rs": "c662b9df49018bc2"
       }
     },
     "recordstream/src/document.rs": {
@@ -142,7 +155,7 @@
       }
     },
     "recordstream/src/error.rs": {
-      "commit": "a952212cd483f8bd2dd7da9bd0d0e62dc324d76b",
+      "commit": "c5a76da5f0df3b3eaaa9f200f8be723a085c41e0",
       "python": {
         "recordstream.exceptions": {
           "code": "23c3bfccce4e5190",
@@ -153,7 +166,7 @@
         }
       },
       "rust": {
-        "recordstream/src/error.rs": "d146c99ba2e2dfde"
+        "recordstream/src/error.rs": "f2ef6781e0b6b6c0"
       }
     },
     "recordstream/src/flow.rs": {
@@ -197,10 +210,10 @@
       }
     },
     "recordstream/src/graph.rs, recordstream/src/session.rs": {
-      "commit": "6a2af92552f7ce5e330c8d66065fedc605cddae8",
+      "commit": "c5a76da5f0df3b3eaaa9f200f8be723a085c41e0",
       "python": {
         "recordstream.flow.session": {
-          "code": "f64bb19360450741",
+          "code": "b4650a20ea9c2818",
           "file": "recordstream/flow/session.py",
           "surface": {
             "recordstream.flow.session:GraphRun": "class GraphRun",
@@ -227,8 +240,8 @@
         }
       },
       "rust": {
-        "recordstream/src/graph.rs": "21899e5f6b4f3e93",
-        "recordstream/src/session.rs": "77fb282988d55469"
+        "recordstream/src/graph.rs": "87d998114ea5bfc2",
+        "recordstream/src/session.rs": "940b901ce842a96d"
       }
     },
     "recordstream/src/mcp.rs": {
@@ -320,10 +333,10 @@
       }
     },
     "recordstream/src/settings.rs": {
-      "commit": "a7d15808610c16be7dee01fdf00afe0cf28fe098",
+      "commit": "c5a76da5f0df3b3eaaa9f200f8be723a085c41e0",
       "python": {
         "recordstream.flow.settings": {
-          "code": "2dec920c1ca212ba",
+          "code": "c09718f77fe777f6",
           "file": "recordstream/flow/settings.py",
           "surface": {
             "recordstream.flow.settings:Declared": "class Declared(NamedTuple)",
@@ -340,6 +353,7 @@
             "recordstream.flow.settings:SettingField.loc": ": str",
             "recordstream.flow.settings:SettingField.node": ": str",
             "recordstream.flow.settings:SettingField.param": ": str",
+            "recordstream.flow.settings:SettingField.section": ": str = ''",
             "recordstream.flow.settings:SettingNode": "class SettingNode(NamedTuple)",
             "recordstream.flow.settings:SettingNode.class_path": ": str",
             "recordstream.flow.settings:SettingNode.name": ": str",
@@ -355,6 +369,7 @@
             "recordstream.flow.settings:included_settings": "(graph: Path, text: Optional[str]=None) -> Optional[Path]",
             "recordstream.flow.settings:is_settings_file": "(path: Path) -> bool",
             "recordstream.flow.settings:load_graph": "(graph: Path, settings: Optional[Path]=None, *, until: Literal['raw', 'document', 'settled', 'objects']='objects', solidify: bool=True, text: Optional[str]=None) -> Any",
+            "recordstream.flow.settings:method_section": "(name: str) -> str",
             "recordstream.flow.settings:read_settings": "(text: str, file: Path, declared: Declared, graph: str) -> Tuple[List[Tuple[SettingField, Any]], List[Tuple[str, str]]]",
             "recordstream.flow.settings:set_setting": "(text: str, field: SettingField, value: Any) -> str",
             "recordstream.flow.settings:setting_nodes": "(graph: Path, texts: Optional[Mapping[Path, str]]=None) -> List[SettingNode]",
@@ -364,7 +379,103 @@
         }
       },
       "rust": {
-        "recordstream/src/settings.rs": "9d3ca53f280dc47d"
+        "recordstream/src/settings.rs": "8e683f3876bf92e3"
+      }
+    },
+    "recordstream/src/side_cards.rs": {
+      "commit": "c5a76da5f0df3b3eaaa9f200f8be723a085c41e0",
+      "python": {
+        "recordstream.flow.side_cards": {
+          "code": "2508dc2c396620e6",
+          "file": "recordstream/flow/side_cards.py",
+          "surface": {
+            "recordstream.flow.side_cards:Line": "class Line(NamedTuple)",
+            "recordstream.flow.side_cards:Line.entry": ": str = ''",
+            "recordstream.flow.side_cards:Line.fills": ": Tuple[str, ...] = ()",
+            "recordstream.flow.side_cards:Line.kind": ": str",
+            "recordstream.flow.side_cards:Line.name": ": str",
+            "recordstream.flow.side_cards:Line.optional": ": bool = False",
+            "recordstream.flow.side_cards:Line.read_from": ": str = ''",
+            "recordstream.flow.side_cards:Line.section": ": str",
+            "recordstream.flow.side_cards:entry_edits": "(text: YamlText, entry: str, key: Optional[str]) -> List[Edit]",
+            "recordstream.flow.side_cards:given_lines": "(given: Given) -> List[Line]",
+            "recordstream.flow.side_cards:taken_lines": "(taken: Taken) -> List[Line]",
+            "recordstream.flow.side_cards:unwire_edits": "(text: YamlText, socket: str) -> List[Edit]",
+            "recordstream.flow.side_cards:wire_edits": "(text: YamlText, socket: str, name: str) -> List[Edit]"
+          }
+        }
+      },
+      "rust": {
+        "recordstream/src/side_cards.rs": "adc59818829488d5"
+      }
+    },
+    "recordstream/src/sides.rs": {
+      "commit": "c5a76da5f0df3b3eaaa9f200f8be723a085c41e0",
+      "python": {
+        "recordstream.sides": {
+          "code": "484207f6db33c6b2",
+          "file": "recordstream/sides.py",
+          "surface": {
+            "recordstream.sides:ContractError": "class ContractError(RecordstreamError, ValueError)",
+            "recordstream.sides:Entries": "class Entries(NamedTuple)",
+            "recordstream.sides:Entries.optional": ": Dict[str, str] = {}",
+            "recordstream.sides:Entries.read_from": ": Dict[str, str] = {}",
+            "recordstream.sides:Entries.required": ": Dict[str, str] = {}",
+            "recordstream.sides:Entries.types": "@property (self) -> Dict[str, str]",
+            "recordstream.sides:Given": "@dataclass(frozen=True) class Given",
+            "recordstream.sides:Given.boxes": ": Entries = Entries()",
+            "recordstream.sides:Given.dataset": ": Optional[str] = None",
+            "recordstream.sides:Given.label": ": str = ''",
+            "recordstream.sides:Given.metrics": ": Tuple[str, ...] = ()",
+            "recordstream.sides:Given.model": ": str = ''",
+            "recordstream.sides:Given.plots": ": Tuple[str, ...] = ()",
+            "recordstream.sides:Given.record": ": Entries = Entries()",
+            "recordstream.sides:Given.records": "@property (self) -> Dict[str, str]",
+            "recordstream.sides:Given.slots": ": Dict[str, Slot] = field(default_factory=dict)",
+            "recordstream.sides:Method": "class Method(NamedTuple)",
+            "recordstream.sides:Method.parameters": ": Tuple[str, ...] = ()",
+            "recordstream.sides:Method.pick": ": str",
+            "recordstream.sides:Selection": "class Selection(NamedTuple)",
+            "recordstream.sides:Selection.axes": ": Dict[str, Tuple[str, str]]",
+            "recordstream.sides:Selection.grow": ": Optional[SelectionGrowth] = None",
+            "recordstream.sides:Selection.range": ": str = ''",
+            "recordstream.sides:SelectionGrowth": "class SelectionGrowth(NamedTuple)",
+            "recordstream.sides:SelectionGrowth.max": ": float",
+            "recordstream.sides:SelectionGrowth.step": ": float",
+            "recordstream.sides:SelectionGrowth.stop": ": str = ''",
+            "recordstream.sides:Slot": "class Slot(NamedTuple)",
+            "recordstream.sides:Slot.kind": ": str",
+            "recordstream.sides:Slot.optional": ": bool = False",
+            "recordstream.sides:Slot.read_from": ": str = ''",
+            "recordstream.sides:Slot.typed": ": Optional[Tuple[str, ...]] = None",
+            "recordstream.sides:Taken": "@dataclass(frozen=True) class Taken",
+            "recordstream.sides:Taken.datasets": ": Dict[str, TakenDataset] = field(default_factory=dict)",
+            "recordstream.sides:Taken.inputs": "@property (self) -> Dict[str, str]",
+            "recordstream.sides:Taken.methods": ": Dict[str, Method] = field(default_factory=dict)",
+            "recordstream.sides:Taken.model": ": str = ''",
+            "recordstream.sides:Taken.parameters": ": Tuple[str, ...] = ()",
+            "recordstream.sides:Taken.record": ": Entries = Entries()",
+            "recordstream.sides:Taken.selection": ": Optional[Selection] = None",
+            "recordstream.sides:Taken.settings": "@property (self) -> Tuple[str, ...]",
+            "recordstream.sides:Taken.values": ": Dict[str, str] = field(default_factory=dict)",
+            "recordstream.sides:TakenDataset": "class TakenDataset(NamedTuple)",
+            "recordstream.sides:TakenDataset.parts": ": Tuple[str, ...] = ()",
+            "recordstream.sides:TakenDataset.read_by": ": Tuple[str, ...] = ()",
+            "recordstream.sides:TakenDataset.record": ": Entries = Entries()",
+            "recordstream.sides:TakenDataset.to": ": str = ''",
+            "recordstream.sides:TakenDataset.written_as": ": str = ''",
+            "recordstream.sides:axis_words": "() -> Dict[str, str]",
+            "recordstream.sides:read_given": "(value: Any, label: str='graph contract') -> Given",
+            "recordstream.sides:read_taken": "(value: Any, label: str='graph contract') -> Taken",
+            "recordstream.sides:register_axis": "(word: str, axis: str) -> None",
+            "recordstream.sides:sides_lines": "(takes: Mapping[str, Any], gives: Mapping[str, Any], indent: int=2) -> List[str]",
+            "recordstream.sides:sides_of": "(inputs: Optional[Mapping[str, str]]=None, outputs: Optional[Mapping[str, str]]=None, records: Optional[Mapping[str, str]]=None, optional: Optional[Mapping[str, str]]=None, optional_records: Optional[Mapping[str, str]]=None, delivered: Optional[Mapping[str, Any]]=None, parameters: Sequence[str]=()) -> Tuple[Dict[str, Any], Dict[str, Any]]",
+            "recordstream.sides:split_parameter": "(name: str) -> Tuple[str, str]"
+          }
+        }
+      },
+      "rust": {
+        "recordstream/src/sides.rs": "dd87bccbf2d4b741"
       }
     },
     "recordstream/src/stream.rs": {
@@ -512,10 +623,10 @@
       }
     },
     "recordstream/src/yamltext.rs": {
-      "commit": "66582452507dfe322b3c5a3b0baabe057892947a",
+      "commit": "c5a76da5f0df3b3eaaa9f200f8be723a085c41e0",
       "python": {
         "recordstream.flow.yamltext": {
-          "code": "ed273877bc4b84b3",
+          "code": "e640e5f579dce70c",
           "file": "recordstream/flow/yamltext.py",
           "surface": {
             "recordstream.flow.yamltext:YamlText": "class YamlText",
@@ -550,8 +661,11 @@
             "recordstream.flow.yamltext:YamlText.set_marker_edit": "(self, line: int, col: int, key: str, marker: str) -> Edit",
             "recordstream.flow.yamltext:YamlText.step_rename_edits": "(self, steps: yaml.MappingNode, old: str, new: str) -> List[Edit]",
             "recordstream.flow.yamltext:YamlText.top_key_line": "(self, key: str, *, last: bool=False) -> int",
+            "recordstream.flow.yamltext:contract_block": "(root: Optional[yaml.Node], side: str) -> Optional[yaml.MappingNode]",
+            "recordstream.flow.yamltext:contract_marker": "(root: Optional[yaml.Node]) -> Optional[yaml.MappingNode]",
             "recordstream.flow.yamltext:dedent": "(block: str, by: int) -> str",
             "recordstream.flow.yamltext:indent_lines": "(block: str, prefix: str) -> List[str]",
+            "recordstream.flow.yamltext:is_contract_marker": "(node: yaml.Node) -> bool",
             "recordstream.flow.yamltext:is_subgraph_marker": "(node: yaml.Node) -> bool",
             "recordstream.flow.yamltext:spell": "(value: Any) -> str",
             "recordstream.flow.yamltext:spell_mapping": "(values: Dict[str, Any]) -> str"
@@ -559,7 +673,7 @@
         }
       },
       "rust": {
-        "recordstream/src/yamltext.rs": "88c742d9c0b25f40"
+        "recordstream/src/yamltext.rs": "1099328a105b8aac"
       }
     }
   }

@@ -89,10 +89,10 @@ def _graph(folder: Path, name: str, ops: str) -> str:
         f"{ops}"
         "contract: !class:recordstream.ops.contract.GraphContract\n"
         f"  name: {name}\n"
-        "  inputs: {records: Stream}\n"
-        "  outputs: {stream: Stream}\n"
-        "  delivered:\n"
-        "    stream: !ref:stream\n"
+        "  takes:\n"
+        "    dataset: {}\n"
+        "  gives:\n"
+        "    dataset: {from: stream}\n"
     )
     return str(path)
 

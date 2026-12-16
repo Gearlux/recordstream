@@ -5,11 +5,11 @@ Before this, a hand-drawn wire stayed a dashed proposal the editor never wrote. 
 one or several wires out as ONE edit. Three spellings are written, each a text patch at the place it belongs —
 never a re-dump:
 
-(a) into an OUTPUT slot of a ``GraphContract`` root — ``delivered: {<slot>: !ref:<producer>}`` (``delivered:`` is
-    made when the root has none);
+(a) into a slot of what a ``GraphContract`` root gives — the producer's name (``classes: source``, ``dataset: {from:
+    stream}``);
 (b) into a single slot or parameter of any other card — ``<slot>: !ref:<producer>`` on that card's marker;
-(c) from a source's (or a step's) RECORD ENTRY into a record entry of the root — ``delivered: {<entry>: <key>}``,
-    the plain word the root reads the entry from (``input: image``), never a ``!ref:``.
+(c) from a source's (or a step's) RECORD ENTRY into a record entry of the root — ``<entry>: {type: …, from: <key>}``,
+    the plain word the root reads the entry from, never a ``!ref:``.
 
 A ``!ref:`` names a TOP-LEVEL key only (confluid refuses ``!ref:stream.source``), so a producer written inside
 another card's slot (``stream.source``) is first MOVED OUT to a top-level key named after its CLASS, in snake case —
@@ -36,7 +36,7 @@ passes ``GraphContract.check()`` and reads ``input`` / ``target`` from ``image``
 """
 
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Iterator, List, Optional, Tuple
 
 import confluid
 import pytest
@@ -213,10 +213,11 @@ stream: !class:recordstream.core.stream.Stream
 # Wire what each output needs; the workspace applies the graph through this root's own check.
 contract: !class:recordstream.ops.contract.GraphContract
   name: "classification source"
-  outputs: {"stream": "Stream", "classes": "List[str]"}
-  records: {"input": "Image", "target": "Label"}
-  delivered:
-    stream: !ref:stream
+  gives:
+    dataset:
+      from: stream
+      record: {input: Image, target: Label}
+    classes: {type: "List[str]"}
 """
 
 #: After ``stream.source.class_names → contract.classes``: the source moved out above ``stream``, to a key named after
@@ -230,18 +231,18 @@ stream: !class:recordstream.core.stream.Stream
 # Wire what each output needs; the workspace applies the graph through this root's own check.
 contract: !class:recordstream.ops.contract.GraphContract
   name: "classification source"
-  outputs: {"stream": "Stream", "classes": "List[str]"}
-  records: {"input": "Image", "target": "Label"}
-  delivered:
-    stream: !ref:stream
-    classes: !ref:hugging_face_source
+  gives:
+    dataset:
+      from: stream
+      record: {input: Image, target: Label}
+    classes: hugging_face_source
 """
 
 #: After ``source.image → contract.input`` too.
-USER_TWO = USER_ONE + "    input: image\n"
+USER_TWO = USER_ONE.replace("input: Image", "input: {type: Image, from: image}")
 
 #: After ``source.class → contract.target`` too — what Save writes.
-USER_SAVED = USER_TWO + "    target: class\n"
+USER_SAVED = USER_TWO.replace("target: Label", "target: {type: Label, from: class}")
 
 #: A source graph of synthetic classes in the same shape, a holder card beside it.
 WRAPPED = f"""\
@@ -260,9 +261,9 @@ stream: !class:recordstream.core.stream.Stream
   ops: []
 contract: !class:recordstream.ops.contract.GraphContract
   name: taken
-  outputs: {{stream: Stream, classes: "List[str]"}}
-  delivered:
-    stream: !ref:stream
+  gives:
+    dataset: {{from: stream}}
+    classes: {{type: "List[str]"}}
 """
 
 #: ``thing`` — the moved-out card's class name in snake case — is a parameter of ANOTHER card (``holder``): a top-level
@@ -304,21 +305,26 @@ stream: !class:recordstream.core.stream.Stream
     - !class:recordstream.ops.image.ReadImage {field: file, output: image}
 contract: !class:recordstream.ops.contract.GraphContract
   name: classification files
-  inputs: {files: "List[str]"}
-  outputs: {stream: Stream}
-  optional: {classes: "List[str]"}
-  records: {input: Image}
-  delivered:
-    stream: !ref:stream
-    input: image
+  takes:
+    values: {files: "List[str]"}
+  gives:
+    dataset:
+      from: stream
+      record:
+        input: {type: Image, from: image}
+    classes: {type: "Optional[List[str]]"}
 """
+
+#: The optional ``classes`` slot as :data:`FILES` writes it, and wired to ``names``.
+OPEN_CLASSES = 'classes: {type: "Optional[List[str]]"}'
+WIRED_CLASSES = 'classes: {from: names, type: "Optional[List[str]]"}'
 
 #: The files graph with a class list beside it, for the optional ``classes`` slot.
 FILES_NAMES = FILES.replace(
     "contract: ", "names: !class:recordstream.ops.contract.ClassNamesOutput {names: [cat, dog]}\ncontract: ", 1
 )
 
-#: A top-level source, a holder in block form, a contract with no ``delivered:`` yet.
+#: A top-level source, a holder in block form, a contract whose dataset names no stream yet.
 TOP = f"""\
 source: !class:{MOD}.WireSource {{root: /a}}
 stream: !class:recordstream.core.stream.Stream
@@ -328,8 +334,10 @@ holder: !class:{MOD}.WireHolder
   size: 1
 contract: !class:recordstream.ops.contract.GraphContract
   name: fresh
-  outputs: {{stream: Stream, classes: "List[str]"}}
-  records: {{input: Image}}
+  gives:
+    dataset:
+      record: {{input: Image}}
+    classes: {{type: "List[str]"}}
 """
 
 #: The vocabulary typed as a list, which a drawn wire replaces.
@@ -340,9 +348,8 @@ stream: !class:recordstream.core.stream.Stream
   ops: []
 contract: !class:recordstream.ops.contract.GraphContract
   name: literal
-  outputs: {{stream: Stream, classes: "List[str]"}}
-  delivered:
-    stream: !ref:stream
+  gives:
+    dataset: {{from: stream}}
     classes: [cat, dog]
 """
 
@@ -361,10 +368,10 @@ stream: !class:recordstream.core.stream.Stream
       op: !class:{MOD}.WireRename {{}}
 contract: !class:recordstream.ops.contract.GraphContract
   name: steps
-  outputs: {{stream: Stream}}
-  records: {{input: Image, target: Label}}
-  delivered:
-    stream: !ref:stream
+  gives:
+    dataset:
+      from: stream
+      record: {{input: Image, target: Label}}
 """
 
 #: A flow: its wires are ``from:`` / ``bind:`` / gates.
@@ -433,13 +440,13 @@ def _refused(document: Graph, wire: Tuple[str, str, str, str]) -> str:
 
 
 class TestTheSockets:
-    def test_the_root_has_an_input_per_output_slot_then_one_per_record_entry(self, tmp_path: Path) -> None:
+    def test_the_root_has_an_input_per_line_of_its_gives_block(self, tmp_path: Path) -> None:
         contract = _open(tmp_path, USER_SEED).model.node("contract")
         assert [(s.name, s.type, s.required, s.entry) for s in contract.inputs] == [
             ("stream", "Stream", True, ""),
-            ("classes", "List[str]", True, ""),
             ("input", "Image", False, "input"),
             ("target", "Label", False, "target"),
+            ("classes", "List[str]", True, ""),
         ]
 
     def test_a_source_has_an_output_per_entry_it_declares_after_its_stream(self, tmp_path: Path) -> None:
@@ -499,15 +506,13 @@ class TestTheSockets:
         assert [w.type for w in model.wires if w.target == "contract"] == ["Stream", "List[str]", "Image", "Label"]
 
     def test_the_last_step_writing_the_key_is_the_card_it_is_read_from(self, tmp_path: Path) -> None:
-        text = STEPS.replace("    stream: !ref:stream\n", "    stream: !ref:stream\n    input: image\n")
+        text = STEPS.replace("input: Image", "input: {type: Image, from: image}")
         model = _open(tmp_path, text).model
         assert ("stream.ops[0]", "image", "contract", "input") in _wires(model, "delivered")
         assert not [w for w in model.wires if w.target_socket == "input" and w.source == "source"]
 
     def test_a_key_no_card_declares_draws_no_wire_and_fills_the_socket(self, tmp_path: Path) -> None:
-        document = _open(
-            tmp_path, USER_SEED.replace("    stream: !ref:stream\n", "    stream: !ref:stream\n    input: pixels\n")
-        )
+        document = _open(tmp_path, USER_SEED.replace("input: Image", "input: {type: Image, from: pixels}"))
         model = document.model
         assert not [w for w in model.wires if w.target_socket == "input"]
         assert model.node("contract").params["input"].value == "pixels"
@@ -524,15 +529,17 @@ class TestTheSockets:
 
 class TestIntoARootsOutputSlot:
 
-    def test_delivered_is_made_when_the_root_has_none(self, tmp_path: Path) -> None:
+    def test_the_dataset_names_its_stream(self, tmp_path: Path) -> None:
         document = _open(tmp_path, TOP)
         assert document.add_wire("stream", "stream", "contract", "stream") == "stream"
-        assert document.text.endswith("  records: {input: Image}\n  delivered:\n    stream: !ref:stream\n")
+        assert document.text.endswith(
+            '    dataset:\n      from: stream\n      record: {input: Image}\n    classes: {type: "List[str]"}\n'
+        )
 
     def test_a_slot_that_held_a_typed_list_is_replaced(self, tmp_path: Path) -> None:
         document = _open(tmp_path, LITERAL)
         document.add_wire("source", "class_names", "contract", "classes")
-        assert document.text.endswith("    stream: !ref:stream\n    classes: !ref:source\n")
+        assert document.text.endswith("    dataset: {from: stream}\n    classes: source\n")
 
 
 # ------------------------------------------------------------------------------------------------
@@ -580,10 +587,9 @@ class TestTheMovedOutCardIsNamedAfterItsClass:
             "  ops: []\n"
             "contract: !class:recordstream.ops.contract.GraphContract\n"
             "  name: taken\n"
-            '  outputs: {stream: Stream, classes: "List[str]"}\n'
-            "  delivered:\n"
-            "    stream: !ref:stream\n"
-            "    classes: !ref:wire_source_2\n"
+            "  gives:\n"
+            "    dataset: {from: stream}\n"
+            '    classes: {from: wire_source_2, type: "List[str]"}\n'
         )
 
     def test_a_class_named_like_a_parameter_of_another_card_is_taken(self, tmp_path: Path) -> None:
@@ -673,13 +679,13 @@ class TestARecordEntry:
     def test_a_nested_source_is_not_moved_out_for_it(self, tmp_path: Path) -> None:
         document = _open(tmp_path, USER_SEED)
         assert document.add_wire("stream.source", "image", "contract", "input") == "stream.source"
-        assert document.text == USER_SEED + "    input: image\n"
+        assert document.text == USER_SEED.replace("input: Image", "input: {type: Image, from: image}")
         assert ("stream.source", "image", "contract", "input") in _wires(document.model, "delivered")
 
     def test_from_the_last_step_that_writes_it(self, tmp_path: Path) -> None:
         document = _open(tmp_path, STEPS)
         document.add_wire("stream.ops[0]", "image", "contract", "input")
-        assert document.text.endswith("    stream: !ref:stream\n    input: image\n")
+        assert document.text.endswith("      record: {input: {type: Image, from: image}, target: Label}\n")
 
 
 # ------------------------------------------------------------------------------------------------
@@ -700,15 +706,15 @@ class TestRefused:
 
 
 class TestRemoving:
-    def test_a_delivered_wire_drops_its_pair(self, tmp_path: Path) -> None:
+    def test_an_entrys_wire_drops_the_key_it_is_read_from(self, tmp_path: Path) -> None:
         document = _open(tmp_path, USER_SAVED)
         document.remove_wires([("hugging_face_source", "image", "contract", "input")])
-        assert document.text == USER_SAVED.replace("    input: image\n", "")
+        assert document.text == USER_SAVED.replace("{type: Image, from: image}", "Image")
 
     def test_a_wire_into_a_required_slot_is_removed_although_the_slot_is_then_open(self, tmp_path: Path) -> None:
         document = _open(tmp_path, USER_SAVED)
         document.remove_wires([("hugging_face_source", "class_names", "contract", "classes")])
-        assert "classes: !ref:hugging_face_source" not in document.text
+        assert "classes: hugging_face_source" not in document.text
         assert [p.message.split(" at ")[0] for p in document.check()] == [
             "contract.classes (List[str]) is required and nothing is wired into it"
         ]
@@ -751,9 +757,9 @@ class TestRemoving:
 
 
 class TestAnOptionalSlot:
-    """``optional: {classes: "List[str]"}`` — a slot the graph MAY deliver (the host has its own answer when it is left
-    unwired): an input of the root without the required mark, after its record entries, saved and removed like an
-    output slot."""
+    """``classes: {type: "Optional[List[str]]"}`` — a slot the graph MAY deliver (the host has its own answer when
+    it is left unwired): an input of the root without the required mark, after its record entries, saved and
+    removed like an output slot."""
 
     def test_it_is_an_input_without_the_required_mark_after_the_record_entries(self, tmp_path: Path) -> None:
         contract = _open(tmp_path, FILES).model.node("contract")
@@ -766,26 +772,26 @@ class TestAnOptionalSlot:
     def test_left_unwired_it_is_no_problem(self, tmp_path: Path) -> None:
         """The CON case beside a required slot: ``stream`` unwired IS a problem, ``classes`` unwired is not."""
         assert _open(tmp_path, FILES).check() == []
-        open_stream = _open(tmp_path, FILES.replace("    stream: !ref:stream\n", ""), "open.yaml")
+        open_stream = _open(tmp_path, FILES.replace("      from: stream\n", ""), "open.yaml")
         assert [p.message.split(" at ")[0] for p in open_stream.check()] == [
             "contract.stream (Stream) is required and nothing is wired into it"
         ]
 
-    def test_a_wire_into_it_is_saved_under_delivered_like_an_output(self, tmp_path: Path) -> None:
+    def test_a_wire_into_it_is_saved_with_its_type(self, tmp_path: Path) -> None:
         document = _open(tmp_path, FILES_NAMES)
         assert document.add_wire("names", "class_names", "contract", "classes") == "names"
-        assert document.text == FILES_NAMES + "    classes: !ref:names\n"
+        assert document.text == FILES_NAMES.replace(OPEN_CLASSES, WIRED_CLASSES)
         assert ("names", "class_names", "contract", "classes") in _wires(document.model, "delivered")
         assert document.check() == []
 
-    def test_removing_it_drops_its_pair_and_leaves_no_problem(self, tmp_path: Path) -> None:
-        document = _open(tmp_path, FILES_NAMES + "    classes: !ref:names\n")
+    def test_removing_it_leaves_its_type_and_no_problem(self, tmp_path: Path) -> None:
+        document = _open(tmp_path, FILES_NAMES.replace(OPEN_CLASSES, WIRED_CLASSES))
         document.remove_wires([("names", "class_names", "contract", "classes")])
         assert document.text == FILES_NAMES
         assert document.check() == []
 
     def test_a_typed_list_fills_it(self, tmp_path: Path) -> None:
-        document = _open(tmp_path, FILES + "    classes: [cat, dog]\n")
+        document = _open(tmp_path, FILES.replace(OPEN_CLASSES, "classes: [cat, dog]"))
         classes = document.model.node("contract").params["classes"]
         assert (classes.type, classes.value, classes.doc) == ("List[str]", ["cat", "dog"], DELIVERED_LITERALLY)
         assert document.check() == []
@@ -799,25 +805,24 @@ stream: !class:recordstream.core.stream.Stream
   ops: []
 contract: !class:recordstream.ops.contract.GraphContract
   name: pictures
-  outputs: {stream: Stream}
-  optional: {view: View}
-  delivered:
-    stream: !ref:stream
+  gives:
+    dataset: {from: stream}
+    view: {type: "Optional[View]"}
 """
 
 
 class TestAViewSlot:
-    """``optional: {view: View}`` — the drawing view a graph's records are drawn by: a view's card offers a ``View``,
-    and only a view meets the slot."""
+    """``view: {type: "Optional[View]"}`` — the drawing view a graph's records are drawn by: a view's card offers a
+    ``View``, and only a view meets the slot."""
 
     def test_a_views_card_offers_a_view(self, tmp_path: Path) -> None:
         view = _open(tmp_path, DRAWN).model.node("drawn_by")
         assert (view.kind, [(s.name, s.type) for s in view.outputs]) == ("value", [("object", "View")])
 
-    def test_a_wire_from_a_view_is_saved_under_delivered(self, tmp_path: Path) -> None:
+    def test_a_wire_from_a_view_is_saved_by_its_name(self, tmp_path: Path) -> None:
         document = _open(tmp_path, DRAWN)
         assert document.add_wire("drawn_by", "object", "contract", "view") == "drawn_by"
-        assert document.text == DRAWN + "    view: !ref:drawn_by\n"
+        assert document.text == DRAWN.replace("{type:", "{from: drawn_by, type:")
         assert document.check() == []
 
     def test_what_is_no_view_does_not_meet_it(self, tmp_path: Path) -> None:
@@ -867,10 +872,10 @@ class TestTheFilesGraph:
         assert [(s.name, s.type, s.entry) for s in host.outputs] == [("files", "List[str]", "")]
         assert model.node("contract").outputs == []
 
-    def test_without_inputs_there_is_no_host_card(self, tmp_path: Path) -> None:
-        """The CON case: a root that declares no ``inputs`` takes nothing from its host — no card, no host wire."""
-        model = _open(tmp_path, FILES.replace('  inputs: {files: "List[str]"}\n', "")).model
-        assert "<host>" not in model.names()
+    def test_a_graph_that_takes_nothing_has_an_empty_host_card(self, tmp_path: Path) -> None:
+        """The CON case: a root without a ``takes`` block takes nothing from its host — an empty card, no host wire."""
+        model = _open(tmp_path, FILES.replace('  takes:\n    values: {files: "List[str]"}\n', "")).model
+        assert model.node("<host>").outputs == []
         assert _wires(model, "host") == []
 
     def test_read_images_image_is_read_off_the_built_op(self, tmp_path: Path) -> None:
@@ -886,7 +891,7 @@ class TestTheFilesGraph:
         assert [s.name for s in renamed.node("stream.ops[0]").outputs if s.entry] == ["picture"]
 
     def test_drawing_read_images_image_into_input_saves_input_image(self, tmp_path: Path) -> None:
-        document = _open(tmp_path, FILES.replace("    input: image\n", ""))
+        document = _open(tmp_path, FILES.replace("{type: Image, from: image}", "Image"))
         assert document.add_wire("stream.ops[0]", "image", "contract", "input") == "stream.ops[0]"
         assert document.text == FILES
         assert ("stream.ops[0]", "image", "contract", "input") in _wires(document.model, "delivered")
@@ -935,17 +940,13 @@ class TestTheHostWire:
 class TestTheUsersSourceGraph:
 
     def test_the_saved_text_names_every_wire_in_the_documents_own_spelling(self) -> None:
-        """What a reader of the file sees — the three wires as ``!ref:`` and plain words, nothing else."""
-        delivered: Dict[str, str] = {
-            line.strip().split(": ")[0]: line.strip().split(": ")[1]
-            for line in USER_SAVED.split("  delivered:\n")[1].splitlines()
-        }
-        assert delivered == {
-            "stream": "!ref:stream",
-            "classes": "!ref:hugging_face_source",
-            "input": "image",
-            "target": "class",
-        }
+        """What a reader of the file sees: every wire as a plain name."""
+        assert USER_SAVED.split("  gives:\n")[1] == (
+            "    dataset:\n"
+            "      from: stream\n"
+            "      record: {input: {type: Image, from: image}, target: {type: Label, from: class}}\n"
+            "    classes: hugging_face_source\n"
+        )
 
 
 def test_the_first_opening_in_a_process_knows_the_item_types_of_the_steps(
@@ -974,8 +975,8 @@ def test_the_first_opening_in_a_process_knows_the_item_types_of_the_steps(
     graph.write_text(
         "contract: !class:recordstream.ops.contract.GraphContract\n"
         "  name: late\n"
-        "  inputs: {input: LateProbe}\n"
-        "  outputs: {}\n"
+        "  takes:\n"
+        "    record: {input: LateProbe}\n"
         "flow:\n"
         "  read:\n"
         "    op: !class:late_probe_steps.ReadLateProbe {}\n"

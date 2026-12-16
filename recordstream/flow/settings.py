@@ -853,13 +853,7 @@ class _Nodes:
             return
         class_path = f"{cls.__module__}.{cls.__qualname__}"
         if issubclass(cls, GraphContract):
-            params = list(_typed_params(GraphContract, kwargs, ("delivered", "takes", "gives")))
-            delivered = kwargs.get("delivered")
-            for slot, value in delivered.items() if isinstance(delivered, dict) else ():
-                # a slot delivered by a value written in place (``classes: [cat, dog]``) is set there
-                if value is not None and not _holds_fluid(value) and str(slot) not in params:
-                    params.append(str(slot))
-            node = SettingNode(name, class_path, tuple(params))
+            node = SettingNode(name, class_path, _typed_params(GraphContract, kwargs, ("takes", "gives")))
         elif getattr(cls, "FLOW_SUBGRAPH", False) is True:
             node = SettingNode(name, class_path, _typed_params(cls, kwargs, ("steps",)))
         else:

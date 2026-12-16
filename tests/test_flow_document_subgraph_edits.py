@@ -477,7 +477,7 @@ class TestConvertRefusals:
             _doc(tmp_path, DEMO_TEXT).convert_to_subgraph([], "x")
 
     def test_a_node_that_is_not_a_step(self, tmp_path: Path) -> None:
-        text = DEMO_TEXT + "contract: !class:recordstream.ops.contract.GraphContract {name: c, outputs: {}}\n"
+        text = DEMO_TEXT + "contract: !class:recordstream.ops.contract.GraphContract {name: c, gives: {}}\n"
         with pytest.raises(ValueError, match="'contract' is not a step of the flow"):
             _doc(tmp_path, text).convert_to_subgraph(["contract"], "x")
 

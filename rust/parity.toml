@@ -8,7 +8,22 @@ watch = ["recordstream.flow"]
 rust = "recordstream/src/contract.rs"
 python = ["recordstream.ops.contract"]
 differs = [
-    "RecordContract as an op, ClassNamesOutput, ClassNamesScan, WiredEntries, flag_producers, GraphContract.records_contract and wired_entries are not there: a contract is read and checked, never built or run",
+    "RecordContract as an op, ClassNamesOutput, ClassNamesScan, WiredEntries, flag_producers, with_stream, delivered, GraphContract.records_contract and wired_entries are not there: a contract is read and checked, never built or run",
+]
+
+[[pair]]
+rust = "recordstream/src/sides.rs"
+python = ["recordstream.sides"]
+differs = [
+    "sides_of, sides_lines and the dataset folders' reading (read_by, written_as) are not there: no Rust caller writes a graph or opens a taken dataset; the two keys are checked",
+    "a contract's model, methods, parameters and metrics are checked and not kept: settings.rs reads the settings from the text",
+]
+
+[[pair]]
+rust = "recordstream/src/side_cards.rs"
+python = ["recordstream.flow.side_cards"]
+differs = [
+    "the rows of the settings on the takes card, a line's doc and the cards' titles are not there: the crate draws no card, its model holds the sockets and wires",
 ]
 
 [[pair]]
@@ -48,12 +63,16 @@ python = ["recordstream.flow.settings"]
 differs = [
     "a class's `sockets` is not read: a Rust class declares none, its sockets are its slots' Rust types (docs/rust.md, a node's sockets)",
     "included_renamed is not there: no Rust caller copies or renames a graph with its settings file",
+    "SettingField.section and method_section are not there: they title a form's groups, and the crate draws no form",
 ]
 
 [[pair]]
 rust = "recordstream/src/boxfill.rs"
 python = ["recordstream.flow.box:box_fill", "recordstream.flow.box:fill", "recordstream.flow.box:BoxFill", "recordstream.flow.box:Growth"]
-differs = ["over_box, growths, Pane and flow_nodes are not there: no Rust caller grows a box, and a caller hands fill the nodes it built"]
+differs = [
+    "over_box, growths, Pane and flow_nodes are not there: no Rust caller grows a box, and a caller hands fill the nodes it built",
+    "box_fill checks the selection of a contract, not the entry types beside it: a program that links a pane's ops registers no item type",
+]
 
 [[pair]]
 rust = "recordstream/src/stream.rs"

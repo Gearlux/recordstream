@@ -369,8 +369,8 @@ outputs: mask
 _CONTRACT_ROOT = """\
 contract: !class:recordstream.ops.contract.GraphContract
   name: doc view
-  inputs: {image: Image}
-  outputs: {}
+  takes:
+    record: {image: Image}
 """
 CONTRACT_FLOW_TEXT = (
     f"""\
@@ -401,8 +401,11 @@ outputs: mask
 
 # The shape that did not build (measured 2026-09-28 on a shipped pane) until the contract took no bare key.
 CONTRACT_FIRST_TEXT = _CONTRACT_ROOT + CONTRACT_FLOW_TEXT[: -len(_CONTRACT_ROOT)]
-# A shape that derives and does NOT build: a word where the contract's own map belongs.
-WORD_FOR_A_MAP_TEXT = CONTRACT_FIRST_TEXT.replace("  outputs: {}\n", "  outputs: mask\n")
+# A shape that derives and does NOT build: an object where a Stream's list of class names belongs.
+NO_LIST_OF_NAMES_TEXT = """\
+stream: !class:recordstream.core.stream.Stream
+  class_names: !class:recordstream.ops.contract.ClassNamesOutput {names: [cat]}
+"""
 
 # A graph whose `app:` block names one parameter as its SETTING — a pane's shape; three comment lines.
 SETTINGS_TEXT = f"""\
@@ -434,12 +437,13 @@ stream: !class:recordstream.core.stream.Stream
 names: !class:recordstream.ops.contract.ClassNamesOutput {{names: [cat, dog]}}
 contract: !class:recordstream.ops.contract.GraphContract
   name: doc source
-  inputs: {{files: "List[str]"}}
-  outputs: {{stream: Stream, classes: "List[str]"}}
-  records: {{input: Image}}
-  delivered:
-    stream: !ref:stream
-    classes: !ref:names
+  takes:
+    values: {{files: "List[str]"}}
+  gives:
+    dataset:
+      from: stream
+      record: {{input: Image}}
+    classes: names
 """
 
 JOINT_TEXT = f"""\
@@ -579,15 +583,15 @@ class TestDerive:
         assert host.inputs == []
 
     def test_a_contract_root_has_an_input_per_output_slot_and_the_delivered_wires(self, tmp_path: Path) -> None:
-        """One input per output slot (required), then one per record entry (an entry socket, never required). What the
-        contract's ``inputs`` declare is the HOST card's (``<host>``, last): the root has no output."""
+        """One input per line of ``gives``: a slot (required), a record entry (an entry socket, never required). What
+        the contract ``takes`` is the HOST card's (``<host>``, last): the root has no output."""
         model = _open(tmp_path, SOURCE_TEXT).model
         contract = model.node("contract")
         assert contract.kind == "contract"
         assert [(s.name, s.type, s.required) for s in contract.inputs] == [
             ("stream", "Stream", True),
-            ("classes", "List[str]", True),
             ("input", "Image", False),
+            ("classes", "List[str]", True),
         ]
         assert contract.outputs == []
         host = model.nodes[-1]
@@ -612,11 +616,13 @@ class TestDerive:
         assert not [wire for wire in model.wires if wire.source == "contract"]
         assert document.check() == []
 
-    def test_a_root_that_declares_no_inputs_draws_no_host_card(self, tmp_path: Path) -> None:
-        """The CON case: nothing to hand in, no card — and a step reading an entry nobody hands in is the chain
+    def test_a_root_that_takes_nothing_has_an_empty_host_card(self, tmp_path: Path) -> None:
+        """The CON case: nothing to hand in, an empty card — and a step reading an entry nobody hands in is the chain
         check's refusal, never a host that supplies anything (the card a graph WITHOUT a root gets)."""
-        document = _open(tmp_path, CONTRACT_FLOW_TEXT.replace("  inputs: {image: Image}\n", ""))
-        assert "<host>" not in document.model.names()
+        document = _open(
+            tmp_path, CONTRACT_FLOW_TEXT.replace("  takes:\n    record: {image: Image}\n", "  gives: {}\n")
+        )
+        assert document.model.node("<host>").outputs == []
         problems = document.check()
         assert len(problems) == 1
         assert "gain: DocGain needs the record entry 'image', which nothing before it produces" in problems[0].message
@@ -734,7 +740,7 @@ class TestDerive:
         )
         root = (
             "contract: !class:recordstream.ops.contract.GraphContract\n"
-            "  name: doc model\n  inputs: {image: Image, target: Boxes}\n  outputs: {}\n"
+            "  name: doc model\n  takes:\n    record: {image: Image, target: Boxes}\n"
         )
         rooted = _write(tmp_path, chain + root, "model.yaml")
         problems = [problem.message for problem in Graph.open(rooted).check()]
@@ -815,7 +821,8 @@ class TestProblems:
         text = (
             "contract: !class:recordstream.ops.contract.GraphContract\n"
             "  name: doc source\n"
-            "  outputs: {stream: Stream}\n"
+            "  gives:\n"
+            "    dataset: {}\n"
         )
         path = _write(tmp_path, text)
         problems = Graph.open(path).check()
@@ -879,16 +886,16 @@ class TestProblems:
         assert problems[0].loc == f"{path}:{_line_of(text, 'DocNeedsSpectrogram')}:9"
 
     def test_a_document_that_derives_but_does_not_build_is_one_located_problem(self, tmp_path: Path) -> None:
-        """A contract whose ``outputs`` is a word derives (the document stage keeps the markers) but does not
-        BUILD: it is handed a string where a mapping belongs. Measured before the fix: ``check()`` answered ``[]``
+        """A Stream whose ``class_names`` is an object derives (the document stage keeps the markers) but does not
+        BUILD: it takes a list of names. Measured before the fix: ``check()`` answered ``[]``
         for a document every consumer refuses to load. CON: ``test_check_never_raises_and_passes_a_sound_graph``
         pins that ``check()`` stays ``[]`` for one that builds."""
-        path = _write(tmp_path, WORD_FOR_A_MAP_TEXT)
+        path = _write(tmp_path, NO_LIST_OF_NAMES_TEXT)
         problems = Graph.open(path).check()
         assert len(problems) == 1
         assert problems[0].message.startswith(f"{path}: does not build: ")
-        assert "Failed to construct GraphContract" in problems[0].message
-        assert problems[0].loc == f"{path}:1:11"
+        assert "Failed to construct Stream" in problems[0].message
+        assert problems[0].loc == f"{path}:1:9"
 
     def test_a_contract_placed_before_the_flow_builds(self, tmp_path: Path) -> None:
         """The flow's own ``outputs: mask`` is no map of the contract, wherever the contract stands."""
@@ -971,10 +978,10 @@ class TestAFolderWithASpaceKeepsTheLine:
 
     @pytest.mark.parametrize("folder", SPACED)
     def test_a_build_error(self, tmp_path: Path, folder: str) -> None:
-        path = _write(tmp_path / folder, WORD_FOR_A_MAP_TEXT, "demo.yaml")
+        path = _write(tmp_path / folder, NO_LIST_OF_NAMES_TEXT, "demo.yaml")
         [problem] = Graph.open(path).check()
         assert problem.message.startswith(f"{path}: does not build: ConstructionError: Failed to construct ")
-        assert problem.loc == f"{path}:1:11"
+        assert problem.loc == f"{path}:1:9"
 
     @pytest.mark.parametrize("folder", SPACED)
     def test_a_load_error(self, tmp_path: Path, folder: str) -> None:
@@ -1401,8 +1408,8 @@ class TestRename:
         doc = _open(tmp_path, SOURCE_TEXT)
         doc.rename_node("names", "vocabulary")
         assert "vocabulary: !class:recordstream.ops.contract.ClassNamesOutput" in doc.text
-        assert "    classes: !ref:vocabulary\n" in doc.text
-        assert "!ref:names" not in doc.text
+        assert "    classes: vocabulary\n" in doc.text
+        assert "classes: names" not in doc.text
         assert _wires(doc.model, "delivered") == [
             ("stream", "stream", "contract", "stream"),
             ("vocabulary", "class_names", "contract", "classes"),

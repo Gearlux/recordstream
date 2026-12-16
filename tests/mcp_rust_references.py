@@ -103,6 +103,25 @@ class Keep:
 
 
 @configurable(category="op")
+class Between:
+    """Keep a record whose number lies between ``low`` and ``high``; drop the others.
+
+    Args:
+        low: The smallest number kept.
+        high: The largest number kept.
+    """
+
+    __module__ = "twins"
+
+    def __init__(self, low: float = 0.0, high: float = 9.0) -> None:
+        self.low = low
+        self.high = high
+
+    def __call__(self, record: Record) -> Optional[Record]:
+        return record if self.low <= record["number"] <= self.high else None
+
+
+@configurable(category="op")
 class Label:
     """Write the entry ``label``.
 
@@ -292,8 +311,8 @@ ROOTED = (
     + """\
 contract: !class:recordstream.ops.contract.GraphContract
   name: labelled
-  inputs: {number: Any}
-  outputs: {}
+  takes:
+    record: {number: Any}
 """
 )
 CONTRACTED = (
@@ -302,8 +321,8 @@ CONTRACTED = (
     + """\
 contract: !class:recordstream.ops.contract.GraphContract
   name: labelled
-  inputs: {number: float}
-  outputs: {}
+  takes:
+    values: {number: float}
 """
 )
 STREAMED = """\
@@ -349,7 +368,7 @@ stream: !class:recordstream.core.stream.Stream
     - !class:twins.Label {}
     - !class:twins.Needs {}
 """
-#: A stream with a contract that takes it, nothing delivered yet.
+#: A stream with a contract that gives a dataset, read from nothing yet.
 DELIVERING = """\
 counting: !class:twins.Count {}
 stream: !class:recordstream.core.stream.Stream
@@ -357,7 +376,8 @@ stream: !class:recordstream.core.stream.Stream
   ops: [!class:twins.Times {}]
 contract: !class:recordstream.ops.contract.GraphContract
   name: counted
-  outputs: {stream: Stream}
+  gives:
+    dataset: {}
 """
 #: Cards written inside a slot: a wire from one moves it out to a top-level key named after its class.
 NESTED = """\
@@ -373,17 +393,7 @@ block: !class:twins.Total
     # how far it counts
     stop: 3
 """
-#: A contract delivered a stream written inside its ``delivered:``.
-DELIVERED_INSIDE = """\
-counting: !class:twins.Count {}
-contract: !class:recordstream.ops.contract.GraphContract
-  name: counted
-  outputs: {stream: Stream}
-  delivered:
-    stream: !class:recordstream.core.stream.Stream
-      source: !ref:counting
-"""
-#: A stream whose records carry ``label``, delivered by a contract that declares the record entry ``label``.
+#: A stream whose records carry ``label``, given by a contract that declares the record entry ``label``.
 RECORDS = """\
 counting: !class:twins.Count {}
 stream: !class:recordstream.core.stream.Stream
@@ -397,10 +407,56 @@ other: !class:recordstream.core.stream.Stream
   ops: [!class:twins.Label {}]
 contract: !class:recordstream.ops.contract.GraphContract
   name: labelled
-  outputs: {stream: Stream}
-  records: {label: Any}
-  delivered:
-    stream: !ref:stream
+  gives:
+    dataset:
+      from: stream
+      record: {label: Any}
+"""
+#: A pane of one record: it takes a drawn box and the entry ``number``, and gives an entry, a plot and a label.
+PANED = """\
+flow:
+  within:
+    op: !class:twins.Between {}
+  label:
+    op: !class:twins.Label {}
+outputs: label
+contract: !class:recordstream.ops.contract.GraphContract
+  name: paned
+  takes:
+    record: {number: Any}
+    selection:
+      y: [low, high]
+      grow: {step: 0.05, max: 0.25, stop: refused}
+  gives:
+    record: {label: Any}
+    plot: number
+    label: label.text
+"""
+#: A dataset put in a key of the graph, the settings a person picks, and class names and a stream given.
+TRAINED = """folder: here
+limit: 2
+noted: !class:twins.Needs
+  note: !ref:folder
+counting: !class:twins.Count
+  stop: !ref:limit
+total: !class:twins.Total
+  source: !ref:counting
+stream: !class:recordstream.core.stream.Stream
+  source: !ref:counting
+  ops: [!class:twins.Times {}, !class:twins.Label {}]
+contract: !class:recordstream.ops.contract.GraphContract
+  name: trained
+  takes:
+    dataset: {to: folder, parts: [train, val], record: {number: Any}}
+    methods:
+      scaling: {pick: Times.factor, parameters: [Label.text]}
+    parameters: [limit]
+  gives:
+    dataset:
+      from: stream
+      record: {name: {type: Any, from: label}, number: 'Optional[Any]'}
+    classes: [cat, dog]
+    view:
 """
 #: A flow with a subgraph after its first step, a subgraph nested inside it, and an app input inside.
 SUBGRAPHED = """\
@@ -449,9 +505,25 @@ MODELS = {
     "unwired": "total: !class:twins.Total {}\n",
     "wired": "counting: !class:twins.Count {}\ntotal: !class:twins.Total\n  source: !ref:counting\n",
     "nested": "total: !class:twins.Total\n  source: !class:twins.Count {stop: 4}\n",
-    "entry_by_key": RECORDS + "    label: label\n",
-    "shared_name": "counting: !class:twins.Count {}\ncontract: !class:recordstream.ops.contract.GraphContract\n"
-    "  name: counted\n  outputs: {stop: Source}\n  delivered:\n    stop: !ref:counting\n",
+    "entry_by_key": RECORDS.replace("{label: Any}", "{class: {type: Any, from: label}}"),
+    "paned": PANED,
+    "trained": TRAINED,
+    "view_given": TRAINED.replace("view:", "view: {from: total}"),
+    "sink_absent": TRAINED.replace("view:", "sink:"),
+    "taken_whole": DELIVERING.replace("  source: !ref:counting\n", "").replace(
+        "  gives:\n    dataset: {}\n",
+        "  takes:\n    dataset: {record: {number: Any}}\n  gives:\n    dataset: {from: stream}\n",
+    ),
+    "value_taken": DELIVERING.replace(
+        "  gives:\n    dataset: {}\n", "  takes:\n    values: {stop: int}\n  gives:\n    dataset: {from: stream}\n"
+    ),
+    "unknown_name": DELIVERING.replace("dataset: {}", "dataset: {from: nowhere}"),
+    "value_given": "kept: 3\n" + DELIVERING.replace("dataset: {}", "sink: kept"),
+    "unread_block": DELIVERING.replace("dataset: {}", "stream: kept"),
+    "old_form": DELIVERING.replace("  gives:\n    dataset: {}\n", "  outputs: {stream: Stream}\n"),
+    "unknown_axis": PANED.replace("      y: [low", "      depth: [low"),
+    "unknown_folder_key": TRAINED.replace("to: folder", "to: nowhere"),
+    "two_contracts": DELIVERING + "second: !class:recordstream.ops.contract.GraphContract {gives: {dataset: {}}}\n",
     "subgraphed": SUBGRAPHED,
     "streamed_subgraph": STREAMED_SUBGRAPH,
     "subgraph_needs": "flow:\n  prep:\n    op: !class:recordstream.flow.subgraph.Subgraph\n      steps:\n"
@@ -501,6 +573,7 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
     described = f"{FOLDER}/described.yaml"
     contracted = f"{FOLDER}/contracted.yaml"
     streamed = f"{FOLDER}/streamed.yaml"
+    trained = f"{FOLDER}/trained.yaml"
     wiring = f"{FOLDER}/wiring.yaml"
     subgraphed = f"{FOLDER}/subgraphed.yaml"
     return [
@@ -726,10 +799,9 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
             "remove_wire",
             {
                 "wiring.yaml": WIRING,
-                "delivering.yaml": DELIVERING.replace(
-                    "  outputs: {stream: Stream}\n",
-                    ("  outputs: {stream: Stream}\n  delivered:\n    stream: !ref:stream\n"),
-                ),
+                "delivering.yaml": DELIVERING.replace("dataset: {}", "dataset: {from: stream}"),
+                "trained.yaml": TRAINED,
+                "paned.yaml": PANED,
             },
             [
                 ("remove_wire", _wire(wiring, "counting", "stream", "stream", "source")),
@@ -739,19 +811,20 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
                 ("remove_wire", _wire(wiring, "stream.ops[0]", "op", "stream", "ops[0]")),
                 ("remove_wire", _wire(wiring, "stream.ops[0]", "label", "stream.ops[1]", "label")),
                 ("remove_wire", _wire(f"{FOLDER}/delivering.yaml", "stream", "stream", "contract", "stream")),
+                ("remove_wire", _wire(f"{FOLDER}/trained.yaml", "stream.ops[1]", "label", "contract", "name")),
+                ("remove_wire", _wire(f"{FOLDER}/trained.yaml", "total", "object", "contract", "view")),
+                ("remove_wire", _wire(f"{FOLDER}/trained.yaml", "stream", "stream", "contract", "stream")),
+                ("remove_wire", _wire(f"{FOLDER}/paned.yaml", "label", "label", "contract", "label")),
+                ("remove_wire", _wire(f"{FOLDER}/paned.yaml", "<host>", "y", "within", "low")),
             ],
         ),
         (
             "moved_out",
-            {"nested.yaml": NESTED, "inside.yaml": NESTED, "delivered.yaml": DELIVERED_INSIDE},
+            {"nested.yaml": NESTED, "inside.yaml": NESTED},
             [
                 ("add_wire", _wire(f"{FOLDER}/nested.yaml", "total.source", "stream", "other", "source")),
                 ("add_wire", _wire(f"{FOLDER}/nested.yaml", "block.source", "stream", "third", "source")),
                 ("remove_wire", _wire(f"{FOLDER}/inside.yaml", "total.source", "stream", "total", "source")),
-                (
-                    "remove_wire",
-                    _wire(f"{FOLDER}/delivered.yaml", "contract.delivered.stream", "stream", "contract", "stream"),
-                ),
                 ("describe_graph", {"graph": f"{FOLDER}/nested.yaml"}),
             ],
         ),
@@ -759,12 +832,12 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
             "record_entry",
             {
                 "records.yaml": RECORDS,
-                "undelivered.yaml": RECORDS.replace("  delivered:\n    stream: !ref:stream\n", ""),
-                "streamless.yaml": RECORDS.replace("  outputs: {stream: Stream}\n", "  outputs: {}\n").replace(
-                    "  delivered:\n    stream: !ref:stream\n", ""
+                "undelivered.yaml": RECORDS.replace("      from: stream\n", ""),
+                "streamless.yaml": RECORDS.replace(
+                    "    dataset:\n      from: stream\n      record: {label: Any}\n", "    record: {label: Any}\n"
                 ),
-                "quoted.yaml": RECORDS + "    label: 'null'\n",
-                "bare.yaml": RECORDS + "    label: null\n",
+                "quoted.yaml": RECORDS.replace("{label: Any}", "{label: {type: Any, from: 'null'}}"),
+                "bare.yaml": RECORDS.replace("{label: Any}", "{label: {type: Any, from: null}}"),
             },
             [
                 ("add_wire", _wire(f"{FOLDER}/records.yaml", "stream.ops[0]", "label", "contract", "label")),
@@ -837,6 +910,27 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
             ],
         ),
         (
+            "contract_names",
+            {"trained.yaml": TRAINED, "paned.yaml": PANED},
+            [
+                ("describe_graph", {"graph": trained}),
+                ("set_param", {"graph": trained, "node": "stream.ops[0]", "param": "factor", "value": 4.0}),
+                ("set_setting", {"graph": trained, "key": "Label.text", "value": "y"}),
+                ("set_setting", {"graph": trained, "key": "limit", "value": 5}),
+                ("set_param", {"graph": trained, "node": "counting", "param": "stop", "value": 6}),
+                ("set_param", {"graph": trained, "node": "contract", "param": "classes", "value": ["bird"]}),
+                ("set_param", {"graph": trained, "node": "contract", "param": "stream", "value": "other"}),
+                ("rename_node", {"graph": trained, "old": "stream", "new": "kept"}),
+                ("rename_node", {"graph": trained, "old": "total", "new": "counted"}),
+                ("remove_step", {"graph": trained, "name": "counted"}),
+                ("remove_step", {"graph": trained, "name": "kept"}),
+                ("describe_graph", {"graph": trained}),
+                ("describe_graph", {"graph": f"{FOLDER}/paned.yaml"}),
+                ("remove_step", {"graph": f"{FOLDER}/paned.yaml", "name": "label"}),
+                ("rename_node", {"graph": f"{FOLDER}/paned.yaml", "old": "within", "new": "inside"}),
+            ],
+        ),
+        (
             "contract_declared",
             {"contracted.yaml": CONTRACTED},
             [
@@ -844,24 +938,8 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
                 ("set_param", {"graph": contracted, "node": "absent", "param": "x", "value": 1}),
                 ("set_param", {"graph": contracted, "node": "contract", "param": "kinds", "value": {}}),
                 ("set_param", {"graph": contracted, "node": "extra", "param": "factor", "value": 4.0}),
-                (
-                    "set_param",
-                    {"graph": contracted, "node": "contract", "param": "inputs", "value": {"number": "Nope"}},
-                ),
-                ("set_param", {"graph": contracted, "node": "contract", "param": "optional", "value": {"x": "Nope"}}),
-                ("set_param", {"graph": contracted, "node": "contract", "param": "optional", "value": {"x": "Image"}}),
-                ("set_param", {"graph": contracted, "node": "contract", "param": "records", "value": {"x": "str"}}),
-                (
-                    "set_param",
-                    {"graph": contracted, "node": "contract", "param": "optional_records", "value": {"x": "str"}},
-                ),
+                ("set_param", {"graph": contracted, "node": "contract", "param": "takes", "value": {"values": {}}}),
                 ("set_param", {"graph": contracted, "node": "contract", "param": "name", "value": "other"}),
-                ("set_param", {"graph": contracted, "node": "contract", "param": "records", "value": {"y": "str"}}),
-                ("set_param", {"graph": contracted, "node": "contract", "param": "optional", "value": {"y": "str"}}),
-                (
-                    "set_param",
-                    {"graph": contracted, "node": "contract", "param": "optional_records", "value": {"y": "str"}},
-                ),
                 ("remove_step", {"graph": contracted, "name": "contract"}),
                 ("remove_step", {"graph": contracted, "name": "<host>"}),
                 ("set_param", {"graph": contracted, "node": "<host>", "param": "x", "value": 1}),

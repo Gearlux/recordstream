@@ -230,17 +230,7 @@ impl Graph {
         let document = match (held, file) {
             (Some(held), Some(file)) => {
                 let file = absolute(&file)?;
-                let declared = declared_settings(
-                    &graph_text,
-                    &graph.to_string_lossy(),
-                    &setting_nodes_in(graph, text, Some((file.clone(), held.clone())))?,
-                );
-                let (_, refused) = read_settings(
-                    &held,
-                    &file.to_string_lossy(),
-                    &declared,
-                    &graph_name(&file),
-                );
+                let refused = refused_settings(graph, text, &file, &held)?;
                 if !refused.is_empty() {
                     return Err(Error::Value(refused.join("\n")));
                 }
@@ -880,8 +870,30 @@ fn build_op(marker: TargetMarker) -> Result<(SharedOp, SharedObject), Error> {
     Ok((SharedOp(op), object))
 }
 
-/// The flow steps of the graph at `graph`, each with its class and the parameters a value is
-/// typed into (`setting_nodes`, for a flow's steps). Nothing is built.
+/// What a settings file's lines are refused for — the text `held` of the file `file` over the
+/// graph, whose own text `text` is read in place of its file when given —, one per line.
+pub(crate) fn refused_settings(
+    graph: &Path,
+    text: Option<&str>,
+    file: &Path,
+    held: &str,
+) -> Result<Vec<String>, Error> {
+    let graph_text = match text {
+        Some(text) => text.to_owned(),
+        None => read(graph)?,
+    };
+    let declared = declared_settings(
+        &graph_text,
+        &graph.to_string_lossy(),
+        &setting_nodes_in(graph, text, Some((file.to_path_buf(), held.to_owned())))?,
+    );
+    let name = graph_name(file);
+    Ok(read_settings(held, &file.to_string_lossy(), &declared, &name).1)
+}
+
+/// The nodes of the graph at `graph`, each with its class and the parameters a value is typed
+/// into (`setting_nodes`): the objects beside its flow, the steps, the nodes inside its
+/// subgraphs. Nothing is built.
 pub(crate) fn setting_nodes(graph: &Path) -> Result<Vec<SettingNode>, Error> {
     setting_nodes_in(graph, None, None)
 }
@@ -903,11 +915,12 @@ pub(crate) fn setting_nodes_in(
     }
     let document =
         load_with(LoadInput::Path(absolute(graph)?), &options).map_err(confluid_error)?;
+    let mut nodes = crate::document::card_nodes(graph, text)?;
     let Some(confluid::Value::Map(flow)) = document.as_map().and_then(|top| top.get_str("flow"))
     else {
-        return crate::document::inner_nodes(graph, text);
+        nodes.extend(crate::document::inner_nodes(graph, text)?);
+        return Ok(nodes);
     };
-    let mut nodes = Vec::new();
     for (key, value) in flow {
         let name = key.to_key_string();
         let Ok((Some(marker), _, _)) = step_parts(&name, value) else {

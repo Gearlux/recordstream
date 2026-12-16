@@ -63,6 +63,60 @@ fn refusal(app: &str) -> String {
     }
 }
 
+/// The box of a graph whose contract writes `blocks`, its `app:` block holding `app`.
+fn selected(blocks: &str, app: &str) -> Result<BoxFill, Error> {
+    let text = format!(
+        "app: {{{app}}}\nflow: {{}}\ncontract: !class:recordstream.ops.contract.GraphContract\n{blocks}"
+    );
+    let document = parse_confluid_yaml(&text, Some("view_probe.yaml".into())).expect("valid YAML");
+    box_fill(&document, "view_probe.yaml")
+}
+
+const TAKEN: &str =
+    "  takes:\n    selection:\n      y: [start_s, stop_s]\n      x: [f0_hz, f1_hz]\n";
+const GROWN: &str = "      grow: {step: 0.05, max: 0.25, stop: answer.refused}\n";
+const NAMED: &str = "  gives: {label: answer.annotation.label}\n";
+
+// Python: the selection a contract takes is the box the graph states (test_flow_box.py)
+#[test]
+fn a_contracts_selection_is_the_box() {
+    let stated_in_app = stated(&format!("{FILL}\n  {GROW}")).unwrap();
+    let taken = selected(&format!("{TAKEN}{GROWN}{NAMED}"), "").unwrap();
+    assert_eq!(taken.pairs, stated_in_app.pairs);
+    assert_eq!(taken.grow, stated_in_app.grow);
+    assert_eq!(selected(TAKEN, "").unwrap().grow, None);
+}
+
+// Python: the same refusals, word for word (recordstream/flow/box.py)
+#[test]
+fn a_selection_that_cannot_be_a_box_is_refused() {
+    for (blocks, app, said) in [
+        (
+            TAKEN.to_owned(),
+            FILL,
+            "view_probe.yaml: the graph states its box twice, as app: box and as the selection \
+             its contract takes",
+        ),
+        (
+            format!("{TAKEN}{GROWN}"),
+            "",
+            "view_probe.yaml: the selection grows until the graph names something — say where \
+             under gives: label",
+        ),
+        (
+            TAKEN.replace("y:", "depth:"),
+            "",
+            "view_probe.yaml: graph contract: takes a selection over 'depth' — an axis of a box \
+             is one of: y, x",
+        ),
+    ] {
+        match selected(&blocks, app) {
+            Err(Error::Value(message)) => assert_eq!(message, said),
+            other => panic!("{blocks}: expected a ValueError, got {other:?}"),
+        }
+    }
+}
+
 // Python: test_the_declaration_is_read_as_written
 #[test]
 fn the_declaration_is_read_as_written() {

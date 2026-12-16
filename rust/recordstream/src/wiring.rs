@@ -5,16 +5,16 @@
 //!
 //! A card is a top-level key `<key>: !class:<Class> {…}`, its key the class name in snake case.
 //! A wire is spelled in the document's own words: `<slot>: !ref:<card>` on the card it enters, or
-//! `delivered: {<slot>: !ref:<card>}` on the graph's contract; after the edit the model must draw
-//! exactly that wire. A member of an op list (`stream.ops[1]`) is written in the list's own
+//! the card's name in what the graph's contract gives (`dataset: {from: stream}`); after the edit the
+//! model must draw exactly that wire. A member of an op list (`stream.ops[1]`) is written in the list's own
 //! style, and the members after it take the next places.
 //!
 //! A wire from a card written inside another card's slot first moves that card out to a
 //! top-level key named after its class, directly above the key it was written under; removing
 //! such a wire moves it out too, and drops the slot.
 //!
-//! A wire into a record entry of the contract is `delivered: {<entry>: <key>}`, the key the
-//! card writes into the stream the contract delivers.
+//! A wire into a record entry of the contract is `<entry>: {type: …, from: <key>}`, the key the
+//! card writes into the stream the contract gives.
 //!
 //! Not here: a card added with a wire or into a runnable's slot.
 
@@ -24,17 +24,18 @@ use confluid::global_registry;
 
 use crate::document::{
     check, composed, find, is_contract, node_loc, refuse_locked, spell_mapping, stem, steps_of,
-    written, Found, HOST, TOP_LEVEL_NOT_NODES,
+    written, Found, TOP_LEVEL_NOT_NODES,
 };
 use crate::error::{repr, repr_list, Error};
 use crate::model::{accepted_types, choose_output, derive, kind_of, meets, unwired, Model};
 use crate::session::read_text;
-use crate::settings::{is_include_key, spell};
+use crate::settings::is_include_key;
+use crate::side_cards::{entry_edits, unwire_edits, wire_edits};
 use crate::value::Value;
 use crate::yamltext::{
     apply, cut_entry_edit, cut_pair_edit, dash_line, drop_item_edit, first_line, flow_style,
-    hoist_edits, insert_lines_edit, line_of, line_start, located, pair_stop_line, set_entry_edits,
-    set_marker_edit, top_key_line, Edit, Node, Yaml,
+    hoist_edits, insert_lines_edit, line_of, line_start, located, pair_stop_line, set_marker_edit,
+    top_key_line, Edit, Node, Yaml,
 };
 
 /// `WIRE_CHANGES_ORDER`.
@@ -324,8 +325,8 @@ fn marker_of<'a>(root: Option<&'a Node>, graph: &Path, name: &str) -> Result<&'a
 }
 
 /// Save the wire `source.source_socket → target.target_socket` in the document's own spelling
-/// and write it (`Graph.add_wire`): `<slot>: !ref:<source>` on the card it enters, or
-/// `delivered: {<slot>: !ref:<source>}` on the graph's contract. Answers the source's name and
+/// and write it (`Graph.add_wire`): `<slot>: !ref:<source>` on the card it enters, or the source's
+/// name in what the graph's contract gives (`dataset: {from: <source>}`). Answers the source's name and
 /// the files written.
 pub(crate) fn add_wire(
     graph: &Path,
@@ -467,7 +468,8 @@ pub(crate) fn add_wire(
     let reference = format!("!ref:{name}");
     edits.extend(
         if taker.kind == "contract" {
-            set_entry_edits(&text, marker, "delivered", target_socket, &reference)
+            // its blocks hold names, never a reference
+            wire_edits(&text, marker, target_socket, &name)
         } else {
             set_marker_edit(&text, marker, target_socket, &reference).map(|edit| vec![edit])
         }
@@ -483,7 +485,7 @@ pub(crate) fn add_wire(
     Ok((name, written(graph, &patched)?.into_iter().collect()))
 }
 
-/// `add_wire` into a record entry of the root (`_wire_record_entry`): `delivered: {<entry>:
+/// `add_wire` into a record entry of the root (`_wire_record_entry`): `<entry>: {type: …, from:
 /// <key>}`, the key `output` writes — a plain word, never a `!ref:`. Only an entry output can
 /// feed it, and only the card that writes that key last into the stream the root delivers.
 fn wire_record_entry(
@@ -502,7 +504,7 @@ fn wire_record_entry(
     }
     let Some((slot, stream)) = model.delivered_stream(root) else {
         return Err(Error::Value(format!(
-            "{root} delivers no stream, and {root}.{entry} is read from a stream's records."
+            "{root} gives one record, not a dataset: {entry} is read from it under its own name."
         )));
     };
     let Some(stream) = stream else {
@@ -532,8 +534,7 @@ fn wire_record_entry(
     }
     let tree = composed(graph, text)?;
     let marker = marker_of(tree.as_ref(), graph, root)?;
-    let key = spell(&Value::from(output.entry.as_str()))?;
-    let edits = set_entry_edits(text, marker, "delivered", entry, &key).map_err(Error::Value)?;
+    let edits = entry_edits(text, marker, entry, Some(&output.entry)).map_err(Error::Value)?;
     let patched = apply(text, &edits);
     let loc = model_node(model, root)?.loc.clone();
     let what = format!("the wire {source}.{} → {root}.{entry}", output.name);
@@ -591,8 +592,8 @@ fn movable<'a>(model: &Model, name: &'a str) -> Result<(&'a str, &'a str), Error
 }
 
 /// Take the wire `source.source_socket → target.target_socket` out and write it
-/// (`Graph.remove_wires` with one wire): a `!ref:` drops its pair, a delivery its `delivered:`
-/// entry (and `delivered:` with its last one). The input it leaves open may be required.
+/// (`Graph.remove_wires` with one wire): a `!ref:` drops its pair, what the contract gives the name
+/// it is read from. The input it leaves open may be required.
 pub(crate) fn remove_wire(
     graph: &Path,
     source: &str,
@@ -616,13 +617,19 @@ pub(crate) fn remove_wire(
             "{source}.{source_socket} → {target}.{target_socket} is not a wire of this graph"
         )));
     };
-    if wire.source == HOST {
+    if wire.kind == "host" {
         return Err(Error::Value(WIRE_FROM_THE_HOST.to_owned()));
     }
     refuse_wire_place(&text, &[source, target])?;
     match wire.kind.as_str() {
         "record" | "list" => return Err(Error::Value(WIRE_CHANGES_ORDER.to_owned())),
         "bind" | "gate" => return Err(Error::Value(WIRE_IN_A_FLOW.to_owned())),
+        "entry" if model_node(&model, target)?.kind == "contract" => {
+            return Err(Error::Value(format!(
+                "{target}.{target_socket} is read from the record under its own name — wire \
+                 another entry into it, or take it out of the contract in the text tab."
+            )))
+        }
         "entry" => {
             return Err(Error::Value(format!(
                 "The editor can't save this wire yet: {target}.{target_socket} is fed by what the \
@@ -641,20 +648,21 @@ pub(crate) fn remove_wire(
     let what = format!("removing the wire {source}.{source_socket} → {target}.{target_socket}");
     let root = composed(graph, &text)?;
     let marker = marker_of(root.as_ref(), graph, target)?;
-    let delivered = wire.kind == "delivered";
-    let mapping = if delivered {
-        marker.get("delivered")
-    } else {
-        Some(marker)
-    };
-    let mapping = mapping.filter(|mapping| mapping.pairs().is_some());
-    let held = mapping.and_then(|mapping| mapping.get(target_socket));
     let commit = |edits: Vec<Edit>| -> Result<Vec<PathBuf>, Error> {
         let patched = apply(&text, &edits);
         check(graph, Some(&patched), None, &what, &taker.loc, &allow)?;
         Ok(written(graph, &patched)?.into_iter().collect())
     };
-    if held.is_none() && !delivered {
+    if taker.kind == "contract" {
+        let edits = match taker.input(target_socket) {
+            Some(socket) if !socket.entry.is_empty() => {
+                entry_edits(&text, marker, &socket.entry, None)
+            }
+            _ => unwire_edits(&text, marker, target_socket),
+        };
+        return commit(edits.map_err(Error::Value)?);
+    }
+    let Some(held) = marker.get(target_socket) else {
         if let Some((param, entry)) = target_socket.split_once('.') {
             let reads = marker
                 .get(param)
@@ -667,46 +675,30 @@ pub(crate) fn remove_wire(
                 ]);
             }
         }
-    }
-    let (Some(mapping), Some(held)) = (mapping, held) else {
         return Err(Error::Value(WIRE_NOT_YET.to_owned()));
     };
-    let inside = if delivered {
-        format!("{target}.delivered.{target_socket}")
-    } else {
-        format!("{target}.{target_socket}")
-    };
-    if source == inside {
+    if source == format!("{target}.{target_socket}") {
         // the card written inside the slot moves out to a top-level key, and the slot goes
         let card = model_node(&model, source)?;
         let name = free_key(&card.class_path, root.as_ref(), Some(&model));
-        let above = root
-            .as_ref()
-            .and_then(|root| top_key_line(&text, root, head(source), false))
-            .ok_or_else(|| Error::Value(WIRE_NOT_YET.to_owned()))?;
-        let mut edits = hoist_edits(&text, mapping, target_socket, &name, above, false)
-            .ok_or_else(|| Error::Value(WIRE_NOT_YET.to_owned()))?;
-        if delivered && mapping.pairs().is_some_and(|pairs| pairs.len() == 1) {
-            edits.truncate(1);
-            edits.extend(cut_pair_edit(&text, marker, "delivered"));
-        }
-        return commit(edits);
-    }
-    if delivered {
-        return commit(vec![cut_entry_edit(
+        let edits = hoist(
             &text,
-            marker,
-            "delivered",
+            root.as_ref(),
+            graph,
+            target,
             target_socket,
-        )
-        .map_err(Error::Value)?]);
+            source,
+            &name,
+            false,
+        )?;
+        return commit(edits);
     }
     if held
         .tag
         .as_deref()
         .is_some_and(|tag| tag.starts_with("!ref:"))
     {
-        if let Some(edit) = cut_pair_edit(&text, mapping, target_socket) {
+        if let Some(edit) = cut_pair_edit(&text, marker, target_socket) {
             return commit(vec![edit]);
         }
     }

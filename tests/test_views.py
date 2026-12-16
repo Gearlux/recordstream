@@ -848,9 +848,8 @@ class TestWhichPlotGraphsDrawAnEntry:
             f"{body}"
             "contract: !class:recordstream.ops.contract.GraphContract\n"
             f"  name: {name}\n"
-            f"  inputs: {inputs}\n"
-            "  outputs: {}\n"
-            f"  records: {{{name}: '*'}}\n"
+            f"  takes: {{record: {inputs}}}\n"
+            f"  gives: {{plot: {name}}}\n"
         )
         return path
 

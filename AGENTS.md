@@ -379,15 +379,16 @@ Each is a record of `docs/architecture.md`, by number.
   from the current settings that never loads data. `HuggingFaceSource.produces` keeps `image` / `class` and reads
   metadata columns from `described_columns` (`tests/test_huggingface_source.py`).
 - **Graph contracts (`tests/test_graph_contract.py`):** a `GraphContract` record entry is wired by the key it is
-  read from (§26). `outputs` stay REQUIRED; a slot the host has its own answer for goes under `optional`, a record
-  entry it can do without under `optional_records` (§27) — each checked like its required kind when wired, an entry
-  in both refused. Declare nothing optional without naming the host's answer. `RecordContract` gets no `optional`.
-  The view a graph's records are drawn by is a slot of kind `View`, declared `optional` (§63): the host hands it to
+  read from (§26). What a graph gives stays REQUIRED; a slot the host has its own answer for, and a record entry it
+  can do without, is written `Optional[…]` (§27) — each checked like its required type when wired. Declare nothing
+  optional without naming the host's answer. `RecordContract` gets no `optional`.
+  The view a graph's records are drawn by is the slot `view`, optional as it stands (§63): the host hands it to
   `views_of` as `own`, whose order is the host's answer where it wires none or it draws no record. A drawing view's
   card offers a `View` (`View.sockets`); the contract takes no view setting of its own.
 - **A contract is written as `takes` / `gives` (§81, `sides.py`, `tests/test_graph_sides.py`):** the blocks hold names,
   never a `!ref:` or an object. A graph's contract is found by `contract_of` / `contract_in`, never by a loop of a
-  reader's own, and fed by `with_stream`. The maps are worked out by `contract_maps` alone. An axis word of a domain is
+  reader's own, and fed by `with_stream`. The contract's `inputs`, `outputs`, `records`, … are
+  properties worked out from the two blocks, never written. An axis word of a domain is
   registered (`register_axis`), never named here. An editor's two cards are `flow/side_cards.py`'s, and an edit of them
   writes names into the blocks (`tests/test_flow_document_sides.py`).
 - Fork safety: `ensure_materialized` reads one whole record in the parent (`len()` is not enough);
@@ -547,7 +548,7 @@ Usage: [`docs/views.md`](docs/views.md). Say which "view" is meant: a view SOURC
   (`tests/test_describe.py::TestWhichValuesHaveARaster`).
 - **Describing reads no pixel**, and a dataset is described from ONE record (`describe` → `DatasetSpec`, §42):
   never a second record or a walk; an iterator is refused (`tests/test_describe.py`). What that record may lack is
-  said by the GRAPH: an entry its contract declares with a type (`optional_records`) is a field as its type
+  said by the GRAPH: an entry its contract gives as `Optional[<type>]` is a field as its type
   alone, read off the `WiredEntries` step `GraphContract.stream()` appends (`describe._contract_entries`) —
   never a parameter of `describe`, never a source's `produces` merged into a dataset that has records
   (`::TestWhatAGraphsContractDeclares`).
@@ -614,7 +615,7 @@ Usage: [`docs/views.md`](docs/views.md). Say which "view" is meant: a view SOURC
 - An `Algorithm`'s input is found by its name, else — a required number or item — by its type, by ONE function for the
   run and every check (`matching.match_inputs`); an output named like an input replaces it. `ToTensor` converts only.
 - `HuggingFaceSource.produces` keeps `image` / `class` whatever the dataset calls its columns.
-- A graph root's slot the host answers itself is `optional`, a record entry `optional_records`.
+- A graph root's slot the host answers itself, and a record entry a record may lack, is written `Optional[…]`.
 - A `Grid`'s unit is in the value, never a `unit` knob; a graph takes one as a `Quantity`.
 - No file here names a signal-domain project or a private bridge (`tests/test_no_private_names.py`).
 - `DatasetProcessor`'s default is `workers: auto`, and `auto` never refuses a stream: one that cannot be built on

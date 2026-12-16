@@ -13,7 +13,7 @@ All notable changes to this project are documented here. The format follows
   model, methods with their parameters, the box drawn on the open record) and `gives` (a dataset, or a plot, a label and
   boxes). Types are written as in an algorithm (`Any`, `Optional[Boxes]`), and the graph's settings and box are listed
   there instead of in an `app:` block. A dataset handed over as a folder may say `read_by` and `written_as`: the class
-  that reads it and what to call it. `contract_of(document)` finds a graph's contract. The older maps still work
+  that reads it and what to call it. `contract_of(document)` finds a graph's contract
   ([docs/graph-contract.md](docs/graph-contract.md)).
 - **A graph's model draws what it takes and gives as two cards.** `Node.side`, `Node.rows`, `Socket.section` and
   `Socket.optional` describe them; a wire into one is saved as a name, and a value at the top of the graph is set with
@@ -41,6 +41,11 @@ All notable changes to this project are documented here. The format follows
   folder holds, and where it holds none the source given reads the folder's own records.
 
 ### Changed
+- **A `GraphContract` is written only as `takes` and `gives`.** The maps `inputs`, `outputs`, `records`, `optional`,
+  `optional_records` and `delivered` are no longer read from a graph; a contract with neither block is refused, saying
+  which to write. A program still reads them as properties of the contract, worked out from the two blocks.
+- **The Rust crate reads the two blocks**, draws them as two cards and saves the wires into them as names. A program with
+  axis words of its own registers them (`sides::register_axis`).
 - **A list of steps written once is drawn in every stream that reads it.** `ops: !ref:prepare` wires the steps of the
   top-level list `prepare` into the Stream, as one chain, and its check covers them; before, the steps stood apart and
   each such stream was a problem (`!ref:prepare names no node and no top-level value`).

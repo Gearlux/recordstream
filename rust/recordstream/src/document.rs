@@ -7,23 +7,22 @@
 //! read, every op built by confluid's registry —, its model must show no new problem (a wire
 //! whose types do not meet, a required input left unwired, the contract's declaration refused;
 //! `model.rs`) and, in a graph with a contract, its chain must hold (`check_chain` over each
-//! step's lineage, the contract's inputs provided). A graph that had a problem before the edit
+//! step's lineage, what the contract takes provided). A graph that had a problem before the edit
 //! may keep it, never gain another.
 
 use std::path::{Path, PathBuf};
 
 use confluid::global_registry;
-use indexmap::IndexMap;
 
-use crate::contract::GraphContract;
 use crate::error::{repr, repr_list, value_repr, Error};
-use crate::graph::{absolute, setting_nodes, Graph, RESERVED_STEP_KEYS};
+use crate::graph::{absolute, refused_settings, setting_nodes, Graph, RESERVED_STEP_KEYS};
 use crate::model::{derive, derive_held};
 use crate::session::read_text;
 use crate::settings::{
     declared_settings, include_settings, included_settings, set_line, settings_path, spell,
     SettingNode, GATE_PARAM, LOCKED, SETTINGS_ONLY, WIRED_SLOTS,
 };
+use crate::side_cards::{given_lines, unwire_edits};
 use crate::trace::check_rows;
 use crate::value::Value;
 use crate::wiring::{add_member, add_node, declared_kind, op_member, remove_member};
@@ -78,55 +77,6 @@ fn where_free(message: &str) -> String {
         .join(" ")
 }
 
-/// The graph's contract — the top-level object of class `GraphContract` — read from its text,
-/// with where its marker stands; `None` for a graph without one.
-fn contract_in(graph: &Path, text: &str) -> Result<Option<(GraphContract, String)>, Error> {
-    let Some(root) = compose(text).ok().flatten() else {
-        return Ok(None);
-    };
-    let Some((key, value)) = cards_of(&root)
-        .into_iter()
-        .find(|(_, value)| is_contract(value))
-    else {
-        return Ok(None);
-    };
-    let slots = |param: &str| -> IndexMap<String, String> {
-        value
-            .get(param)
-            .and_then(Node::pairs)
-            .map(|pairs| {
-                pairs
-                    .iter()
-                    .filter_map(|(slot, kind)| {
-                        Some((
-                            slot.scalar()?.to_owned(),
-                            kind.scalar().unwrap_or("").to_owned(),
-                        ))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    let contract = GraphContract {
-        name: value
-            .get("name")
-            .and_then(Node::scalar)
-            .unwrap_or("")
-            .to_owned(),
-        inputs: slots("inputs"),
-        outputs: slots("outputs"),
-        records: slots("records"),
-        optional: slots("optional"),
-        optional_records: slots("optional_records"),
-    };
-    let loc = located(
-        &absolute(graph)?.to_string_lossy(),
-        text,
-        marker_start(text, key, value),
-    );
-    Ok(Some((contract, loc)))
-}
-
 /// Whether the object is a graph contract: its class is `GraphContract`.
 pub(crate) fn is_contract(value: &Node) -> bool {
     class_of(value).is_some_and(|class| class.rsplit('.').next() == Some("GraphContract"))
@@ -135,10 +85,24 @@ pub(crate) fn is_contract(value: &Node) -> bool {
 /// The problems of the graph — its text `text` (`None`: its file) with the settings text `held`
 /// (`None`: its file) — in Python's order (`check`): its refusal to load alone, else its model's
 /// problems ([`Model::check`](crate::model::Model::check): a wire whose types do not meet, a required input nothing is wired
-/// into, the contract's declaration) and, when it has a contract, the chain refused with the
-/// contract's inputs provided. A graph without a contract has its host provide whatever a step reads, so its
+/// into, the contract's declaration) and, when it has a contract, the chain refused with what the
+/// contract takes provided. A graph without a contract has its host provide whatever a step reads, so its
 /// chain is never refused for an entry (`_Builder.provided`).
 fn problems(graph: &Path, text: Option<&str>, held: Option<String>) -> Result<Vec<String>, Error> {
+    if let Ok(Some(file)) = included_settings(graph, text) {
+        let lines = match &held {
+            Some(held) => Some(held.clone()),
+            None => read_text(&file).ok(),
+        };
+        // each refused line a problem of its own
+        if let Some(Ok(refused)) =
+            lines.map(|lines| refused_settings(graph, text, &absolute(&file)?, &lines))
+        {
+            if !refused.is_empty() {
+                return Ok(refused);
+            }
+        }
+    }
     let loaded = match Graph::load_texts(graph, text, None, held.clone()) {
         Ok(loaded) => loaded,
         Err(refused) => return Ok(vec![refused.to_string()]),
@@ -152,14 +116,14 @@ fn problems(graph: &Path, text: Option<&str>, held: Option<String>) -> Result<Ve
         (Some(file), Some(held)) => Some((file, held)),
         _ => None,
     };
-    let mut found = match derive_held(graph, Some(&text), settings) {
-        Ok(model) => model.check(),
-        Err(refused) => vec![refused.to_string()],
+    let model = match derive_held(graph, Some(&text), settings) {
+        Ok(model) => model,
+        Err(refused) => return Ok(vec![refused.to_string()]),
     };
-    let Some((contract, _)) = contract_in(graph, &text)? else {
+    let mut found = model.check();
+    let Some(provided) = model.provided() else {
         return Ok(found);
     };
-    let provided: Vec<&str> = contract.inputs.keys().map(String::as_str).collect();
     found.extend(check_rows(&loaded, &provided, &graph.to_string_lossy()).1);
     Ok(found)
 }
@@ -233,7 +197,7 @@ fn class_of(op: &Node) -> Option<String> {
 }
 
 /// Set the parameter `param` of the node `node` to `value` and write it (`Graph.set_param`):
-/// a SETTING (a field the graph's `app:` block names) goes to the settings file, its line there
+/// a SETTING (a field the graph's `app:` block, or what its contract takes, names) goes to the settings file, its line there
 /// replaced or appended; any other parameter is patched on the node's line in the graph's own
 /// file, or inserted under the node when the file left it at its default. Answers the files
 /// written.
@@ -255,11 +219,18 @@ pub(crate) fn set_param(
     } else {
         find(root.as_ref(), &stem(graph), node)?.marker()
     };
-    let params: Vec<String> = op
-        .and_then(|(_, op)| class_of(op))
-        .and_then(|class| global_registry().input_specs(&class).ok())
-        .map(|specs| specs.into_iter().map(|spec| spec.name).collect())
-        .unwrap_or_default();
+    let params: Vec<String> = match op {
+        // what its blocks write in place are parameters of the card, its blocks are not
+        Some((_, op)) if is_contract(op) => derive(graph, Some(&text))?
+            .node(node)
+            .map(|card| card.params.iter().map(|param| param.name.clone()).collect())
+            .unwrap_or_default(),
+        _ => op
+            .and_then(|(_, op)| class_of(op))
+            .and_then(|class| global_registry().input_specs(&class).ok())
+            .map(|specs| specs.into_iter().map(|spec| spec.name).collect())
+            .unwrap_or_default(),
+    };
     if !params.iter().any(|name| name == param) {
         return Err(Error::Value(format!(
             "{node} has no parameter {} (its parameters are: {})",
@@ -271,15 +242,6 @@ pub(crate) fn set_param(
     let knob = pair(op, param)
         .and_then(|(_, held)| held.tag.as_deref())
         .and_then(|tag| tag.strip_prefix("!ref:"));
-    if let Some(knob) = knob {
-        let place = match knob.split_once('.') {
-            Some((card, entry)) => format!("set {entry} on the {card} card"),
-            None => format!("change {knob} in the text tab"),
-        };
-        return Err(Error::Value(format!(
-            "{node}.{param} is the value of the top-level key {knob} (!ref:{knob}) — {place}"
-        )));
-    }
     let whole = absolute(graph)?;
     let loc = located(
         &whole.to_string_lossy(),
@@ -288,6 +250,20 @@ pub(crate) fn set_param(
     );
     let what = format!("{node}.{param} = {}", value_repr(value));
     let declared = declared_settings(&text, &file, &setting_nodes(graph)?);
+    if let Some(knob) = knob {
+        let taken = declared
+            .fields
+            .iter()
+            .any(|field| field.node.is_empty() && field.param == knob);
+        let place = match knob.split_once('.') {
+            _ if taken => format!("set {knob} on the takes card"),
+            Some((card, entry)) => format!("set {entry} on the {card} card"),
+            None => format!("change {knob} in the text tab"),
+        };
+        return Err(Error::Value(format!(
+            "{node}.{param} is the value of the top-level key {knob} (!ref:{knob}) — {place}"
+        )));
+    }
     if let Some(field) = declared
         .fields
         .iter()
@@ -376,10 +352,13 @@ pub(crate) fn cards_of(root: &Node) -> Vec<(&Node, &Node)> {
 
 /// The graph's nodes beside its flow steps as nodes — the objects at the top of the document
 /// (the document itself when it is one) and every marker inside them — each with its name, class
-/// and the parameters a value is typed into, in document order: what a description lists before
-/// the steps (`setting_nodes`).
-pub(crate) fn card_nodes(graph: &Path) -> Result<Vec<SettingNode>, Error> {
-    let text = read_text(graph)?;
+/// and the parameters a value is typed into, in document order: what `setting_nodes` lists before
+/// the steps. `text` is read in place of the file.
+pub(crate) fn card_nodes(graph: &Path, text: Option<&str>) -> Result<Vec<SettingNode>, Error> {
+    let text = match text {
+        Some(text) => text.to_owned(),
+        None => read_text(graph)?,
+    };
     let Some(root) = composed(graph, &text)? else {
         return Ok(Vec::new());
     };
@@ -389,21 +368,20 @@ pub(crate) fn card_nodes(graph: &Path) -> Result<Vec<SettingNode>, Error> {
         .filter_map(|(name, found)| {
             let class_path = class_of(found.value)?;
             let contract = is_contract(found.value);
-            let mut params: Vec<String> = global_registry()
+            let params: Vec<String> = global_registry()
                 .input_specs(&class_path)
                 .map(|specs| {
                     specs
                         .into_iter()
                         .map(|spec| spec.name)
-                        .filter(|param| contract || typed(found.value, param))
+                        // a contract's two blocks are its cards' lines, never a parameter
+                        .filter(|param| !(contract && matches!(param.as_str(), "takes" | "gives")))
+                        .filter(|param| contract || typed(&root, found.value, param))
                         // a subgraph's steps are its inside, never a parameter
                         .filter(|param| !(class_path == SUBGRAPH && param == "steps"))
                         .collect()
                 })
                 .unwrap_or_default();
-            if contract {
-                params.extend(delivered_literally(found.value, &params));
-            }
             Some(SettingNode {
                 name,
                 class_path,
@@ -437,7 +415,8 @@ pub(crate) fn inner_nodes(graph: &Path, text: Option<&str>) -> Result<Vec<Settin
                         .into_iter()
                         .map(|spec| spec.name)
                         .filter(|param| {
-                            typed(marker, param) && !(class_path == SUBGRAPH && param == "steps")
+                            typed(&root, marker, param)
+                                && !(class_path == SUBGRAPH && param == "steps")
                         })
                         .collect()
                 })
@@ -475,36 +454,16 @@ pub(crate) fn refuse_inside(graph: &Path, names: &[&str]) -> Result<(), Error> {
     Ok(())
 }
 
-/// The slots a contract's `delivered:` sets by a value written in place (`classes: [cat, dog]`,
-/// `label: label`), as `setting_nodes` adds them: neither null nor holding a marker or a
-/// reference, and not already among `params`.
-fn delivered_literally(contract: &Node, params: &[String]) -> Vec<String> {
-    fn holds_fluid(value: &Node) -> bool {
-        value
-            .tag
-            .as_deref()
-            .is_some_and(|tag| !tag.starts_with("!!"))
-            || match &value.yaml {
-                Yaml::Seq(members) => members.iter().any(holds_fluid),
-                Yaml::Map(pairs) => pairs.iter().any(|(_, held)| holds_fluid(held)),
-                Yaml::Scalar(_) => false,
-            }
-    }
-    contract
-        .get("delivered")
-        .and_then(Node::pairs)
-        .unwrap_or_default()
-        .iter()
-        .filter(|(_, value)| !value.is_null() && !holds_fluid(value))
-        .filter_map(|(slot, _)| slot.scalar().map(str::to_owned))
-        .filter(|slot| !params.contains(slot))
-        .collect()
-}
-
 /// Whether a value is typed into the parameter `param` of the marker `value` (`_typed_params`):
 /// none of the step grammar's keys, the gate or a slot another node is wired into — by name, or
-/// because the document puts a marker or a reference there.
-fn typed(value: &Node, param: &str) -> bool {
+/// because the document `root` puts a marker or a reference to one there. A reference to a plain
+/// value at the top (`stop: !ref:limit`) is that value, typed there.
+fn typed(root: &Node, value: &Node, param: &str) -> bool {
+    let plain = value
+        .get(param)
+        .and_then(|held| held.tag.as_deref())
+        .and_then(|tag| tag.strip_prefix("!ref:"))
+        .is_some_and(|key| holds_value(root, key));
     let wired = |held: &Node| {
         held.tag.is_some() && !held.tag.as_deref().is_some_and(|tag| tag.starts_with("!!"))
     };
@@ -515,7 +474,20 @@ fn typed(value: &Node, param: &str) -> bool {
     !RESERVED_STEP_KEYS.contains(&param)
         && param != GATE_PARAM
         && !WIRED_SLOTS.contains(&param)
-        && !in_document
+        && (plain || !in_document)
+}
+
+/// Whether `key` names a plain value at the top of the document, or a key inside a plain mapping
+/// there (`standardize.only`).
+fn holds_value(root: &Node, key: &str) -> bool {
+    let mut parts = key.split('.');
+    let head = parts.next().and_then(|head| root.get(head));
+    let plain = |node: &&Node| class_of(node).is_none() && node.tag.is_none();
+    parts
+        .fold(head.filter(plain), |held, part| {
+            held?.get(part).filter(plain)
+        })
+        .is_some()
 }
 
 /// A node of the graph — a flow step, an object at the top of the document, or a marker inside
@@ -745,18 +717,12 @@ impl<'a> Found<'a> {
 }
 
 /// Every node, in the order Python's model has them: the objects at the top with the markers
-/// inside them, the steps, and the synthetic `<host>` of a contract that declares inputs.
+/// inside them, the steps, and the synthetic `<host>` of a contract: what the graph takes.
 fn node_names(root: Option<&Node>, stem: &str) -> Vec<String> {
     let Some(root) = root else {
         return Vec::new();
     };
-    let host = cards_of(root).iter().any(|(_, value)| {
-        is_contract(value)
-            && value
-                .get("inputs")
-                .and_then(Node::pairs)
-                .is_some_and(|pairs| !pairs.is_empty())
-    });
+    let host = cards_of(root).iter().any(|(_, value)| is_contract(value));
     let mut names: Vec<String> = nodes_of(root, stem)
         .into_iter()
         .map(|(name, _)| name)
@@ -1048,7 +1014,8 @@ pub(crate) fn remove_step(graph: &Path, name: &str) -> Result<Vec<PathBuf>, Erro
 }
 
 /// Remove the card `found`, named `name`, and write it (`_remove_card`): its key's lines go, and
-/// every `!ref:<name>` with it — its pair, or its list item — so what read it is left unwired,
+/// every `!ref:<name>` with it — its pair, or its list item — and the name in what the contract
+/// gives, so what read it is left unwired,
 /// its required input open (allowed). Refused, changing nothing: the graph's contract (it says
 /// what the graph takes and gives), and a card a text reads another way (`"${ref:<name>}"` inside
 /// a value, `_ref_: <name>`) — that line is the person's to change first.
@@ -1065,11 +1032,25 @@ fn remove_card(graph: &Path, text: &str, found: Found, name: &str) -> Result<Vec
     let file = absolute(graph)?.to_string_lossy().into_owned();
     let mut edits = vec![remove_pair_edit(text, found.key, found.value)];
     reference_edits(text, &file, &root, found.value, name, &mut edits)?;
+    let model = derive(graph, Some(text)).ok();
+    if let Some((contract, (_, marker))) = model
+        .as_ref()
+        .and_then(|model| model.contract.as_ref())
+        .zip(
+            cards_of(&root)
+                .into_iter()
+                .find(|(_, card)| is_contract(card)),
+        )
+    {
+        for line in given_lines(&contract.sides.given) {
+            if line.entry.is_empty() && line.read_from == name {
+                edits.extend(unwire_edits(text, marker, &line.name).map_err(Error::Value)?);
+            }
+        }
+    }
     let patched = apply(text, &edits);
-    let allow = derive(graph, Some(text))
-        .map(|model| model.filled_by(name))
-        .unwrap_or_default();
-    let what = format!("remove_step {}", repr(name));
+    let allow = model.map(|model| model.filled_by(name)).unwrap_or_default();
+    let what = format!("remove {name}");
     check(
         graph,
         Some(&patched),

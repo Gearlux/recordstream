@@ -1731,7 +1731,7 @@ class wired only by a document carries none.
 ## 26. A graph root's record entry is wired by the key it is read from
 
 **Context.** A graph root (`GraphContract`) declares the records it delivers by the HOST's names
-(`records: {input: Image, target: Label}`), because the host reads one shape whatever dataset is wired in. A
+(`input: Image`, `target: Label`), because the host reads one shape whatever dataset is wired in. A
 source writes its own keys: a HuggingFace source writes `image` and `class`. Measured on a classification root fed
 by MNIST: every record refused, `classification source: record #0 has no entry 'input' (expected Image); present:
 image[Image], class[Label], hf_path[Label], hf_split[Label]`. The person had to know both spellings and place two
@@ -1742,12 +1742,11 @@ rename steps, which nothing on the canvas suggested. Three ways were weighed:
 - **Rename steps the person places** (`RenameField image → input`). It works; it is what the person could not
   discover.
 - **The person wires the entry.** The root's entries are inputs on the canvas, a source's declared entries
-  (`produces`) are outputs, and the wire is saved as the key: `delivered: {input: image}`.
+  (`produces`) are outputs, and the wire is saved as the key: `input: {type: Image, from: image}`.
 
 **Decision.** The third.
 
-- `delivered` holds what the drawing wired into the root, so a wired record entry joins it as a plain word: the
-  key it is read from. An entry nothing is wired into is read under its own name.
+- What an entry is read from is a plain word beside its type, the key; one without is read under its own name.
 - `stream()` puts one step of its own, `WiredEntries`, before the `RecordContract` it appends: it checks each
   wired entry under its key and hands the record on with it under the root's name.
 - `RecordContract` gained no setting. Measured with a version that gave it an `entries` setting: every pane's
@@ -1767,20 +1766,15 @@ rename steps, which nothing on the canvas suggested. Three ways were weighed:
 - The rename is in one place (the boundary) and the drawing says it.
 - The record leaving the boundary is a new dict whenever an entry is wired. With none (and no optional entry to
   check, §27) no step is added and the record object passes through unchanged.
-- A `delivered:` key is broadcast by confluid into a sibling that takes a parameter of that name, so a record
-  entry gets the output slots' refusal (an entry named like a parameter of a delivered object), and an entry may
-  not share a name with an output.
+- An entry may not share a name with an output: both are sockets of one card.
 - Only declared entries can be wired. A source that declares nothing still works through the own-name path.
 
 **Example.**
 
 ```python
-contract = GraphContract(
-    name="classification source",
-    outputs={"stream": "Stream", "classes": "List[str]"},
-    records={"input": "Image", "target": "Label"},
-    delivered={"stream": Stream(source=records), "classes": ["cat", "dog"], "input": "image", "target": "class"},
-)
+entries = {"input": {"type": "Image", "from": "image"}, "target": {"type": "Label", "from": "class"}}
+gives = {"dataset": {"from": "stream", "record": entries}, "classes": ["cat", "dog"]}
+contract = GraphContract("classification source", gives=gives).bound({"stream": Stream(source=records)})
 contract.wired_entries()          # {'input': 'image', 'target': 'class'}
 next(iter(contract.stream()))     # {'input': Image, 'target': Label, …the other entries}
 ```
@@ -1790,7 +1784,7 @@ saved as the key (a word, never a reference to an object), the move happens only
 unwired entry keeps its own name. Pins: `tests/test_graph_contract.py`. Usage:
 [graph-contract.md](graph-contract.md#wiring-a-record-entry-the-roots-names-the-sources-keys).
 
-## 27. A graph root declares the slots the host can do without apart, under `optional`
+## 27. A graph root says which slots and entries the host can do without: `Optional[…]`
 
 **Context.** Two cases of "the host can do without it":
 
@@ -1799,21 +1793,17 @@ unwired entry keeps its own name. Pins: `tests/test_graph_contract.py`. Usage:
   type the dataset's list a second time; leaving it out of the root gives the canvas no socket to wire, and
   dropped pictures had no list. User decision: typed into the files graph, the list is that; left unwired,
   dropped pictures use the source graph's.
-- Every entry declared under `records` is required of every record, so an entry only some records carry (a map's
+- Every entry of a given record is required of every record, so an entry only some records carry (a map's
   coordinates, which an op writes only for the records that had a vector) could not be declared or wired at all.
 
 **Decision.**
 
-- `GraphContract` takes `optional: {slot: kind}` beside `outputs`. `outputs` keep their meaning (every one
-  required, `missing()` lists the unwired ones); an optional slot is never missing. Wired, it gets the checks of
-  an output (kind, an empty typed list, a producer that declares nothing) and `class_names` reads it the same
-  way.
-- `GraphContract` takes `optional_records` beside `records`: an entry wired like a `records` entry
-  (`delivered: {entry: <the key it is read from>}`, §26) and checked for its type by the `WiredEntries` step where
+- A slot written `Optional[…]` (and the `view`, as it stands) is never missing; every other slot is required and
+  `missing()` lists the unwired ones. Wired, an optional slot gets the checks of any other (type, an empty typed list, a
+  producer that declares nothing) and `class_names` reads it the same way.
+- An entry written `Optional[…]` is wired like any other (§26) and checked for its type by the `WiredEntries` step where
   a record carries it, while a record without it passes. The step is built only when there is a wire or a type to
   check.
-- A name declared both required and optional (slot or entry) is refused, and the broadcast-collision rule of §26
-  runs over optional slots too.
 - `RecordContract`, the card every pane of a host carries, keeps its two settings and gains no `optional`.
 
 **Consequences.**
@@ -1826,25 +1816,21 @@ unwired entry keeps its own name. Pins: `tests/test_graph_contract.py`. Usage:
 **Example.**
 
 ```python
-files = GraphContract(
-    name="classification files",
-    outputs={"stream": "Stream"},
-    optional={"classes": "List[str]"},
-    delivered={"stream": Stream(source=records)},
-)
+gives = {"dataset": {"from": "stream"}, "classes": {"type": "Optional[List[str]]"}}
+files = GraphContract("classification files", gives=gives).bound({"stream": Stream(source=records)})
 files.missing()      # []  — the class list is left to the host
 files.class_names    # []  — and the host answers with its source graph's list
 
-GraphContract(name="map", outputs={"stream": "Stream"}, records={"image": "Image"},
-              optional_records={"projection": "*"}, delivered={"stream": stream, "projection": "xy"})
+entries = {"image": "Image", "projection": {"type": "Optional[Any]", "from": "xy"}}
+GraphContract("map", gives={"dataset": {"from": "stream", "record": entries}})
 ```
 
 **What you may change.** The refusal wording; more optional slots, each with the host's answer named in its docs.
-What must hold: `outputs` and `records` stay required; an optional slot, once wired, is checked exactly like an
+What must hold: a slot and an entry stay required unless their type says `Optional[…]`; an optional slot, once wired, is checked exactly like an
 output; an optional entry is checked wherever a record carries it; no `optional` on `RecordContract`. Pins:
 `tests/test_graph_contract.py` (`::TestAnOptionalRecordEntry`). Usage:
 [graph-contract.md](graph-contract.md#a-slot-the-host-can-do-without-optional),
-[graph-contract.md](graph-contract.md#a-record-entry-a-record-may-lack-optional_records).
+[graph-contract.md](graph-contract.md#a-record-entry-a-record-may-lack).
 
 ## 28. A dataset run builds its records in workers, by index (`DatasetProcessor(workers=N)`)
 
@@ -3441,8 +3427,7 @@ of a class that declares `sockets`. Pins: `tests/test_flow_document_declarations
 
 **Context.** Python checks an edit by deriving the edited graph's model — its nodes, typed sockets and wires — and
 refusing a gained problem (§56). Without the model the Rust edits missed what only the wires show: a wire whose
-types do not meet, a required input nothing is wired into, a contract slot named like a parameter of an object
-delivered into it. Removing a card also left every `!ref:` to it in place, so the edited graph referred to nothing.
+types do not meet, a required input nothing is wired into. Removing a card also left every `!ref:` to it in place, so the edited graph referred to nothing.
 Python reads a node's kind and sockets from what its class declares (§57), partly through its annotations. A Rust
 class declares two things to confluid's registry that can stand for those: its `category` mark and the Rust type
 of each slot. The user chose those over a socket mark added to confluid.
@@ -3451,8 +3436,9 @@ of each slot. The user chose those over a socket mark added to confluid.
 and derives Python's model in Python's order: the top-level nodes (a marker nested in a slot a node of its own,
 wired into the slot; a list member a `list` wire; a stream's ops chained by record and entry wires), then the flow
 (record wires from `from:` or the step before and `merge_from:`, bind wires, entry wires along each step's lineage
-from the nearest producer, else the host), then every `!ref:` (a `ref` wire, a `delivered` one into a contract),
-and the `<host>` last.
+from the nearest producer, else the host), then every `!ref:` (a `ref` wire), then what
+the contract gives (a `delivered` wire per name, an `entry` wire per record entry) and takes (`host` wires), and the
+`<host>` last.
 
 - A node's kind is its class's confluid `category` (`_CATEGORY_KINDS`), else `source` for the role `dataset`. A
   class with neither is an `op` in a flow step or an op list, else a `value`. A Rust twin carries its Python
@@ -3466,8 +3452,8 @@ and the `<host>` last.
   them; a node whose parameters hold a marker or a reference, or that lacks a required socket, is not built.
 - The problems (`Model::check`) are what deriving found (a wire whose types do not meet, a reference that names
   nothing, a step reference that names no earlier step, a class that cannot be found), each required input nothing
-  is wired into (`_dangling`), then the contract's declaration (`GraphContract::check_declaration`, then
-  `check_delivered`: each object delivered into a slot stands for its class's parameters).
+  is wired into (`_dangling`), then the contract's declaration (`Sides::check_declaration`, then
+  `check_names`: each name its blocks write is a key at the top of the graph).
 - Removing a card (`remove_step`) drops every `!ref:` to it — its pair, or its list item — and is allowed exactly
   the required inputs that leaves open; a card read as `${ref:…}` inside a text or by `_ref_:` is refused, naming
   the place.
@@ -3476,7 +3462,7 @@ and the `<host>` last.
 `tests/mcp_rust_references.py` writes each document of its `models` with Python's nodes, sockets, wires and
 problems, and `rust/recordstream/tests/test_mcp.rs::a_documents_model_is_pythons_nodes_wires_and_problems` finds
 Rust's equal. What it does not draw is a row of `docs/rust.md`: a stream box's feed wires, a `values` card, gates,
-host wires, an object written twice, subgraphs. A Rust class registered without a
+a list of steps read by `!ref:`, an object written twice. A Rust class registered without a
 category is drawn by where it stands, never by its shape.
 
 **Example.** `rust/recordstream/tests/test_mcp.rs::a_card_is_removed_with_the_references_to_it`. Usage:
@@ -3505,10 +3491,10 @@ can be checked as Python checks them: the edited model must not gain a problem, 
 - `add_wire` is refused in Python's order and words: an output or input the nodes do not have, a wire already
   there, a record wire or a wire into an op list (they are the order of the steps), types that do not meet, a
   record entry wired anywhere but a contract's entry, a wire of a flow, a file that is one object. It then writes
-  `<slot>: !ref:<source>` on the card the wire enters, or `delivered: {<slot>: !ref:<source>}` on the contract
-  (`delivered:` made when there is none). A bare `!ref:` is drawn from the source's first output that fits, so
+  `<slot>: !ref:<source>` on the card the wire enters, or the source's name in what the contract gives
+  (`dataset: {from: <source>}`, `sink: <source>`). A bare `!ref:` is drawn from the source's first output that fits, so
   only that output can be wired; the edited model must draw exactly the wire asked for.
-- `remove_wire` drops the `!ref:` pair, or the `delivered:` entry and `delivered:` with its last one. The required
+- `remove_wire` drops the `!ref:` pair, or the name in what the contract gives. The required
   input it leaves open is allowed; any other problem refuses it.
 - A member of an op list is added after a member in the list's own style — a `- !class:…` line in a block list,
   `, !class:…` in a one-line `[…]` — and removed with its lines (a comment written above it goes with it) or its
@@ -3521,13 +3507,12 @@ can be checked as Python checks them: the edited model must not gain a problem, 
 - A wire from a card written inside another card's slot moves that card out first: to a top-level key named after
   its class (`count`, `count_2` …, the rule of `add_node`), inserted directly above the key it was written under,
   its text kept whole and dedented, comments included; the slot then reads `!ref:<key>`. Removing such a wire moves
-  the card out the same way and drops the slot (and `delivered:` with its last entry), so both cards stay. A card
+  the card out the same way and drops the slot, so both cards stay. A card
   inside a list or a plain mapping is refused in Python's words.
-- A record entry of the contract is wired by key: `delivered: {<entry>: <key>}`, the key the source's output
-  writes. The model draws it from the last card of the delivered stream (its source, then its ops) that writes the
-  key, so the wire is refused when the contract delivers no stream, when no stream is wired into it yet, when the
-  source is not in that stream, and when a later card writes the same key. A contract's `delivered:` value written
-  in place is one of its parameters, as `setting_nodes` lists it.
+- A record entry of the contract is wired by key: `<entry>: {type: <type>, from: <key>}`, the key the source's output
+  writes. The model draws it from the last card of the given stream (its source, then its ops) that writes the
+  key, so the wire is refused when the contract gives no dataset, when no stream is wired into it yet, when the
+  source is not in that stream, and when a later card writes the same key.
 
 **Consequences.** The Rust server serves every tool `recordstream-mcp` serves, held to the Python answers by the
 cases `add_node`, `add_wire`, `remove_wire`, `moved_out`, `members`, `record_entry` and `moved` of
@@ -3711,11 +3696,9 @@ drawn_by: !class:recordstream.views.ImageView
   entry: heat
 contract: !class:recordstream.ops.contract.GraphContract
   name: heat maps
-  outputs: {stream: Stream}
-  optional: {view: View}
-  delivered:
-    stream: !ref:stream
-    view: !ref:drawn_by
+  gives:
+    dataset: {from: stream}
+    view: drawn_by
 ```
 
 **What you may change.** The slot's name in a host's graphs (the kind is what is checked). Not: a view setting on
@@ -4463,27 +4446,27 @@ What a person picks in the app — the method, its parameters, the box drawn on 
 `app:` block, and a training said what it needs in comments. Nobody could read off a graph what it needs.
 
 **Decision.** A contract is written as `takes` (a dataset, a model, methods, parameters, a selection) and `gives` (a
-dataset, or a record, a plot, a label, boxes). `sides.py` reads the two blocks into `Taken` and `Given`; the maps every
-reader asks are worked out from them (`contract_maps`), so an app reads either form the same way while graphs are
-converted.
+dataset, or a record, a plot, a label, boxes). `sides.py` reads the two blocks into `Taken` and `Given`; what a reader
+asks by slot — `inputs`, `outputs`, `records`, … — are properties of the contract worked out from them. A contract has no
+other key: the seven maps are gone, and an editor names one that is still written.
 
 The blocks hold NAMES. Measured 2026-12-15: with `from: !ref:scores` inside `gives`, confluid handed the block's
 `model` and `plot` to the object, when the contract stood before it or the object was built in place. Marking the
 contract `broadcast=False` or its parameters `NoBroadcast` changed nothing: the keys reach the object held, not the
 contract. `contract_of` finds the contract by class and looks the names up in the built document, on a copy.
 
-The contract's own parameters are `NoBroadcast`: a flow's top-level `outputs: verdict` was handed to a contract that
-wrote no `outputs`, which is why so many graphs write `outputs: {}`.
+The contract's own parameters are `NoBroadcast`: a top-level key of the graph named `takes` or `gives` never reaches it.
 
 Rejected: one word per axis here (`time`, `frequency`) — a table has neither; a domain registers its words
 (`register_axis`). Rejected: a second class — every reader asks `isinstance(…, GraphContract)`.
 
-**Consequences.** A dumped contract lists its worked-out maps beside the blocks; they are accepted when they say the
-same. The Rust crate reads the maps alone ([rust.md](rust.md#where-it-differs-from-python)).
+**Consequences.** A contract with neither block is refused when it is loaded through `contract_of`, saying which blocks
+to write. The Rust crate reads the same two blocks (`sides.rs`, `side_cards.rs`), held to Python's answers by
+`tests/mcp_rust_references.py`; a Rust program registers a domain's axis words itself.
 
 An editor draws the blocks as two cards (`flow/side_cards.py`, `Node.side`): the sections and lines are worked out here,
 so every editor and the MCP server draw the same. A wire into a card is a patch of the text that writes a name.
 
-**What you may change.** A new section, read in `sides.py`, worked out in `contract_maps` and listed in
+**What you may change.** A new section, read in `sides.py`, worked out in the contract's properties and listed in
 `side_cards.taken_lines` / `given_lines`. Not: an object or a `!ref:` inside a block. Pins: `tests/test_graph_sides.py`,
 `tests/test_flow_document_sides.py`.

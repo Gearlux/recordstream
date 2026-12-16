@@ -1,8 +1,9 @@
-//! A graph's settings file: the settings its `app:` block declares, the lines a settings file
-//! may hold, and a line laid over a text — `flow/settings.py`, word for word.
+//! A graph's settings file: the settings its contract or its `app:` block declares, the lines a
+//! settings file may hold, and a line laid over a text — `flow/settings.py`, word for word.
 
 use std::path::{Path, PathBuf};
 
+use confluid::global_registry;
 use indexmap::IndexMap;
 
 use crate::error::Error;
@@ -51,10 +52,11 @@ pub(crate) struct SettingNode {
 pub(crate) struct SettingField {
     pub(crate) param: String,
     pub(crate) key: String,
+    /// Blank for a value at the top of the graph (`batch_size: 8`).
     pub(crate) node: String,
 }
 
-/// A graph's settings, as its `app:` block declares them.
+/// A graph's settings, as its contract's `takes` block or its `app:` block declares them.
 pub(crate) struct Declared {
     /// What the graph lets a person change (one of [`GRAPH_MODES`]).
     pub(crate) mode: &'static str,
@@ -372,8 +374,64 @@ fn graph_mode(root: Option<&Node>, file: &str) -> (&'static str, Option<String>)
     )
 }
 
+/// One setting a contract's `takes` names: where it is written, the node or class and the
+/// parameter it splits into, and whether it may be an object of the graph.
+struct Named<'a> {
+    node: &'a Node,
+    word: &'a str,
+    param: &'a str,
+    spelled: &'a str,
+    may_be_object: bool,
+}
+
+/// What the `takes` block of the graph's contract names for a person to set, in the order a form
+/// shows it (`_taken_settings`): the model, each method with its parameters, then the parameters.
+/// What is no name is left out: the contract itself refuses it, in its own words.
+fn taken_settings(root: &Node) -> Vec<Named<'_>> {
+    fn take<'a>(node: Option<&'a Node>, may_be_object: bool, found: &mut Vec<Named<'a>>) {
+        match node.map(|node| (node, &node.yaml)) {
+            Some((_, Yaml::Seq(members))) => {
+                for one in members {
+                    take(Some(one), false, found);
+                }
+            }
+            Some((node, Yaml::Scalar(spelled))) if !spelled.is_empty() => {
+                let (word, param) = spelled.rsplit_once('.').unwrap_or(("", spelled));
+                found.push(Named {
+                    node,
+                    word,
+                    param,
+                    spelled,
+                    may_be_object,
+                });
+            }
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    let Some(takes) = crate::document::cards_of(root)
+        .into_iter()
+        .find(|(_, card)| crate::document::is_contract(card))
+        .and_then(|(_, contract)| contract.get("takes"))
+    else {
+        return found;
+    };
+    take(takes.get("model"), true, &mut found);
+    for (_, method) in takes
+        .get("methods")
+        .and_then(Node::pairs)
+        .unwrap_or_default()
+    {
+        take(method.get("pick"), false, &mut found);
+        take(method.get("parameters"), false, &mut found);
+    }
+    take(takes.get("parameters"), false, &mut found);
+    found
+}
+
 /// The settings the graph `text` (the file `file`) declares, resolved against its `nodes`
-/// (`declared_settings`). An entry that names nothing is a located problem, never a refusal.
+/// (`declared_settings`): what its contract's `takes` names, else its `app: inputs`. An
+/// entry that names nothing is a located problem, never a refusal.
 pub(crate) fn declared_settings(text: &str, file: &str, nodes: &[SettingNode]) -> Declared {
     let root = compose(text).ok().flatten();
     let (mode, mode_problem) = graph_mode(root.as_ref(), file);
@@ -388,13 +446,25 @@ pub(crate) fn declared_settings(text: &str, file: &str, nodes: &[SettingNode]) -
     let Some(root) = root else {
         return declared;
     };
-    let Some(Yaml::Seq(inputs)) = root
+    let inputs = root
         .get(APP)
         .and_then(|app| app.get(INPUTS))
-        .map(|n| &n.yaml)
-    else {
+        .and_then(|inputs| match &inputs.yaml {
+            Yaml::Seq(members) => Some((inputs, members.as_slice())),
+            _ => None,
+        });
+    let taken = taken_settings(&root);
+    let mut listed = inputs.map_or(&[][..], |(_, members)| members);
+    if let (Some((inputs, [_, ..])), false) = (inputs, taken.is_empty()) {
+        declared.problems.push(format!(
+            "{}: the graph lists its settings twice, as app: inputs and in what its contract takes",
+            inputs.at(file)
+        ));
+        listed = &[];
+    }
+    if taken.is_empty() && listed.is_empty() {
         return declared;
-    };
+    }
     let top: Vec<&str> = root
         .pairs()
         .map(|pairs| pairs.iter().filter_map(|(key, _)| key.scalar()).collect())
@@ -458,20 +528,62 @@ pub(crate) fn declared_settings(text: &str, file: &str, nodes: &[SettingNode]) -
     };
     let known_names = format!("its named nodes are: {names}; its classes are: {classes}");
 
-    for entry in inputs {
+    let what = if taken.is_empty() {
+        "app input"
+    } else {
+        "parameter"
+    };
+    let entries = taken
+        .iter()
+        .map(|one| (one.node, Some(one)))
+        .chain(listed.iter().map(|entry| (entry, None)));
+    let mut at_top: Vec<(String, String)> = Vec::new();
+    for (entry, one) in entries {
         let loc = entry.at(file);
-        let Some([word, param]) = app_entry(entry) else {
-            declared.problems.push(format!(
-                "{loc}: an app input is a [node, param] or [Class, param] pair"
-            ));
-            continue;
+        let (word, param, spelled) = match one {
+            Some(one) => (one.word, one.param, one.spelled.to_owned()),
+            None => match app_entry(entry) {
+                Some([word, param]) => (word, param, format!("[{word}, {param}]")),
+                None => {
+                    declared.problems.push(format!(
+                        "{loc}: an app input is a [node, param] or [Class, param] pair"
+                    ));
+                    continue;
+                }
+            },
         };
-        let spelled = format!("[{word}, {param}]");
+        let may_be_object = one.is_some_and(|one| one.may_be_object);
         if param == GATE_PARAM {
             declared.problems.push(format!(
-                "{loc}: the app input {spelled} is the gate a branch sets, not a setting — it is \
+                "{loc}: the {what} {spelled} is the gate a branch sets, not a setting — it is \
                  never a field"
             ));
+            continue;
+        }
+        if one.is_some() && word.is_empty() {
+            // a value at the top of the graph, set by its own key
+            let is_object = classed.iter().any(|node| node.name == param)
+                || root.get(param).is_some_and(|held| {
+                    held.tag
+                        .as_deref()
+                        .is_some_and(|tag| tag.starts_with("!class:"))
+                });
+            if !top.contains(&param) {
+                declared.problems.push(format!(
+                    "{loc}: the {what} {spelled} is nothing at the top of this graph"
+                ));
+            } else if is_object && !may_be_object {
+                declared.problems.push(format!(
+                    "{loc}: the {what} {spelled} is an object of this graph, not a value"
+                ));
+            } else if !is_object && !declared.fields.iter().any(|field| field.key == param) {
+                at_top.push((param.to_owned(), loc));
+                declared.fields.push(SettingField {
+                    key: param.to_owned(),
+                    param: param.to_owned(),
+                    node: String::new(),
+                });
+            }
             continue;
         }
         let mut matched: Vec<&SettingNode> = classed
@@ -482,7 +594,7 @@ pub(crate) fn declared_settings(text: &str, file: &str, nodes: &[SettingNode]) -
         if let Some(node) = named.get(word) {
             if !matched.is_empty() {
                 declared.problems.push(format!(
-                    "{loc}: the app input {spelled} names both the node {word} and the class \
+                    "{loc}: the {what} {spelled} names both the node {word} and the class \
                      {word} — give the node another name"
                 ));
                 continue;
@@ -491,11 +603,20 @@ pub(crate) fn declared_settings(text: &str, file: &str, nodes: &[SettingNode]) -
         }
         let Some(first) = matched.first() else {
             declared.problems.push(format!(
-                "{loc}: the app input {spelled} names no node of this graph ({known_names})"
+                "{loc}: the {what} {spelled} names no node of this graph ({known_names})"
             ));
             continue;
         };
-        let Some(param) = field_param(param, &first.params) else {
+        let wired = || {
+            global_registry()
+                .input_specs(&first.class_path)
+                .is_ok_and(|specs| specs.iter().any(|spec| spec.name == param))
+        };
+        let found = field_param(param, &first.params);
+        if found.is_none() && may_be_object && wired() {
+            continue; // a model that is an object of the graph is no field
+        }
+        let Some(param) = found else {
             let mut known: Vec<&str> = first.params.iter().map(String::as_str).collect();
             known.sort_unstable();
             let listed = if known.is_empty() {
@@ -504,7 +625,7 @@ pub(crate) fn declared_settings(text: &str, file: &str, nodes: &[SettingNode]) -
                 known.join(", ")
             };
             declared.problems.push(format!(
-                "{loc}: the app input {spelled} names no parameter of {word} (its parameters are: \
+                "{loc}: the {what} {spelled} names no parameter of {word} (its parameters are: \
                  {listed})"
             ));
             continue;
@@ -543,7 +664,25 @@ pub(crate) fn declared_settings(text: &str, file: &str, nodes: &[SettingNode]) -
         if let Some(why) = shared.first() {
             declared
                 .problems
-                .push(format!("{loc}: the app input {spelled} names {why}"));
+                .push(format!("{loc}: the {what} {spelled} names {why}"));
+        }
+    }
+
+    for (param, loc) in at_top {
+        let sharing = declared
+            .fields
+            .iter()
+            .find(|field| !field.node.is_empty() && field.param == param)
+            .map(|field| field.key.clone());
+        if let Some(key) = sharing {
+            // its line would be read as that node's bare one
+            declared.problems.push(format!(
+                "{loc}: the parameter {param} is a value at the top of the graph and {key} a \
+                 parameter of the same name — a line {param}: could mean either, so name only one"
+            ));
+            declared
+                .fields
+                .retain(|field| !(field.node.is_empty() && field.param == param));
         }
     }
 
@@ -557,7 +696,7 @@ pub(crate) fn declared_settings(text: &str, file: &str, nodes: &[SettingNode]) -
         let keyed: Vec<&SettingField> = declared
             .fields
             .iter()
-            .filter(|field| field.param == param)
+            .filter(|field| field.param == param && !field.node.is_empty())
             .collect();
         let named = holders.iter().any(|node| {
             declared

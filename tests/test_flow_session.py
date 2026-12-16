@@ -409,12 +409,12 @@ def test_the_four_functions_take_a_path_as_text(tmp_path: Path) -> None:
 
 
 class TestThePlotAGraphNames:
-    """``plot_of``: the ONE plot a graph's contract names in its ``records``, in its JSON form — or a refusal."""
+    """``plot_of``: the ONE plot a graph's contract gives, in its JSON form — or a refusal."""
 
     def _contract(self, *names: str) -> Any:
         from recordstream.ops.contract import GraphContract
 
-        return GraphContract(records={name: "*" for name in names})
+        return GraphContract(gives={"plot": list(names)})
 
     def test_the_named_plot_is_answered_in_its_json_form(self) -> None:
         from recordstream.flow.session import plot_of
@@ -426,9 +426,9 @@ class TestThePlotAGraphNames:
     def test_a_contract_naming_no_plot_or_several_is_refused(self) -> None:
         from recordstream.flow.session import plot_of
 
-        with pytest.raises(SessionError, match=r"view 'x' names 0 plots in its records — it draws one"):
+        with pytest.raises(SessionError, match=r"view 'x' names 0 plots — it draws one"):
             plot_of(self._contract(), {}, "view 'x'")
-        with pytest.raises(SessionError, match=r"names 2 plots in its records \(a, b\)"):
+        with pytest.raises(SessionError, match=r"names 2 plots \(a, b\)"):
             plot_of(self._contract("a", "b"), {}, "view 'x'")
 
     def test_a_record_without_the_plot_is_refused(self) -> None:

@@ -352,8 +352,8 @@ def describe(source: Any, *, picture: str = DEFAULT_PICTURE) -> DatasetSpec:  # 
     is built first, as the other free functions build it.
 
     The first record may lack an entry the others carry (a picture not labelled yet). A graph says so in its
-    contract (``optional_records: {target: Boxes}``), and the stream that contract delivers is described with it: an
-    entry declared with a type and absent from the first record is listed as that type alone.
+    contract (``target: Optional[Boxes]``), and the stream that contract gives is described with it: an entry
+    declared with a type and absent from the first record is listed as that type alone.
 
     Args:
         source: A source, a view of one, a stream or a list of records. An iterator is refused: reading it would

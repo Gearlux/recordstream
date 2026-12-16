@@ -369,9 +369,9 @@ class YamlText:
 
     def set_entry_edits(self, line: int, col: int, mapping_key: str, entry: str, spelled: str) -> List[Edit]:
         """The edits setting ``entry: <spelled>`` in the mapping the marker at ``line:col`` holds under ``mapping_key``
-        (a root's ``delivered:``): replaced when the entry is spelled, else appended as the mapping's last entry; a
+        (a pane's ``args:``): replaced when the entry is spelled, else appended as the mapping's last entry; a
         mapping the marker does not spell yet is ADDED as its last pair, in the marker's own form — a block
-        ``delivered:`` under a block marker, ``delivered: {entry: …}`` inside a one-line one."""
+        ``args:`` under a block marker, ``args: {entry: …}`` inside a one-line one."""
         marker = self.node_at(line, col)
         if isinstance(marker, yaml.MappingNode):
             found = self.pair(marker, mapping_key)
@@ -412,7 +412,7 @@ class YamlText:
 
     def cut_entry_edit(self, line: int, col: int, mapping_key: str, entry: str) -> Edit:
         """The edit taking ``entry`` out of the mapping the marker at ``line:col`` holds under ``mapping_key`` — the
-        whole ``mapping_key`` pair when ``entry`` was its only entry (no empty ``delivered: {}`` is left behind)."""
+        whole ``mapping_key`` pair when ``entry`` was its only entry (no empty ``args: {}`` is left behind)."""
         marker = self.node_at(line, col)
         found = self.pair(marker, mapping_key) if isinstance(marker, yaml.MappingNode) else None
         if found is None or not isinstance(found[1], yaml.MappingNode) or self.pair(found[1], entry) is None:
@@ -499,7 +499,7 @@ class YamlText:
         ``merge_from:`` that names it, the step half of every ``bind:`` reference
         (``old.attr`` / ``old[key]`` / ``old``), the root ``outputs:``, every ``!ref:old`` and
         ``!ref:old.<key>`` tag, every ``${old.<key>}`` inside a value, and every ``_ref_: old`` value. A slot KEY
-        that happens to equal the name (a ``delivered: {stream: !ref:stream}`` entry) is a parameter name, not a
+        that happens to equal the name (an ``args: {stream: !ref:stream}`` entry) is a parameter name, not a
         node, and stays.
         ``flow_key=None`` is a text whose ROOT is the steps mapping (a steps file, a clipboard).
         The step references inside a subgraph's ``steps:`` name ITS steps and are never followed (the

@@ -206,7 +206,7 @@ def runs_through(built: Any, graph: Path) -> Tuple[Any, str]:  # built: what loa
 
 
 def plot_of(contract: Any, record: Mapping[str, Any], label: str) -> Dict[str, Any]:  # contract: a GraphContract
-    """The ONE plot ``contract`` names in its ``records``, read from ``record`` in its JSON form
+    """The ONE plot ``contract`` gives, read from ``record`` in its JSON form
     (:func:`~recordstream.payloads.payload_json`): what an app draws of a graph that plots.
 
     Args:
@@ -223,7 +223,7 @@ def plot_of(contract: Any, record: Mapping[str, Any], label: str) -> Dict[str, A
     plots = list(contract.records)
     if len(plots) != 1:
         named = f" ({', '.join(plots)})" if plots else ""
-        raise SessionError(f"{label} names {len(plots)} plots in its records{named} — it draws one")
+        raise SessionError(f"{label} names {len(plots)} plots{named} — it draws one")
     name = plots[0]
     if name not in record:
         raise SessionError(f"{label} wrote no {name!r}, the plot its contract names")

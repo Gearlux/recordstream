@@ -53,7 +53,7 @@ Completed items are not archived here — git history is the record.
 - [ ] **Give `Stream`'s streamed route a graph shape** @low — a stream-level op sees the whole stream, so
   `Stream._iter_streamed` splits the chain at each one: a second iteration strategy. Done: a stream-level stage is
   a step kind of the one kernel.
-- [ ] **"inputs" names two things** @low — `GraphContract.inputs` are a host's slots; the `app: inputs:` block
+- [ ] **"inputs" names two things** @low — `GraphContract.inputs` are a host's slots (worked out from `takes`); the `app: inputs:` block
   lists the settings a person tunes (`flow/settings.py`, `Declared`). Rename the block `app: settings:` so "inputs"
   means the contract's only, and fold `FLOW_SUBGRAPH` into `node_kind = "subgraph"` (two marks of one thing). Both
   touch every shipped graph and the Rust crate. Done: one word per meaning, the graphs and the Rust reader moved

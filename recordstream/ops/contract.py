@@ -19,7 +19,7 @@ import numbers
 from typing import Any, ClassVar, Dict, Iterable, List, Literal, Mapping, Optional, Sequence, Tuple, Union, get_args
 
 import numpy as np
-from confluid import Fluid, NoBroadcast, configurable, flow, input_specs, output
+from confluid import Fluid, NoBroadcast, configurable, flow, output
 
 from recordstream.exceptions import RecordstreamError
 from recordstream.items import Record, get_item_type, item_type_names
@@ -148,7 +148,7 @@ class WiredEntries:
         entries: Root entry -> the record key it is read from (``{"input": "image"}``). Empty moves nothing.
         fields: Root entry -> registered item type name, for the refusal of a wired entry of the wrong type.
         name: The graph, as a refusal names it (``"classification source"``).
-        optional: The root entries a record may lack (the contract's ``optional_records``): one without it passes.
+        optional: The root entries a record may lack (written ``Optional[…]`` in the contract): one without it passes.
     """
 
     #: The node a graph's drawing makes of it.
@@ -356,17 +356,11 @@ def _is_stream(value: Any) -> bool:
     return hasattr(value, "ops") and hasattr(value, "source") and not isinstance(value, (list, tuple, dict))
 
 
-#: The output slot that carries a graph's class vocabulary. It is ``classes`` and NOT ``class_names``
-#: because confluid broadcasts a key under ``delivered:`` into every sibling whose constructor takes a
-#: parameter of that name, and ``class_names`` is a parameter of ``Stream``. Measured 2026-09-27: a
-#: producer wired under ``class_names:`` failed to LOAD (``Failed to construct Stream … StreamConfig``),
-#: and a literal list under it was silently pushed into the Stream. :meth:`GraphContract.check_declaration`
-#: refuses the collision by name; this constant is the one place the chosen name is spelled.
+#: The slot of a graph's class vocabulary, as a contract's ``gives`` names it.
 CLASS_VOCABULARY_SLOT = "classes"
 
-#: What a document spells literally — a scalar or a mapping (a list is handled on its own). Anything else
-#: delivered into a slot is an OBJECT the graph built, which has a constructor (whose parameters a slot
-#: name may collide with) and may declare a vocabulary of its own (``class_names``).
+#: What a document spells literally — a scalar or a mapping (a list is handled on its own). Anything else given is an
+#: OBJECT the graph built, which may declare a vocabulary of its own (``class_names``).
 _PLAIN_VALUES = (str, bytes, int, float, bool, dict)
 
 
@@ -390,98 +384,48 @@ def _declared_class_names(value: Any) -> List[str]:
 
 @configurable(category="contract", group="graph", constant=True)
 class GraphContract:
-    """What ONE graph takes from its host and must deliver back — declared as DATA.
+    """What ONE graph takes from the app that runs it and what it gives back — declared as DATA, in two blocks.
 
-    A consuming workspace opens several graphs — one that delivers its records, one that turns
-    dropped files into records, one that consumes the records it labelled — and each must deliver
-    something different. Stating that per graph with ONE class, as a map of named and typed slots,
-    is what lets a visual editor draw every graph's boundary the same way (a root node whose input
-    sockets are the ``outputs``; an input node whose output sockets are the ``inputs``), lets its
-    export write what the author wired (``delivered``), and lets the host refuse a graph that
-    delivers less than it promised — in the same words, because :meth:`check` is the ONE
-    verification both of them call.
+    ``takes`` is what a person picks or does in the app: a dataset, a model, methods, parameters, the box drawn on the
+    open record. ``gives`` is what the app shows or keeps (:mod:`recordstream.sides` reads both). The blocks point at
+    the graph's objects by NAME (``from: stream``); :func:`contract_of` finds a document's contract and looks the names
+    up. One class states it for every graph, so an editor draws every graph's boundary the same way, and a host refuses
+    a graph that gives less than it says in the words the editor uses: :meth:`check` is the ONE verification both call.
 
-    **It is written as two blocks, ``takes`` and ``gives``** (:mod:`recordstream.sides`): what a person picks or does in
-    the app — a dataset, a model, methods, parameters, the box drawn on the open record — and what the app shows or
-    keeps. The maps below (:attr:`inputs`, :attr:`outputs`, :attr:`records`, …) are then worked out from them, so
-    whoever reads a contract reads it one way. The two blocks point at the graph's objects by NAME
-    (``from: stream``); :func:`contract_of` finds a document's contract and looks the names up. A contract may instead
-    be written as those maps, the older form, never as both.
+    What the blocks say is read back as maps, whatever block it was written in: :attr:`inputs`, :attr:`outputs`,
+    :attr:`optional`, :attr:`records` and :attr:`optional_records`. Every output is REQUIRED; a slot the host can do
+    without is written ``Optional[…]`` and stands under ``optional``: never missing, checked when it is given.
 
-    Every entry of ``outputs`` is REQUIRED. A slot the host can do without is declared apart, under
-    ``optional``, and only where the host has its own answer for it — the class list of a graph of
-    dropped files: typed into the graph, it is that list; left unwired, the host uses its source graph's.
-    A reader sees at once which slots must be wired and which may be left to the host.
+    **A record entry may be read from another key.** A source spells its entries its own way (``image``, ``class``)
+    while the host reads the contract's (``input``, ``target``): ``input: {type: Image, from: image}``. :meth:`stream`
+    hands the records on with those entries under the contract's names (:class:`WiredEntries`, a step before the
+    :class:`RecordContract`); an entry that says no key is read under its own name.
 
-    **A record entry is wired too.** A source spells its entries its own way (a dataset source writes
-    ``image`` and ``class``) while the host reads the root's names (``input``, ``target``). An editor
-    draws each ``records`` entry as an input of the root and saves a wire into it as the key it is read
-    from — ``delivered: {input: image, target: class}`` — and :meth:`stream` hands the records on with
-    those entries under the root's names (:class:`WiredEntries`, a step it builds before the :class:`RecordContract`;
-    the RecordContract stays the unchanged pass-through every pane carries). An entry nothing is wired
-    into is read under its own name, so a chain that already writes ``input`` needs no wire. No rename
-    step is drawn: the wire says it.
-
-    **The class vocabulary slot is ``classes`` (kind ``List[str]``)** — :data:`CLASS_VOCABULARY_SLOT`.
-    It takes a typed list (``classes: [cat, dog]``) OR a wired producer that declares its own
-    ``class_names`` (a HuggingFace source, a :class:`ClassNamesOutput`, a :class:`ClassNamesScan`);
-    the document keeps the producer, so where the names came from stays visible, and
-    :attr:`class_names` reads its declaration. It is NOT named ``class_names`` because confluid
-    broadcasts a key under ``delivered:`` into every sibling whose constructor takes a parameter of
-    that name, and ``class_names`` is a parameter of ``Stream``: measured 2026-09-27, a producer wired
-    under ``class_names:`` failed to LOAD (``ConstructionError: Failed to construct Stream …
-    StreamConfig``) and a literal list under it was pushed into the Stream without a word. The same
-    collision can hit any slot, so :meth:`check_declaration` refuses an output whose name is a
-    constructor parameter of ANY delivered object, naming the parameter and the object.
+    **The class vocabulary is ``classes``** (:data:`CLASS_VOCABULARY_SLOT`): a typed list (``classes: [cat, dog]``) or
+    the name of an object that declares its own ``class_names`` (a HuggingFace source, a :class:`ClassNamesOutput`, a
+    :class:`ClassNamesScan`), which :attr:`class_names` reads.
 
     Args:
         name: The graph this contract is for, as a refusal names it (``"classification source"``).
-        inputs: ``{slot: kind}`` the HOST provides when it runs the graph (dropped file paths, the
-            records to annotate, a viewer's window). Kinds are :data:`GRAPH_SLOT_KINDS` or a
-            registered item type name.
-        outputs: ``{slot: kind}`` the graph must deliver. Same vocabulary.
-        optional: ``{slot: kind}`` the graph MAY deliver, because the host has its own answer when the slot
-            is left unwired (a graph of dropped files may type its own class list; left unwired, the host uses
-            its source graph's). Checked like an output when something is wired into it; never missing.
-        records: ``{entry: item type}`` every record of a delivered stream carries — the
-            :class:`RecordContract` :meth:`stream` appends as the stream's last op, so a violating
-            record is refused where the graph is applied, never when a record is opened later.
-        delivered: ``{slot: value}`` — what the drawn graph wired into each output, and into each
-            ``records`` entry the key it is read from (``input: image``: a source writes ``image``, the
-            host reads ``input``). Written by the editor, read by the host; never typed by hand.
-        optional_records: ``{entry: item type}`` a record of a delivered stream MAY carry, because the host has
-            its own answer for a record without it (a map placed by another method): wired and checked for its
-            type like a ``records`` entry when a record carries it, and a record without it passes.
         takes: What the app hands the graph: ``dataset``, ``model``, ``methods``, ``parameters``, ``selection``, …
         gives: What the app gets back: ``dataset``, or ``record`` / ``plot`` / ``label`` / ``boxes``; ``sink``, ….
     """
 
-    # No map takes a bare key of the document: a flow's own top-level `outputs: verdict` is no map of its contract.
+    # Neither block takes a bare key of the document: a top-level `takes:` is no block of its contract.
     def __init__(
         self,
         name: str = "",
-        inputs: NoBroadcast[Optional[Dict[str, str]]] = None,
-        outputs: NoBroadcast[Optional[Dict[str, str]]] = None,
-        records: NoBroadcast[Optional[Dict[str, str]]] = None,
-        delivered: NoBroadcast[Optional[Dict[str, Any]]] = None,
-        optional: NoBroadcast[Optional[Dict[str, str]]] = None,
-        optional_records: NoBroadcast[Optional[Dict[str, str]]] = None,
-        takes: NoBroadcast[Optional[Dict[str, Any]]] = None,
-        gives: NoBroadcast[Optional[Dict[str, Any]]] = None,
+        takes: NoBroadcast[Any] = None,  # a block of names; read_taken refuses anything else, in words
+        gives: NoBroadcast[Any] = None,
     ) -> None:
         self.name = name
         self.takes = takes
         self.gives = gives
-        self.inputs: Dict[str, str] = dict(inputs or {})
-        self.outputs: Dict[str, str] = dict(outputs or {})
-        self.records: Dict[str, str] = dict(records or {})
-        self.delivered: Dict[str, Any] = dict(delivered or {})
-        self.optional: Dict[str, str] = dict(optional or {})
-        self.optional_records: Dict[str, str] = dict(optional_records or {})
-        self._taken = read_taken(takes, self.label)  # read off takes and gives: not config, so never dumped
+        # read off the blocks: no setting, so never dumped and never handed a value by the document
+        self._taken = read_taken(takes, self.label)
         self._given = read_given(gives, self.label)
-        if self.two_sided:
-            self._work_out()
+        typed = {slot: list(one.typed) for slot, one in self._given.slots.items() if one.typed is not None}
+        self._delivered: Dict[str, Any] = {**self._given.record.read_from, **typed}
 
     @property
     def label(self) -> str:
@@ -489,33 +433,46 @@ class GraphContract:
 
     @property
     def taken(self) -> Taken:
-        """The ``takes`` block as it was read; empty for a contract written as the maps."""
+        """The ``takes`` block as it was read."""
         return self._taken
 
     @property
     def given(self) -> Given:
-        """The ``gives`` block as it was read; empty for a contract written as the maps."""
+        """The ``gives`` block as it was read."""
         return self._given
 
     @property
-    def two_sided(self) -> bool:
-        """Whether the contract is written as ``takes`` / ``gives``, not as the maps."""
-        return self.takes is not None or self.gives is not None
+    def inputs(self) -> Dict[str, str]:
+        """``{slot: kind}`` of what the host hands in when it runs the graph: the records, dropped files."""
+        return self._taken.inputs
 
-    def _work_out(self) -> None:
-        """The maps of a contract written as two blocks. A map given beside them must say the same: a dumped contract
-        lists every parameter, so the worked-out maps come back with the blocks they were worked out from."""
-        maps = contract_maps(self.taken, self.given)
-        for name, worked_out in maps.items():
-            said = getattr(self, name)
-            if said and said != worked_out:
-                raise ContractError(
-                    f"{self.label}: {name} is written beside takes and gives and says something else — write the "
-                    "contract as takes and gives alone"
-                )
-            setattr(self, name, dict(worked_out))
-        typed = {slot: list(one.typed) for slot, one in self.given.slots.items() if one.typed is not None}
-        self.delivered = {**self.given.record.read_from, **typed, **self.delivered}
+    @property
+    def outputs(self) -> Dict[str, str]:
+        """``{slot: kind}`` the graph must give: its dataset as ``stream``, its sink, its class names, its view."""
+        dataset = {GIVEN_DATASET: "Stream"} if self._given.dataset is not None else {}
+        return {**dataset, **{slot: one.kind for slot, one in self._given.slots.items() if not one.optional}}
+
+    @property
+    def optional(self) -> Dict[str, str]:
+        """``{slot: kind}`` the graph may give, because the host has its own answer when it does not."""
+        found = {slot: one.kind for slot, one in self._given.slots.items() if one.optional}
+        return {**found, **self._given.boxes.optional}
+
+    @property
+    def records(self) -> Dict[str, str]:
+        """``{entry: item type}`` every record given carries (:class:`RecordContract`)."""
+        return self._given.records
+
+    @property
+    def optional_records(self) -> Dict[str, str]:
+        """``{entry: item type}`` a record given may carry: its type is checked when it does."""
+        return dict(self._given.record.optional)
+
+    @property
+    def delivered(self) -> Dict[str, Any]:
+        """``{slot: value}`` of what the graph gives once its names are looked up (:meth:`bound`), the names typed in
+        place (``classes: [cat, dog]``), and ``{entry: key}`` of a record entry read from another key."""
+        return self._delivered
 
     def _named_objects(self) -> Dict[str, str]:
         """``{slot: the name of the object it is read from}``, as ``gives`` writes them."""
@@ -524,25 +481,26 @@ class GraphContract:
 
     def bound(self, document: Any) -> "GraphContract":  # the built document: a mapping, or its one root object
         """This contract with the names its blocks write looked up in ``document``: a copy, the document's own object
-        left as it is. A contract written as maps holds its objects already and is answered itself.
+        left as it is.
 
         Raises:
             ContractError: a name that is no object of the document.
         """
         named = self._named_objects()
-        if not self.two_sided or (document is self and all(slot in self.delivered for slot in named)):
+        itself: bool = document is self
+        if itself and all(slot in self.delivered for slot in named):
             return self  # one handed on without its graph was looked up before
         held: Mapping[Any, Any] = document if isinstance(document, Mapping) else {}
         there = ", ".join(str(key) for key in held if held[key] is not self) or "nothing"
         found = copy.copy(self)
-        found.delivered = dict(self.delivered)
+        found._delivered = dict(self.delivered)
         for slot, name in named.items():
             if name not in held:
                 raise ContractError(
                     f"{self.label}: gives {slot} is read from {name!r}, which is nothing at the top of the graph "
                     f"(it holds: {there})"
                 )
-            found.delivered[slot] = _built(held[name])
+            found._delivered[slot] = _built(held[name])
         for dataset in self.taken.datasets.values():
             if dataset.to and dataset.to.split(".", 1)[0] not in held:
                 raise ContractError(
@@ -562,7 +520,7 @@ class GraphContract:
         if slot is None:
             raise ContractError(f"{self.label}: this graph delivers no stream (it delivers: {', '.join(self.outputs)})")
         found = copy.copy(self)
-        found.delivered = {**self.delivered, slot: stream}
+        found._delivered = {**self.delivered, slot: stream}
         return found
 
     def missing(self) -> List[str]:
@@ -571,66 +529,9 @@ class GraphContract:
         return [slot for slot in self.outputs if self.delivered.get(slot) is None]
 
     def check_declaration(self) -> None:
-        """Refuse a DECLARATION that cannot work — what a visual editor checks before it draws anything.
-
-        Two things are refused: a kind outside the vocabulary, and an OUTPUT slot named like a
-        constructor parameter of any delivered object. The second is confluid's broadcast rule seen
-        from the document: ``delivered:`` is a mapping, so a key in it that a sibling's constructor
-        takes is pushed into that sibling — the slot's value lands in the wrong object, and either
-        fails to load or arrives silently. With nothing delivered yet there is no object to collide
-        with, so the editor's draw-time call passes and the check bites when the graph is applied.
-
-        A contract written as ``takes`` / ``gives`` holds no object, so no name of it can collide; its types and the
-        axes of its selection are checked against what is registered now (a block's own shape was, when it was read).
-        """
-        if self.two_sided:
-            self._check_sides()
-            return
-        for side, slots in (("input", self.inputs), ("output", self.outputs), ("optional", self.optional)):
-            for slot, kind in slots.items():
-                if not _slot_kind_known(str(kind)):
-                    raise ContractError(
-                        f"{self.label}: {side} {slot!r} declares the type {kind!r}, which is neither a graph slot type "
-                        f"({', '.join(GRAPH_SLOT_KINDS)}) nor a registered item type"
-                    )
-        for slot in self.optional:
-            if slot in self.outputs:
-                raise ContractError(
-                    f"{self.label}: {slot!r} is declared both as an output and as an optional slot — give it one place"
-                )
-        for entry in [*self.records, *self.optional_records]:
-            if entry in self.outputs or entry in self.optional:
-                raise ContractError(
-                    f"{self.label}: {entry!r} is declared both as an output and as a record entry — they are wired "
-                    "into the same place, so give them different names"
-                )
-        for entry in self.optional_records:
-            if entry in self.records:
-                raise ContractError(
-                    f"{self.label}: {entry!r} is declared both as a record entry and as an optional one — a record "
-                    "must carry it or may lack it, so give it one place"
-                )
-        parameters = [
-            (slot, type(value).__name__, {spec["name"] for spec in input_specs(type(value))})
-            for slot, value in self.delivered.items()
-            if _is_object(value)
-        ]
-        wired = (
-            [("output", slot) for slot in self.outputs]
-            + [("optional", slot) for slot in self.optional]
-            + [("record entry", entry) for entry in [*self.records, *self.optional_records]]
-        )
-        for side, slot in wired:
-            for delivered_as, class_name, names in parameters:
-                if slot in names:
-                    hint = f" (the class vocabulary slot is {CLASS_VOCABULARY_SLOT!r})" if slot == "class_names" else ""
-                    raise ContractError(
-                        f"{self.label}: {side} {slot!r} shares its name with a parameter of {class_name} "
-                        f"(delivered as {delivered_as!r}); confluid would push the slot's value into that parameter "
-                        f"— rename the slot{hint}"
-                    )
-
-    def _check_sides(self) -> None:
+        """Refuse a DECLARATION that cannot work — what a visual editor checks before it draws anything: a type that
+        nothing registers, a record entry named like a slot of the graph, an axis of the selection that is none. (A
+        block's own shape was checked when it was read.)"""
         given = self.given
         datasets = [entry for dataset in self.taken.datasets.values() for entry in dataset.record.types.items()]
         sides = [("takes", self.taken.record.types.items()), ("takes", datasets)]
@@ -647,6 +548,12 @@ class GraphContract:
                 raise ContractError(
                     f"{self.label}: takes {slot!r} of type {kind!r}, which is neither a graph slot type "
                     f"({', '.join(GRAPH_SLOT_KINDS)}) nor a registered item type"
+                )
+        for entry in given.record.types:
+            if entry in self.outputs or entry in self.optional:
+                raise ContractError(
+                    f"{self.label}: {entry!r} is declared both as an output and as a record entry — give them "
+                    "different names"
                 )
         words = axis_words()
         named: Dict[str, str] = {}
@@ -665,19 +572,11 @@ class GraphContract:
         """Refuse a graph that does not deliver what it declares — :class:`ContractError`, in the reader's words.
 
         Checked in this order, so the first message a reader sees is the one to act on: the
-        DECLARATION (a kind outside the vocabulary, a slot named like a parameter), an output
-        nothing was wired into, then each delivered value against its kind — a ``Stream`` must be
+        DECLARATION, an output nothing was wired into, then each delivered value against its kind — a ``Stream`` must be
         one and must have a source; a ``List[str]`` must be a non-empty list of names, or an object
         that declares a non-empty ``class_names``; a ``View`` must be a drawing view.
         """
         self.check_declaration()
-        for entry in [*self.records, *self.optional_records]:
-            read = self.delivered.get(entry)
-            if read is not None and (not isinstance(read, str) or not read):
-                raise ContractError(
-                    f"{self.label}: the record entry {entry!r} is wired to {read!r} — it names the entry it is read "
-                    "from, a word like 'image'"
-                )
         missing = self.missing()
         unread = self._named_objects().get(missing[0]) if missing else None
         if unread is not None:
@@ -730,11 +629,9 @@ class GraphContract:
         return RecordContract(fields=dict(self.records), name=self.name) if self.records else None
 
     def wired_entries(self) -> Dict[str, str]:
-        """``{record entry: the key it is read from}`` for every declared record entry a wire delivers — what an
-        editor saved for a wire from a source's ``image`` into ``input``; an optional entry's wire too. An entry
-        nothing is wired into is read under its own name."""
-        declared = [*self.records, *self.optional_records]
-        return {entry: str(self.delivered[entry]) for entry in declared if self.delivered.get(entry)}
+        """``{record entry: the key it is read from}`` for every record entry that names one
+        (``input: {type: Image, from: image}``), an optional one too. Any other is read under its own name."""
+        return dict(self._given.record.read_from)
 
     def stream(self) -> Any:
         """The delivered stream, with :attr:`records` enforced as its LAST op — a new Stream, the
@@ -781,21 +678,6 @@ class GraphContract:
         return _declared_class_names(value)
 
 
-def contract_maps(taken: Taken, given: Given) -> Dict[str, Dict[str, str]]:
-    """The maps of a :class:`GraphContract` (``inputs``, ``outputs``, ``optional``, ``records``, ``optional_records``)
-    that say what the two blocks say — for whoever draws or checks a contract it does not build."""
-    outputs = {GIVEN_DATASET: "Stream"} if given.dataset is not None else {}
-    outputs.update({slot: one.kind for slot, one in given.slots.items() if not one.optional})
-    optional = {slot: one.kind for slot, one in given.slots.items() if one.optional}
-    return {
-        "inputs": taken.inputs,
-        "outputs": outputs,
-        "optional": {**optional, **given.boxes.optional},
-        "records": given.records,
-        "optional_records": dict(given.record.optional),
-    }
-
-
 def _built(value: Any) -> Any:  # a built value, or the confluid marker a document still holds
     return flow(value) if isinstance(value, Fluid) else value
 
@@ -809,7 +691,7 @@ def contract_in(document: Any, graph: str = "the graph") -> Optional[GraphContra
         graph: The graph, as a refusal names it.
 
     Raises:
-        ContractError: the graph has several, or the contract names something the graph does not hold.
+        ContractError: the graph has several, the contract says nothing, or it names something the graph does not hold.
     """
     values = list(document.values()) if isinstance(document, Mapping) else [document]
     found = [value for value in values if isinstance(value, GraphContract)]
@@ -817,6 +699,11 @@ def contract_in(document: Any, graph: str = "the graph") -> Optional[GraphContra
         found = [_built(value) for value in values if isinstance(value, Fluid) and target_class(value) is GraphContract]
     if len(found) > 1:
         raise ContractError(f"{graph}: the graph has {len(found)} contracts — it says what it takes and gives in one")
+    if found and found[0].takes is None and found[0].gives is None:
+        raise ContractError(
+            f"{graph}: its GraphContract says neither what the graph takes nor what it gives — write the blocks "
+            "takes: and gives: under it"
+        )
     return found[0].bound(document) if found else None
 
 

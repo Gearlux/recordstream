@@ -130,7 +130,7 @@ flow:
   floor:
     op: !class:{MOD}.SbNeedsSpectrogram {{}}
 outputs: floor
-contract: !class:recordstream.ops.contract.GraphContract {{name: blind, inputs: {{image: Image}}, outputs: {{}}}}
+contract: !class:recordstream.ops.contract.GraphContract {{name: blind, takes: {{record: {{image: Image}}}}}}
 """
 
 INNER_DEFECT_TEXT = f"""\
@@ -143,7 +143,7 @@ flow:
         floor:
           op: !class:{MOD}.SbNeedsSpectrogram {{}}
 outputs: prep
-contract: !class:recordstream.ops.contract.GraphContract {{name: inner, inputs: {{image: Image}}, outputs: {{}}}}
+contract: !class:recordstream.ops.contract.GraphContract {{name: inner, takes: {{record: {{image: Image}}}}}}
 """
 
 NO_RESULT_TEXT = f"""\

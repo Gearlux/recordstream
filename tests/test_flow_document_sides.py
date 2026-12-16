@@ -1,6 +1,6 @@
 """The two cards of a contract written as ``takes`` / ``gives`` (`recordstream.flow.side_cards`): what a graph takes
 from the app and what it gives back, drawn from the blocks, and the wires into the ``gives`` card saved as the names
-the blocks hold. A contract written as the maps is drawn as before (`tests/test_flow_document_contract.py`)."""
+the blocks hold."""
 
 from pathlib import Path
 from typing import Any, List, Set, Tuple

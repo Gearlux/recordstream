@@ -87,10 +87,10 @@ stream: !class:recordstream.core.stream.Stream
       output: image
 contract: !class:recordstream.ops.contract.GraphContract
   name: a box's own picture
-  inputs: {records: Stream}
-  outputs: {stream: Stream}
-  delivered:
-    stream: !ref:stream
+  takes:
+    dataset: {}
+  gives:
+    dataset: {from: stream}
 ```
 
 What a part graph must do:
@@ -101,8 +101,8 @@ What a part graph must do:
 - **Read the set from the setting `part_graph_reads` names.** That setting receives the entry asked for.
 - **Take its record as handed.** Its `Stream` has no source: `part_records` feeds it the one record.
 
-The steps after the first expanding one run once per part — draw its picture, measure it — and the graph's
-`records:` contract, when it declares one, is checked on every part's record.
+The steps after the first expanding one run once per part — draw its picture, measure it — and the record the
+graph's contract gives, when it declares one, is checked on every part's record.
 
 ## A part that fails
 

@@ -271,9 +271,10 @@ class TestWhatThePaneFinds:
         contract = (
             "contract: !class:recordstream.ops.contract.GraphContract\n"
             "  name: probe view\n"
-            "  inputs: {value: int}\n"
-            "  outputs: {}\n"
-            "  optional: {answer_found: Record}\n"
+            "  takes:\n"
+            "    values: {value: int}\n"
+            "  gives:\n"
+            '    boxes: {answer_found: "Optional[Record]"}\n'
         )
         assert Pane(_pane(tmp_path, {}, extra=contract)).optional == {"answer_found": "Record"}
 

@@ -9,6 +9,10 @@
 //!   grow: {step: 0.05, max: 0.25, named: cell.annotation.label, refused: cell.refused}
 //! ```
 //!
+//! A graph whose contract says it takes a `selection` states the same there and has no `app: box`:
+//! `selection: {y: [start_s, stop_s], x: [f0_hz, f1_hz], grow: {step: 0.05, max: 0.25, stop: cell.refused}}`,
+//! an axis by any word registered for it ([`register_axis`](crate::register_axis)).
+//!
 //! `box` names, per axis of the box (`y`, `x`), the PAIR of parameter names that take it: every
 //! node holding both names of a pair is set. The names are the graph's: this crate names no
 //! domain's parameter. `grow` is read as written ([`Growth`]); running a box wider until it
@@ -18,7 +22,9 @@
 use confluid::{SharedObject, ValidationMode, Value as Fluid};
 use indexmap::IndexMap;
 
-use crate::error::{repr, Error};
+use crate::contract::Sides;
+use crate::error::{fluid_repr, key_repr, Error};
+use crate::sides::axis_words;
 
 /// The axes of a box, in the order a refusal lists them.
 const AXES: [&str; 2] = ["y", "x"];
@@ -85,39 +91,6 @@ impl BoxNode for SharedObject {
     }
 }
 
-/// A document value as Python's `repr()` writes the value it stands for.
-fn fluid_repr(value: &Fluid) -> String {
-    match value {
-        Fluid::Null => "None".to_owned(),
-        Fluid::Bool(true) => "True".to_owned(),
-        Fluid::Bool(false) => "False".to_owned(),
-        Fluid::Int(number) => number.to_string(),
-        Fluid::Float(number) => format!("{number:?}"),
-        Fluid::Str(text) => repr(text),
-        Fluid::Seq(members) => format!(
-            "[{}]",
-            members
-                .iter()
-                .map(fluid_repr)
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        Fluid::Map(entries) => format!(
-            "{{{}}}",
-            entries
-                .iter()
-                .map(|(key, inner)| format!("{}: {}", key_repr(key), fluid_repr(inner)))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        other => format!("{other:?}"),
-    }
-}
-
-fn key_repr(key: &confluid::MapKey) -> String {
-    key.as_str().map_or_else(|| key.to_key_string(), repr)
-}
-
 fn entry<'a>(value: Option<&'a Fluid>, key: &str) -> Option<&'a Fluid> {
     match value {
         Some(Fluid::Map(entries)) => entries
@@ -141,12 +114,64 @@ fn number(value: Option<&Fluid>, what: &str, place: &str) -> Result<f64, Error> 
     })
 }
 
-/// The `app: box` / `app: grow` of a graph document; `place` names the graph in a refusal.
+/// The selection a contract takes, as a box's fill (`_of_selection`); `None` for one that takes
+/// none. Only the selection's own declaration is checked: the entry types beside it are the host's.
+fn of_selection(contract: &Sides, place: &str) -> Result<Option<BoxFill>, Error> {
+    let Some(selection) = &contract.taken.selection else {
+        return Ok(None);
+    };
+    let refused = |why: String| Error::Value(format!("{place}: {why}"));
+    contract.check_selection().map_err(refused)?;
+    let words = axis_words();
+    let pairs = selection
+        .axes
+        .iter()
+        .filter_map(|(word, pair)| {
+            let (_, axis) = words.iter().find(|(known, _)| known == word)?;
+            Some((axis.clone(), pair.clone()))
+        })
+        .collect();
+    let Some(grow) = &selection.grow else {
+        return Ok(Some(BoxFill { pairs, grow: None }));
+    };
+    if contract.given.label.is_empty() {
+        return Err(refused(
+            "the selection grows until the graph names something — say where under gives: label"
+                .to_owned(),
+        ));
+    }
+    Ok(Some(BoxFill {
+        pairs,
+        grow: Some(Growth {
+            step: grow.step,
+            max: grow.max,
+            named: contract.given.label.clone(),
+            refused: grow.stop.clone(),
+        }),
+    }))
+}
+
+/// The box a graph document states: its contract's `selection`, else its `app: box` /
+/// `app: grow`; `place` names the graph in a refusal.
 ///
 /// # Errors
-/// [`Error::Value`]: the graph states no box, or a block that is not as the module says.
+/// [`Error::Value`]: the graph states no box, states it twice, or in a block that is not as the
+/// module says.
 pub fn box_fill(document: &Fluid, place: &str) -> Result<BoxFill, Error> {
     let app = entry(Some(document), "app");
+    let selected = match Sides::of_document(document, place).map_err(Error::Value)? {
+        Some(contract) => of_selection(&contract, place)?,
+        None => None,
+    };
+    if let Some(selected) = selected {
+        if entry(app, "box").is_some() {
+            return Err(Error::Value(format!(
+                "{place}: the graph states its box twice, as app: box and as the selection its \
+                 contract takes"
+            )));
+        }
+        return Ok(selected);
+    }
     let Some(stated) = entry(app, "box") else {
         return Err(Error::Value(format!(
             "{place}: the graph states no app: box — which of its parameters take the box's span"
