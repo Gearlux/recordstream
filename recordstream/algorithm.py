@@ -713,6 +713,12 @@ def contract_type(annotation: Any) -> str:
     return next(klass.__name__ for klass in candidate.__mro__ if klass in registered)
 
 
+def takes_anything(annotation: Any) -> bool:
+    """Whether an input so declared takes whatever the entry of its own name (or of the one ``keys`` gives it) holds:
+    ``Union[NDArrayItem, Any]`` is found by the item type, and reads a ``Label`` around a picture where it is named."""
+    return Any in _members(annotation)
+
+
 def _type_label(annotation: Any) -> str:
     """A type in a message; ``Any`` beside another type is left out, the other is what is meant."""
     members = _members(annotation)

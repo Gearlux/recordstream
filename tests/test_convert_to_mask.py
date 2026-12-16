@@ -11,6 +11,7 @@ Also pins :func:`recordstream.item_value`, extracted here because the op needed 
 """
 
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any, Dict, Iterator, List, Tuple
 
 import numpy as np
@@ -19,6 +20,7 @@ from PIL import Image as PILImage
 
 from recordstream import Boxes, Image, Label, Mask, MultiLabel, collate_records, item_data, item_value
 from recordstream.core import _apply_op
+from recordstream.flow.document import Graph
 from recordstream.ops import ConvertToMask, DropField, FormulaOp
 
 
@@ -343,3 +345,17 @@ class TestBoxesKnowTheirFrame:
             ConvertToImage(keys={"array": "image"}, width=64, height=64)({"image": image})  # resized, no boxes
             ConvertToImage(keys={"array": "image"}, max_size=999)({"image": image, "target": boxes})  # boxes, no resize
         assert warnings == []
+
+
+def test_a_source_that_hands_the_mask_over_as_a_label_is_wired_into_it(tmp_path: Path) -> None:
+    """``array: Union[NDArrayItem, np.ndarray, Any]`` takes any entry ``keys`` names, and the drawing says the same."""
+    path = tmp_path / "graph.yaml"
+    path.write_text(
+        "flow:\n"
+        "  label: {op: !class:recordstream.ops.structure.CopyField {src: trimap, dst: copy}}\n"
+        "  mask: {op: !class:recordstream.ops.image.ConvertToMask {keys: {array: trimap}}}\n"
+        "contract: !class:recordstream.ops.contract.GraphContract\n"
+        "  takes: {dataset: {record: {trimap: Label}}}\n"
+        "  gives: {dataset: {record: {mask: Mask}}}\n"
+    )
+    assert Graph.open(path).model.problems == []

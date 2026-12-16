@@ -85,6 +85,17 @@ def registered_op_families() -> Tuple[str, ...]:
     return tuple(name for name, _, _ in _OP_FAMILIES)
 
 
+def in_op_family(cls: type) -> bool:
+    """Whether the objects of ``cls`` are a registered family's ops — what a graph's drawing asks of a library class
+    (``albumentations.Normalize``), whose own call does not say it takes a record. A matcher reads the op's TYPE, so it
+    is shown an object of ``cls`` nothing was constructed in; a class no such object can be made of is no family's."""
+    try:
+        bare: Any = object.__new__(cls)
+        return any(matcher(bare) for _name, matcher, _invoker in _OP_FAMILIES)
+    except Exception:  # a class of C's own, or a matcher that reads more than the type
+        return False
+
+
 def _sync_op_families(families: Optional[List[Tuple[str, OpMatcher, OpInvoker]]]) -> None:
     """Merge families shipped from the parent process into this process's registry.
 

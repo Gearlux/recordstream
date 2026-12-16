@@ -39,6 +39,18 @@ All notable changes to this project are documented here. The format follows
   folder holds, and where it holds none the source given reads the folder's own records.
 
 ### Changed
+- **A list of steps written once is drawn in every stream that reads it.** `ops: !ref:prepare` wires the steps of the
+  top-level list `prepare` into the Stream, as one chain, and its check covers them; before, the steps stood apart and
+  each such stream was a problem (`!ref:prepare names no node and no top-level value`).
+- **A setting called `source` that takes another object is no record source.** A slot with one of the engine's names
+  (`source`, `sink`, `op`, …) follows its annotation when that names a class of another sort; before, the wire was refused
+  (`the types do not meet`).
+- **A graph with an albumentations or torchvision step opens.** Such a step is drawn as a step; before, one written in a
+  Stream's `ops` raised `ValueError` when the graph was opened.
+- **A subgraph's card leaves out the outcomes only its own steps are gated on.** One a step outside is gated on is drawn.
+- **An algorithm's entry is never drawn as a `Source`**: an array is an `object`. An input that takes anything beside its
+  item type (`Union[NDArrayItem, Any]`) is wired whatever the entry holds, as it is at a run.
+- **An op with a `match_entries` of its own shows the entries it picks in this graph**, as inputs and outputs of its card.
 - **A key at the top of a graph no longer reaches its contract.** A flow's own `outputs: verdict` was handed to a
   `GraphContract` that wrote no `outputs` of its own, and the graph did not load.
 - **An algorithm is written as a typed function.** Settings are fields (`percentile: float = 25.0`), inputs the arguments

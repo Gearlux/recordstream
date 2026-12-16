@@ -66,6 +66,7 @@ from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from types import MappingProxyType
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -106,7 +107,8 @@ from confluid.fluid import Fluid, Reference, Target
 from confluid.keys import is_include_key
 from confluid.scopes import discover_boolean_scopes
 
-from recordstream.algorithm import algorithm_spec, contract_type, item_class
+from recordstream.algorithm import algorithm_spec, contract_type, item_class, takes_anything
+from recordstream.core.families import in_op_family
 from recordstream.flow.classes import resolve_target as _resolve
 from recordstream.flow.graph import FlowGraph
 from recordstream.flow.settings import (  # the node walk's rules, one copy
@@ -669,11 +671,13 @@ def _declared_kind(cls: type) -> Optional[NodeKind]:
 
 
 def _guessed_kind(cls: type) -> NodeKind:
-    """The kind of a class that declares none, from its shape: a ``run()`` without arguments, a call with a record,
-    iteration."""
+    """The kind of a class that declares none, from its shape: a ``run()`` without arguments, a call with a record — a
+    library's transform too, which the engine calls its library's way (``core.families``) —, iteration."""
     run = getattr(cls, "run", None)
     if callable(run) and _takes_no_arguments(run):
         return "runnable"
+    if in_op_family(cls):
+        return "op"
     call = getattr(cls, "__call__", None)
     if call is not None and call is not type.__call__ and _takes_one_argument(call):
         return "op"
@@ -740,6 +744,13 @@ def _socket_of_annotation(annotation: Any) -> SocketType:  # any annotation form
     if get_origin(plain) in (list, List) and get_args(plain) == (str,):
         return LIST_STR
     return OBJECT
+
+
+def _socket_of_value(annotation: Any) -> SocketType:  # any annotation form
+    """The type of an entry an algorithm reads or writes: as :func:`_socket_of_annotation`, but a value in a record is
+    never a card's own object — an array or a dict, which can be iterated, is no ``Source``."""
+    found = _socket_of_annotation(annotation)
+    return OBJECT if found in (STREAM, SOURCE, OP, SINK) else found
 
 
 def _entry_type(declared: str) -> SocketType:
@@ -988,7 +999,7 @@ def guesses(cls: type) -> List[str]:
         hints = _hints(cls)
         for parameter in _signature(cls):
             annotation = hints.get(parameter.name, parameter.annotation)
-            if parameter.name not in _NAMED_SLOTS and _wired_by_annotation(annotation):
+            if _engine_slot(parameter.name, annotation) is None and _wired_by_annotation(annotation):
                 found.append(f"the slot {parameter.name}, {_socket_of_annotation(annotation)}, by its annotation")
     if kind not in ("contract", "algorithm"):
         try:
@@ -1039,7 +1050,7 @@ def _describe(cls: type, kind: NodeKind, kwargs: Dict[str, Any], marker: Target)
             Socket("record", RECORD),
             Socket("op", OP),
             *entry_outputs,
-            *(Socket(flag, RECORD, doc="the record, when this outcome fires") for flag in declaration.flags),
+            *map(_outcome, declaration.flags),
         ]
     elif kind in ("op", "subgraph"):
         inputs = [
@@ -1052,7 +1063,7 @@ def _describe(cls: type, kind: NodeKind, kwargs: Dict[str, Any], marker: Target)
             Socket("op", OP),
             *(Socket(k, t, entry=k) for k, t in declaration.produces.items()),
             *_output_sockets(cls),
-            *(Socket(flag, RECORD, doc="the record, when this outcome fires") for flag in declaration.flags),
+            *map(_outcome, declaration.flags),
         ]
         if declaration.reports:
             outputs.append(Socket(f"report:{declaration.reports}", "string", doc="this node's finding"))
@@ -1068,6 +1079,11 @@ def _describe(cls: type, kind: NodeKind, kwargs: Dict[str, Any], marker: Target)
     else:  # value
         outputs = [*_output_sockets(cls), Socket("object", _object_socket(cls))]
     return _Description(params, inputs, outputs, note, instance, declaration, error)
+
+
+def _outcome(flag: str) -> Socket:
+    """The output of an outcome a step raises: what a step gated on it (``requires``) hangs off."""
+    return Socket(flag, RECORD, doc="the record, when this outcome fires")
 
 
 def _entry_outputs(cls: type, instance: Any) -> List[Socket]:  # instance: the built source of any class, or None
@@ -1186,6 +1202,16 @@ def _hints(cls: type) -> Dict[str, Any]:
         return {}
 
 
+def _engine_slot(name: str, annotation: Any) -> Optional[Tuple[SocketType, bool]]:  # any annotation form
+    """What the engine grammar wires into a parameter called ``name`` (:data:`_NAMED_SLOTS`) — unless its annotation
+    names a card of another sort: a mixture's ``source: Optional[waivefront.mixture.Source]`` is the transmitter it
+    simulates, not a source of records."""
+    slot = _NAMED_SLOTS.get(name)
+    if slot is not None and _wired_by_annotation(annotation) and not _meets(_socket_of_annotation(annotation), slot[0]):
+        return None
+    return slot
+
+
 def _slot_sockets(cls: type, kwargs: Dict[str, Any]) -> Tuple[List[Socket], Set[str]]:
     """Constructor parameters that are WIRED: by name (the engine grammar), by the class's ``sockets`` — or, of a
     class that declares none, by annotation (an item or a configurable class) — or because the document puts a
@@ -1204,8 +1230,9 @@ def _slot_sockets(cls: type, kwargs: Dict[str, Any]) -> Tuple[List[Socket], Set[
         value = kwargs.get(name)
         many = False
         socket_type: Optional[SocketType] = None
-        if name in _NAMED_SLOTS:
-            socket_type, many = _NAMED_SLOTS[name]
+        engine_slot = _engine_slot(name, annotation)
+        if engine_slot is not None:
+            socket_type, many = engine_slot
         elif declared is not None and name in declared:
             socket_type = declared[name]
         elif declared is None and _wired_by_annotation(annotation):
@@ -1273,11 +1300,11 @@ def _algorithm_sockets(cls: type, kwargs: Dict[str, Any]) -> Tuple[List[Socket],
     keys: Dict[str, Any] = raw_keys if isinstance(raw_keys, dict) else {}
     entries = {slot.name: str(keys.get(slot.name, slot.name)) for slot in spec.inputs + spec.outputs}
     inputs = [
-        Socket(slot.name, _socket_of_annotation(slot.annotation), slot.required, slot.doc, entries[slot.name])
+        Socket(slot.name, _socket_of_value(slot.annotation), slot.required, slot.doc, entries[slot.name])
         for slot in spec.inputs
     ]
     outputs = [
-        Socket(slot.name, _socket_of_annotation(slot.annotation), False, slot.doc, entries[slot.name])
+        Socket(slot.name, _socket_of_value(slot.annotation), False, slot.doc, entries[slot.name])
         for slot in spec.outputs
     ]
     return inputs, outputs
@@ -1400,6 +1427,9 @@ class _Builder:
         self.flow: Optional[_Flow] = None
         self.subflows: Dict[str, _Flow] = {}
         self.streams: List[Tuple[str, List[str]]] = []
+        #: per top-level key holding a LIST of cards (``prepare: [!class:…, …]``), its cards in order: what
+        #: ``ops: !ref:prepare`` hands over (:meth:`wire_list`)
+        self.lists: Dict[str, List[str]] = {}
         #: per Stream that can be a box (:meth:`stream_candidate`): its source written in place, else ``None``
         self.boxable: Dict[str, Optional[str]] = {}
         #: per runnable that may hold a stream box (:meth:`hold_stream`): the cards it holds whole — written in its
@@ -1442,6 +1472,11 @@ class _Builder:
                     for index, item in enumerate(value):
                         if isinstance(item, Target):
                             self.add_marker(f"{key}[{index}]", item)
+                    if all(isinstance(item, (Target, Reference)) for item in value):
+                        self.lists[key] = [
+                            str(item.target) if isinstance(item, Reference) else f"{key}[{index}]"
+                            for index, item in enumerate(value)
+                        ]
             if isinstance(doc.get("flow"), dict):
                 self.derive_flow(doc["flow"], str(doc.get("outputs", "") or ""))
         self.stream_boxes()
@@ -1519,6 +1554,10 @@ class _Builder:
                         "they are changed in that file, never from the graph that uses it"
                     )
         self.model.inside[node.name] = child.model
+        # an outcome a step INSIDE is gated on (a rule's ``cfar``, whose own step reads it) is the inside's business:
+        # its output is left off the card; :meth:`gate_wires` puts it back where a step outside is gated on it too
+        answered = {wire.source_socket for level in child.model.levels() for wire in level.wires if wire.kind == "gate"}
+        node.outputs = [out for out in node.outputs if not (out.name in answered and out == _outcome(out.name))]
         assert child.flow is not None
         self.subflows[node.name] = child.flow
         self.subflows.update(child.subflows)
@@ -1933,6 +1972,9 @@ class _Builder:
                 continue
             if wanted not in names and self.read_as_value(target, socket, wanted):
                 continue
+            if kind == "ref" and wanted not in names and set(self.lists.get(wanted, [""])) <= set(names):
+                self.wire_list(target, socket, self.lists[wanted])
+                continue
             if wanted not in names:
                 what = (
                     f"names the top-level value {wanted}, and a card is wired here"
@@ -1945,6 +1987,21 @@ class _Builder:
                 )
                 continue
             self.wire_into(self.model.node(wanted), target, socket, kind)
+
+    def wire_list(self, target: Node, socket: str, cards: List[str]) -> None:
+        """``<socket>: !ref:<key>`` of a top-level list of ``cards``: one input per card, as a list written in place is
+        drawn. A Stream's ``ops`` read so are its steps — chained, their entries wired and the chain checked — and
+        several Streams may share them (a training's ``train_set`` and ``val_set``): the cards are drawn once."""
+        at = next((i for i, each in enumerate(target.inputs) if each.name in (socket, f"{socket}[0]")), None)
+        slot = target.inputs.pop(at) if at is not None else Socket(socket, ANY)
+        place = len(target.inputs) if at is None else at
+        target.inputs[place:place] = [replace(slot, name=f"{socket}[{index}]") for index in range(len(cards))]
+        for index, card in enumerate(cards):
+            self.wire_into(self.model.node(card), target, f"{socket}[{index}]", "list")
+        if target.kind == "engine" and socket in OP_LISTS:
+            if cards not in [members for _stream, members in self.streams]:
+                self.chain(cards)
+            self.streams.append((target.name, cards))
 
     def read_as_value(self, target: Node, socket: str, wanted: str) -> bool:
         """Is ``!ref:<wanted>`` at ``socket`` the top-level plain value ``wanted``, in a place that takes a value — a
@@ -2136,7 +2193,11 @@ class _Builder:
         for stream, members in self.streams:
             cards = self.stream_cards(stream)
             for name in members:
-                self.entry_wires(name, list(reversed(cards[: cards.index(name)])), host=False)
+                if name in cards:  # one whose wire into the list was refused is no step, and its problem says why
+                    self.entry_wires(name, list(reversed(cards[: cards.index(name)])), host=False)
+        # steps two streams share are walked once per stream: a wire between two of them, and a refusal, is one
+        self.model.wires[:] = dict.fromkeys(self.model.wires)
+        self.model.problems[:] = dict.fromkeys(self.model.problems)
 
     def stream_cards(self, stream: str, inner: Tuple[str, ...] = ()) -> List[str]:
         """The cards a stream's records pass, in order: its source — where that is a stream itself, the cards of that
@@ -2162,11 +2223,51 @@ class _Builder:
             return False
         return any(makes_type(self.instances.get(producer), str(socket.type)) for producer in producers)
 
+    def picks_entries(self, name: str) -> bool:
+        """Whether ``name`` is an op that picks its entries out of the record itself (a ``match_entries`` of its own);
+        an algorithm's are its slots, and a subgraph's come from its inside."""
+        op = self.instances.get(name)
+        return self.model.node(name).kind == "op" and callable(getattr(op, "match_entries", None))
+
+    def picked_entries(self, node: Node, there: Mapping[str, SocketType]) -> None:
+        """The entries an op picks out of the ones ``there`` and its settings do not name — every ``Regions`` of the
+        record — as an input and an output of its card, so the card shows what it works on in this graph."""
+        if not self.picks_entries(node.name):
+            return
+        op = self.instances[node.name]
+        match = match_entries(op, there)
+        shown = {socket.entry for socket in node.inputs}
+        node.inputs += [
+            Socket(entry, there[entry], entry=entry) for entry in match.reads.values() if entry not in shown
+        ]
+        if not match.writes:
+            kinds = ", ".join(str(getattr(kind, "__name__", kind)) for kind in getattr(op, "handles", None) or ())
+            node.note = (
+                f"{type(op).__name__} takes the entries it finds in the record by their type ({kinds}), and no step "
+                "before it says it writes one — the run shows which it read"
+            )
+        written = {socket.entry for socket in node.outputs}
+        node.outputs += [
+            Socket(entry, _entry_type(kind), entry=entry)
+            for entry, kind in match.writes.items()
+            if entry not in written
+        ]
+
+    def entry_types(self, name: str, socket: Socket) -> Tuple[SocketType, ...]:
+        """What the entry input ``socket`` of ``name`` takes: the type it shows, or anything where its algorithm says so
+        beside that type (``Union[NDArrayItem, Any]``: a mask step reads a source's ``Label`` around a picture)."""
+        if self.model.node(name).kind == "algorithm":
+            cls = _resolve(self.model.node(name).class_path)
+            slots = algorithm_spec(cls).inputs if cls is not None else ()
+            if any(slot.name == socket.name and takes_anything(slot.annotation) for slot in slots):
+                return (ANY,)
+        return (socket.type,)
+
     def entry_wires(self, name: str, producers: Sequence[str], *, host: bool) -> None:
         """Who produced what ``name`` reads: the nearest node in its record lineage with that entry — the entry of the
         socket's name, or the one the op finds by its type."""
         node = self.model.node(name)
-        if not any(socket.entry for socket in node.inputs):
+        if not any(socket.entry for socket in node.inputs) and not self.picks_entries(name):
             return
         names = self.model.names()  # a ``from:`` naming no step is in the lineage, and no node
         there: Dict[str, Tuple[Node, Socket]] = {}  # the record as it reaches ``name``: each entry with its last writer
@@ -2174,22 +2275,25 @@ class _Builder:
             self.model.node(producer) for producer in reversed(producers) if producer in names
         ]:
             there.update({out.entry: (candidate, out) for out in candidate.outputs if out.entry})
-        reads = self.found_by_type(name, {entry: out.type for entry, (_writer, out) in there.items()})
+        types = {entry: out.type for entry, (_writer, out) in there.items()}
+        self.picked_entries(node, types)
+        reads = self.found_by_type(name, types)
         for socket in list(node.inputs):
             if not socket.entry:
                 continue
+            accepted = self.entry_types(name, socket)
             producer = there.get(reads.get(socket.name, socket.entry))
             if producer is not None and producer[0] is not self.host:
-                self.wire(producer[0], producer[1], node, socket.name, "entry", (socket.type,))
+                self.wire(producer[0], producer[1], node, socket.name, "entry", accepted)
                 continue
             if producer is not None and reads.get(socket.name, socket.entry) != socket.entry:
-                self.wire(producer[0], producer[1], node, socket.name, "entry", (socket.type,))
+                self.wire(producer[0], producer[1], node, socket.name, "entry", accepted)
                 continue
             if self.contract is not None:
                 # a rooted graph: the host card hands in what the contract declares (root_host), and nothing more
                 declared = self.host.output(socket.entry) if self.host is not None else None
                 if self.host is not None and declared is not None:
-                    self.wire(self.host, declared, node, socket.name, "entry", (socket.type,))
+                    self.wire(self.host, declared, node, socket.name, "entry", accepted)
                 continue
             if host and not self.made_by_type(name, socket, producers):
                 if self.host is None:
@@ -2199,7 +2303,7 @@ class _Builder:
                     self.host.outputs.append(Socket(socket.entry, socket.type, entry=socket.entry))
                 out = self.host.output(socket.entry)
                 assert out is not None
-                self.wire(self.host, out, node, socket.name, "entry", (socket.type,))
+                self.wire(self.host, out, node, socket.name, "entry", accepted)
 
     def derive_flow(self, flow: Dict[Any, Any], outputs: str, file: str = "") -> None:
         """A ``flow:`` mapping: one node per step; record wires from ``from:`` (or the previous step)
@@ -2330,8 +2434,10 @@ class _Builder:
             if gate and gate in raised:
                 producer = self.model.node(raised[gate])
                 out = producer.output(gate)
-                if out is not None:
-                    self.wire(producer, out, node, "record", "gate", (RECORD,))
+                if out is None:  # a subgraph's, which a step inside it answers as well (:meth:`add_inside`)
+                    out = _outcome(gate)
+                    producer.outputs.append(out)
+                self.wire(producer, out, node, "record", "gate", (RECORD,))
             for flag in declaration.flags:
                 raised.setdefault(flag, step.name)
 
@@ -2367,8 +2473,18 @@ def _source_chain(model: Model, card: str) -> List[Node]:
     name: Optional[str] = card
     while name is not None and name not in [node.name for node in chain]:
         chain.append(model.node(name))
-        name = next((w.source for w in model.wires if w.target == name and w.target_socket == "source"), None)
+        name = next(iter(_sources_of(model, name)), None)
     return chain
+
+
+def _sources_of(model: Model, card: str) -> List[str]:
+    """The cards whose RECORDS ``card`` reads: what is wired into its ``source`` slot and hands over a source (a
+    mixture's ``source`` takes its transmitter, which hands over no record)."""
+    return [
+        wire.source
+        for wire in model.wires
+        if wire.target == card and wire.target_socket == "source" and _meets(wire.type, SOURCE)
+    ]
 
 
 def _parameter_names(node: Node) -> Set[str]:
@@ -2380,7 +2496,7 @@ def _parameter_names(node: Node) -> Set[str]:
 
 def _stream_cards(model: Model, stream: str) -> List[str]:
     """The cards of a Stream in the order they write into its records: its source, then its ``ops`` members."""
-    source = [w.source for w in model.wires if w.target == stream and w.target_socket == "source"]
+    source = _sources_of(model, stream)
     members: List[Tuple[int, str]] = []
     for wire in model.wires:
         found = re.fullmatch(r"ops\[(\d+)\]", wire.target_socket) if wire.target == stream else None
@@ -3365,7 +3481,7 @@ def _chain_problems(derivation: Derivation, path: Path) -> List[Problem]:
                     spec["op"] = built[step.name]
                 flow_doc[step.name] = spec
             graph = FlowGraph(flow=flow_doc, outputs=flow.outputs)
-            problems.extend(_trace_problems(graph, str(path), derivation.provided, model, prefix=""))
+            problems.extend(_trace_problems(graph, str(path), derivation.provided, model))
     for stream_name, members in derivation.streams:
         ops = [derivation.instances.get(member) for member in members]
         if any(op is None for op in ops):
@@ -3376,7 +3492,8 @@ def _chain_problems(derivation: Derivation, path: Path) -> List[Problem]:
         given = {out.entry: out.type for out in model.node(source).outputs if out.entry} if source is not None else {}
         provided.update(given or _asked_of_outside(ops, provided))
         stream = Stream(ops=ops)
-        problems.extend(_trace_problems(stream, f"{path}:{stream_name}", provided, model, prefix=f"{stream_name}."))
+        cards = {f"ops[{index}]": member for index, member in enumerate(members)}
+        problems.extend(_trace_problems(stream, f"{path}:{stream_name}", provided, model, cards=cards))
     return problems
 
 
@@ -3396,15 +3513,23 @@ def _asked_of_outside(ops: Sequence[Any], provided: Mapping[str, str]) -> Dict[s
 
 
 def _trace_problems(
-    graph: Any, where: str, provided: Mapping[str, str], model: Model, *, prefix: str
+    graph: Any,
+    where: str,
+    provided: Mapping[str, str],
+    model: Model,
+    *,
+    cards: Mapping[str, str] = MappingProxyType({}),
 ) -> List[Problem]:  # graph: a Stream or a FlowGraph — the two facades the Tracer takes, with no common base
+    """What the ``Tracer`` refuses in ``graph``, placed at the card it names: ``cards`` says which card a Stream's
+    ``ops[1]`` is (``train_set.ops[1]``, or ``prepare[1]`` of a list several Streams share)."""
     tracer = Tracer(graph, where=where)
     try:
         tracer.check(provided=provided)
     except ChainContractError as refusal:
         # The tracer descends into a subgraph and names the inner node it refused (``prep/grey``), the
         # document's own qualified name — so the problem lands on that node's line.
-        node_name = prefix + str(tracer.report[-1]["node"]) if tracer.report else ""
+        head, inside, rest = str(tracer.report[-1]["node"] if tracer.report else "").partition(SEPARATOR)
+        node_name = cards.get(head, head) + inside + rest
         holder = model.holder(node_name) if node_name else None
         loc = model.node(node_name).loc if holder is not None else ""
         return [Problem(str(refusal), loc)]
