@@ -27,6 +27,7 @@ cannot read in words; :class:`~recordstream.ops.contract.GraphContract` calls th
 document that is not built. A leaf beside :mod:`recordstream.matching`: the ops, the engine and the views import it.
 """
 
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
@@ -333,6 +334,8 @@ _SLOTS: Dict[str, Tuple[str, bool]] = {
     "classes": ("List[str]", False),
     "view": ("View", True),
 }
+#: The kinds of input that are no entry of a record.
+_HANDED_IN = frozenset({"Stream", "Source", "Sink", "Op", "Record", "View", "List[str]", "str", "int", "float", "bool"})
 _OF_ONE_RECORD = ("record", "plot", "label", "boxes")
 _GIVES = ("dataset", *_OF_ONE_RECORD, *_SLOTS, "model", "metrics")
 
@@ -391,6 +394,115 @@ def read_given(value: Any, label: str = "graph contract") -> Given:
     )
 
 
+def _written(kind: str, optional: bool = False) -> str:
+    """A type as a block writes it: the inverse of :func:`_typed`."""
+    name = "Any" if kind == ANY_TYPE else kind
+    return f"Optional[{name}]" if optional else name
+
+
+def sides_of(
+    inputs: Optional[Mapping[str, str]] = None,
+    outputs: Optional[Mapping[str, str]] = None,
+    records: Optional[Mapping[str, str]] = None,
+    optional: Optional[Mapping[str, str]] = None,
+    optional_records: Optional[Mapping[str, str]] = None,
+    delivered: Optional[Mapping[str, Any]] = None,
+    parameters: Sequence[str] = (),
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """The two blocks, ``(takes, gives)``, that say what the maps of a contract say: for a program that writes a graph
+    and knows its contract by slot and kind. Plain values, ready to be written as YAML; an empty block says nothing.
+
+    Args:
+        inputs, outputs, records, optional, optional_records: As a ``GraphContract`` written as maps takes them.
+        delivered: ``{slot: what it is read from}`` — the NAME of the object at the top of the graph, or the class
+            names typed as a list; for a record entry the key it is read from.
+        parameters: What a person sets, each ``<node or class>.<parameter>``.
+
+    What the records of a graph that gives a sink must carry is said of the dataset it takes: they are the records
+    handed to it.
+    """
+    given_by = dict(delivered or {})
+    takes: Dict[str, Any] = {}
+    streams = [slot for slot, kind in (inputs or {}).items() if kind == "Stream"]
+    entries = {slot: _written(kind) for slot, kind in (inputs or {}).items() if kind not in _HANDED_IN}
+    values = {slot: kind for slot, kind in (inputs or {}).items() if kind in _HANDED_IN and kind != "Stream"}
+    if streams == [TAKEN_DATASET]:
+        takes["dataset"] = {}
+    elif streams:
+        takes["datasets"] = {slot: {} for slot in streams}
+    if entries:
+        takes["record"] = entries
+    if values:
+        takes["values"] = values
+    if parameters:
+        takes["parameters"] = list(parameters)
+
+    gives: Dict[str, Any] = {}
+    carried: Dict[str, Any] = {entry: _written(kind) for entry, kind in (records or {}).items()}
+    carried.update({entry: _written(kind, optional=True) for entry, kind in (optional_records or {}).items()})
+    for entry, kind in carried.items():
+        if entry in given_by:
+            carried[entry] = {"type": kind, "from": given_by[entry]}
+    if GIVEN_DATASET in (outputs or {}):
+        read = given_by.get(GIVEN_DATASET)
+        gives["dataset"] = {**({"from": read} if read else {}), **({"record": carried} if carried else {})}
+    elif "sink" in (outputs or {}) and "dataset" in takes:
+        takes["dataset"] = {"record": carried} if carried else {}
+    elif carried:
+        gives["record"] = carried
+    for slots, may_lack in ((outputs or {}, False), (optional or {}, True)):
+        for slot, kind in slots.items():
+            if slot in _SLOTS:
+                as_usual = _SLOTS[slot] == (kind, may_lack)
+                said = {} if as_usual and slot in given_by else {"type": _written(kind, may_lack)}
+                read = {"from": given_by[slot]} if slot in given_by else {}
+                gives[slot] = given_by[slot] if not said else {**said, **read}
+            elif slot != GIVEN_DATASET:
+                gives.setdefault("boxes", {})[slot] = _written(kind, may_lack)
+    return takes, gives
+
+
+#: A word YAML reads as the text it is, written without quotes.
+_PLAIN_WORD = re.compile(r"[A-Za-z_][\w./-]*")
+_NO_WORDS = frozenset({"true", "false", "null", "yes", "no", "on", "off", "y", "n"})
+_LINE = 118
+
+
+def _inline(value: Any) -> str:  # a plain value of a block
+    if isinstance(value, Mapping):
+        return "{" + ", ".join(f"{_inline(str(key))}: {_inline(one)}" for key, one in value.items()) + "}"
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(_inline(one) for one in value) + "]"
+    if isinstance(value, str) and _PLAIN_WORD.fullmatch(value) and value.lower() not in _NO_WORDS:
+        return value
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _block(key: str, value: Any, indent: int) -> List[str]:  # a plain value of a block
+    nested = isinstance(value, Mapping) and any(isinstance(one, Mapping) for one in value.values())
+    line = f"{' ' * indent}{_inline(key)}: {_inline(value)}"
+    if not value or not isinstance(value, (Mapping, list, tuple)) or not nested and len(line) <= _LINE:
+        return [line]
+    inside = indent + 2
+    if isinstance(value, Mapping):
+        rows = [row for name, one in value.items() for row in _block(str(name), one, inside)]
+    else:
+        rows = [f"{' ' * inside}- {_inline(one)}" for one in value]
+    return [f"{' ' * indent}{_inline(key)}:", *rows]
+
+
+def sides_lines(takes: Mapping[str, Any], gives: Mapping[str, Any], indent: int = 2) -> List[str]:
+    """The lines ``takes:`` and ``gives:`` of a contract written as YAML — each block that says something, what is
+    short on one line. For a program that writes a graph (:func:`sides_of` makes the blocks)."""
+    said = [(key, block) for key, block in (("takes", takes), ("gives", gives)) if block]
+    return [line for key, block in said for line in _open(key, block, indent)]
+
+
+def _open(key: str, block: Mapping[str, Any], indent: int) -> List[str]:
+    rows = [line for name, one in block.items() for line in _block(name, one, indent + 2)]
+    return [f"{' ' * indent}{key}:", *rows]
+
+
 def split_parameter(name: str) -> Tuple[str, str]:
     """``(node or class, parameter)`` of a named parameter; a bare name is a value at the top of the graph:
     ``("", "batch_size")``."""
@@ -414,5 +526,7 @@ __all__: List[str] = [
     "read_given",
     "read_taken",
     "register_axis",
+    "sides_lines",
+    "sides_of",
     "split_parameter",
 ]

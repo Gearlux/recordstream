@@ -4,8 +4,11 @@
 stream: !class:recordstream.core.stream.Stream
   ops: []
 
+# The graph's ROOT, last. What the pane TAKES from the app: the recording. What it GIVES back: the plot. A step
+# inserted here that reads an entry neither the app nor a step before it writes is refused.
 contract: !class:recordstream.ops.contract.GraphContract
   name: level
-  inputs: {input: Wave}
-  outputs: {}
-  records: {level: '*'}
+  takes:
+    record: {input: Wave}
+  gives:
+    plot: level

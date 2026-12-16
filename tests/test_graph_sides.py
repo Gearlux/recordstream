@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 import confluid
 import numpy as np
 import pytest
+import yaml
 from confluid import configurable, load
 
 from recordstream import Image, Label, Record, Stream
@@ -20,7 +21,7 @@ from recordstream.flow.session import set_setting
 from recordstream.flow.settings import SettingsError, declared, load_graph
 from recordstream.ops.contract import ContractError, GraphContract, RecordContract, contract_in, contract_of
 from recordstream.parts import PartError, part_records
-from recordstream.sides import Method, axis_words, read_given, read_taken, register_axis
+from recordstream.sides import Method, axis_words, read_given, read_taken, register_axis, sides_lines, sides_of
 from recordstream.views import ImageView, _plot_reads
 
 CONTRACT = "!class:recordstream.ops.contract.GraphContract"
@@ -225,6 +226,12 @@ class TestAContractIsFoundInItsDocument:
         with pytest.raises(ContractError, match="g: the graph has 2 contracts"):
             contract_of({"a": GraphContract(), "b": GraphContract()}, "g")
 
+    def test_one_looked_up_may_be_handed_on_without_its_graph(self, tmp_path: Path) -> None:
+        contract = contract_of(load(_scores_graph(tmp_path, self.BLOCKS)))
+        assert contract_of(contract) is contract
+        with pytest.raises(ContractError, match="nothing at the top of the graph"):
+            contract_of(GraphContract(name="g", gives={"dataset": {"from": "stream"}}))
+
     def test_one_whose_names_were_not_looked_up_says_so(self) -> None:
         with pytest.raises(ContractError, match=r"'stream', which was not looked up .* contract_of\(document\)"):
             GraphContract(gives={"dataset": {"from": "stream"}}).check()
@@ -413,3 +420,70 @@ class TestTheOtherReadersOfAContract:
     def test_a_block_of_nothing(self) -> None:
         assert read_taken(None).inputs == {}
         assert read_given(None).records == {}
+
+
+class TestTheBlocksOfMaps:
+    """A program that writes a graph knows its contract by slot and kind: `sides_of` says it as the two blocks."""
+
+    @pytest.mark.parametrize(
+        "maps",
+        [
+            {
+                "outputs": {"stream": "Stream", "classes": "List[str]"},
+                "records": {"input": "Image", "target": "Boxes"},
+                "optional_records": {"note": "*"},
+                "optional": {"view": "View"},
+                "delivered": {"stream": "kept", "classes": "data", "view": "drawing", "input": "image", "note": "said"},
+            },
+            {
+                "inputs": {"files": "List[str]"},
+                "outputs": {"stream": "Stream"},
+                "optional": {"classes": "List[str]"},
+                "records": {"input": "Image"},
+                "delivered": {"stream": "stream"},
+            },
+            {"inputs": {"input": "Image", "target": "Boxes"}, "optional": {"found": "Boxes"}},
+            {"inputs": {"input": "Image"}, "records": {"curve": "*"}, "optional_records": {"beside": "*"}},
+            {"inputs": {"reference": "Stream", "candidate": "Stream"}, "outputs": {"stream": "Stream"}},
+            {"outputs": {"stream": "Stream", "classes": "List[str]"}, "delivered": {"classes": ["cat", "dog"]}},
+            {},
+        ],
+    )
+    def test_they_say_the_same(self, maps: Dict[str, Any]) -> None:
+        takes, gives = sides_of(**maps)
+        found = GraphContract(takes=takes, gives=gives)
+        for name in ("inputs", "outputs", "records", "optional", "optional_records"):
+            assert getattr(found, name) == maps.get(name, {}), name
+        read = {**found._named_objects(), **found.given.record.read_from}
+        read.update({slot: list(one.typed) for slot, one in found.given.slots.items() if one.typed is not None})
+        assert read == maps.get("delivered", {})
+
+    def test_written_as_yaml_they_read_back_the_same(self) -> None:
+        takes, gives = sides_of(
+            {"records": "Stream", "files": "List[str]"},
+            {"stream": "Stream", "classes": "List[str]"},
+            {"input": "Image", "class": "Label"},
+            optional_records={"note": "*"},
+            delivered={"stream": "stream", "classes": ["yes", "a dog"], "class": "label"},
+            parameters=[f"reader.parameter_number_{one}" for one in range(6)],
+        )
+        lines = sides_lines(takes, gives)
+        assert yaml.safe_load("\n".join(lines)) == {"takes": takes, "gives": gives}
+        assert "    dataset: {}" in lines and "      - reader.parameter_number_0" in lines
+        assert '        note: "Optional[Any]"' in lines and '    classes: ["yes", "a dog"]' in lines
+
+    def test_a_block_saying_nothing_is_not_written(self) -> None:
+        assert sides_lines(*sides_of(outputs={"stream": "Stream"}, delivered={"stream": "stream"})) == [
+            "  gives:",
+            "    dataset: {from: stream}",
+        ]
+
+    def test_what_a_sink_is_handed_is_said_of_the_dataset_it_takes(self) -> None:
+        takes, gives = sides_of({"records": "Stream"}, {"sink": "Sink"}, {"input": "Image", "target": "Label"})
+        assert takes == {"dataset": {"record": {"input": "Image", "target": "Label"}}} and gives == {
+            "sink": {"type": "Sink"}
+        }
+        assert GraphContract(takes=takes, gives=gives).missing() == ["sink"]
+
+    def test_the_parameters_a_person_sets(self) -> None:
+        assert sides_of(parameters=["files.root"]) == ({"parameters": ["files.root"]}, {})

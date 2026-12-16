@@ -8,9 +8,12 @@ stream: !class:recordstream.core.stream.Stream
       boxes: target       # the set's entry: replaced by the one asked for
       picture: image      # the record's default picture: where a set stating no picture's size lies
       output: image       # each box's record holds its cut picture here
+
+# The graph's ROOT. What it TAKES: the records. What it GIVES: a record per box.
 contract: !class:recordstream.ops.contract.GraphContract
   name: a box's own picture
-  inputs: {records: Stream}
-  outputs: {stream: Stream}
-  delivered:
-    stream: !ref:stream
+  takes:
+    dataset: {}
+  gives:
+    dataset:
+      from: stream

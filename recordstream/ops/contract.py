@@ -529,13 +529,14 @@ class GraphContract:
         Raises:
             ContractError: a name that is no object of the document.
         """
-        if not self.two_sided:
-            return self
+        named = self._named_objects()
+        if not self.two_sided or (document is self and all(slot in self.delivered for slot in named)):
+            return self  # one handed on without its graph was looked up before
         held: Mapping[Any, Any] = document if isinstance(document, Mapping) else {}
         there = ", ".join(str(key) for key in held if held[key] is not self) or "nothing"
         found = copy.copy(self)
         found.delivered = dict(self.delivered)
-        for slot, name in self._named_objects().items():
+        for slot, name in named.items():
             if name not in held:
                 raise ContractError(
                     f"{self.label}: gives {slot} is read from {name!r}, which is nothing at the top of the graph "
