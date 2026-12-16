@@ -32,6 +32,9 @@ The five draws:
   settings with ``each``. When an element's FIRST draw finds no accepted value there is no room, and the list ends. A
   ``Repeat`` among ``each`` grows a list inside the element, as far as that element allows.
 
+A package with values of its own to draw — measured ones, say — subclasses :class:`SampledDraw` and says how one is
+made.
+
 A ``field`` is a dotted path from the generator; a step ``name[i]`` is the i-th element (from 0) of an existing list
 setting — ``exchange.transmissions[1].gap`` — which must be there: only a :class:`Repeat` adds elements.
 
@@ -746,6 +749,48 @@ class Span(_Draw):
         )
 
 
+class SampledDraw(_Draw):
+    """A draw whose values a package makes itself: subclass it, give it a ``field`` and write :meth:`sample`. Like a
+    :class:`Uniform` it samples up to :data:`TRIES` values until the generator accepts one, so what comes out is the
+    subclass's own distribution among the accepted values."""
+
+    #: The node a graph's drawing makes of it.
+    node_kind: ClassVar[str] = "value"
+
+    def __init__(self, field: str = "") -> None:
+        self.field = field
+
+    def sample(self, root: Any, current: Any, rng: random.Random) -> Any:
+        """One value for the setting. ``root`` is what the draws run over (never changed), ``current`` the setting's
+        value now. Every random choice comes from ``rng``. A ``ValueError`` it raises counts as a refused value."""
+        raise NotImplementedError(f"{type(self).__name__} says no value to draw: write its sample()")
+
+    def _draw(self, root: Any, base: Path, rng: random.Random, log: List[Tuple[str, Any]]) -> Any:
+        path, where = self._path(base)
+        if _target(root, path, where) is None:
+            return root
+        current = root
+        for step in path:
+            current = _child(current, step, where)
+        reason: Optional[BaseException] = None
+        for _ in range(TRIES):
+            try:
+                value = self.sample(root, current, rng)
+            except DrawSpecError:
+                raise
+            except (ValueError, TypeError) as error:  # an object of settings its own class refuses
+                reason = error
+                continue
+            built, refusal = _attempt(root, path, value, where)
+            if refusal is None:
+                log.append((where, value))
+                return built
+            reason = refusal
+        raise DrawRefused(
+            f"{where}: {TRIES} values of {type(self).__name__} refused after {_earlier(log)} — {_reason(reason)}"
+        )
+
+
 @configurable
 class Repeat(_Draw):
     """Grow a list setting one element at a time, each element drawing its own settings, while there is room.
@@ -933,7 +978,7 @@ def remembering(enabled: bool) -> Iterator[None]:
 
 
 #: Any one draw — at the top of a list of draws or among a Repeat's ``each``.
-Draw = Union[Choice, Uniform, Grid, Span, Repeat]
+Draw = Union[Choice, Uniform, Grid, Span, SampledDraw, Repeat]
 
 
 def draw_settings(template: Any, draws: Optional[Sequence[Draw]], rng: random.Random) -> Drawn:
@@ -945,7 +990,8 @@ def draw_settings(template: Any, draws: Optional[Sequence[Draw]], rng: random.Ra
     for index, draw in enumerate(draws or ()):
         if not isinstance(draw, _Draw):
             raise DrawSpecError(
-                f"draws[{index}] is a {type(draw).__name__} — a draw is a Choice, Uniform, Grid, Span or Repeat"
+                f"draws[{index}] is a {type(draw).__name__} — a draw is a Choice, Uniform, Grid, Span or Repeat "
+                "(or a package's own SampledDraw)"
             )
         settings = draw._draw(settings, (), rng, log)
     return Drawn(settings, log)
@@ -961,6 +1007,7 @@ __all__ = [
     "Grid",
     "Quantity",
     "Repeat",
+    "SampledDraw",
     "Spacing",
     "Span",
     "TRIES",

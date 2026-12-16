@@ -19,6 +19,7 @@ from recordstream.draws import (
     DrawSpecError,
     Grid,
     Repeat,
+    SampledDraw,
     Span,
     Uniform,
     draw_settings,
@@ -793,3 +794,34 @@ def test_a_value_outside_a_draws_own_range_is_refused_when_it_is_built() -> None
         Repeat(field="plan.slots", count=(-1, 2))
     with pytest.raises(ValueError, match=r"share"):
         Span(field="cells", share=(0.0, 1.5))
+
+
+# -- a draw of a package's own -----------------------------------------------------------------------------------
+
+
+class _Widths(SampledDraw):
+    """Widths a package knows: one the generator takes, one it does not, one its own sample refuses."""
+
+    def sample(self, root: Any, current: Any, rng: random.Random) -> Any:
+        assert isinstance(root, ToyGenerator) and current == root.plan.width
+        width = rng.choice([8, 5, None])
+        if width is None:
+            raise ValueError("nothing measured")
+        return width
+
+
+def test_a_packages_own_draw_gives_only_values_the_generator_accepts() -> None:
+    assert {g.plan.width for g in _draws([_Widths(field="plan.width")], n=50)} == {8}
+    log = draw_settings(ToyGenerator(), [_Widths(field="plan.width")], random.Random(0)).log
+    assert log == [("plan.width", 8)]
+
+
+def test_a_packages_own_draw_refused_every_time_says_so_and_one_without_values_too() -> None:
+    class Five(SampledDraw):
+        def sample(self, root: Any, current: Any, rng: random.Random) -> Any:
+            return 5
+
+    with pytest.raises(DrawRefused, match="plan.width: 100 values of Five refused after nothing drawn"):
+        draw_settings(ToyGenerator(), [Five(field="plan.width")], random.Random(0))
+    with pytest.raises(NotImplementedError, match=r"SampledDraw says no value to draw: write its sample\(\)"):
+        draw_settings(ToyGenerator(), [SampledDraw(field="plan.width")], random.Random(0))

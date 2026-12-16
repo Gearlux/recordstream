@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **A package can draw values of its own.** Subclass `recordstream.draws.SampledDraw` and write `sample(root, current,
+  rng)`: it stands in any list of draws, and the generator judges each value as it does a `Uniform`'s.
 - **A graph says what it takes and what it gives.** A `GraphContract` is written as two blocks: `takes` (a dataset, a
   model, methods with their parameters, the box drawn on the open record) and `gives` (a dataset, or a plot, a label and
   boxes). Types are written as in an algorithm (`Any`, `Optional[Boxes]`), and the graph's settings and box are listed

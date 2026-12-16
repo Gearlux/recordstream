@@ -1600,6 +1600,10 @@ is set. Three ways were measured or weighed:
   points is never listed.
 - **`Span` takes a share**, not a length, of the values a list of integers accepts: the sensible length depends on
   an earlier draw (a run of 100 cannot fit a space of 50).
+- **A package draws values of its own with a subclass of `SampledDraw`** (2026-12-16): it writes `sample(root, current,
+  rng)`, one value for the setting, and the draw asks the generator, up to `TRIES` times, as `Uniform` does. For values
+  no distribution here describes: waivefront draws a whole measured transmitter, an object of settings that belong
+  together. A `ValueError` from `sample` counts as a refusal. Rejected: a draw taking a callable (a spec is YAML).
 - **A `field` reaches into a list the settings already hold with `name[i]`**, but only to an element that exists.
   An index past the end is a spec error: a list's length is the template's or a `Repeat`'s, never a side effect
   of a path. A `Repeat` among a `Repeat`'s `each` grows a list inside the element being added.
