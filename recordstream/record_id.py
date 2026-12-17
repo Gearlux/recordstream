@@ -209,6 +209,82 @@ def lineage_of(record: Record) -> Lineage:
     return Lineage(steps=tuple(replace(step, made=name) if not step.made else step for step in trail.steps))
 
 
+#: What a sidecar's name adds to the name of the file it declares the origin of, after a dot: hidden, so no source
+#: and no folder walk ever lists it as a record of its own.
+LINEAGE_SIDECAR = ".lineage.json"
+
+
+def lineage_sidecar(path: Any) -> Path:
+    """Where the trail of the file at ``path`` is declared when its format keeps none: ``.<its name>.lineage.json``
+    beside it."""
+    file = Path(os.path.expanduser(os.path.expandvars(str(path))))
+    return file.with_name(f".{file.name}{LINEAGE_SIDECAR}")
+
+
+def declared_lineage(path: Any) -> Optional[Lineage]:
+    """The trail a file made outside recordstream declares in its sidecar (:func:`lineage_sidecar`), ``None`` where
+    it has none — one stat, a read only where the sidecar is there.
+
+    Raises:
+        ValueError: The sidecar is there and holds no trail (:meth:`Lineage.as_json`'s rows), naming it.
+    """
+    sidecar = lineage_sidecar(path)
+    if not sidecar.is_file():
+        return None
+    try:
+        rows = json.loads(sidecar.read_text(encoding="utf-8"))
+        if not isinstance(rows, list):
+            raise TypeError(f"a list of steps, not a {type(rows).__name__}")
+        return Lineage.from_json(rows)
+    except (ValueError, TypeError, KeyError) as refused:
+        raise ValueError(f"{sidecar}: no trail of the file beside it — {refused}") from None
+
+
+def with_declared_lineage(record: Record, path: Any) -> Record:
+    """``record``, read from the file at ``path``, with the trail the file declares beside it (:func:`declared_lineage`)
+    where the file itself kept none — what every op that reads a file into a record hands back."""
+    if LINEAGE in record:
+        return record
+    declared = declared_lineage(path)
+    return record if declared is None else {**record, LINEAGE: declared}
+
+
+def declare_origin(
+    path: Any,
+    parents: Sequence[Any],
+    *,
+    region: Optional[str] = None,
+    by: Any = None,
+    place: Optional[Mapping[str, Sequence[float]]] = None,
+    earlier: Optional[Lineage] = None,
+) -> Path:
+    """Declare what the file at ``path`` — made by a program outside recordstream — was made of: its sidecar
+    (:func:`lineage_sidecar`), read as the trail of its record when the file is read and its format keeps none.
+
+    Args:
+        path: The file made.
+        parents: What it was made of: record ids, or files — named ``$NAME#<path>`` under a named root, else by
+            their whole path.
+        region: What names the part of the first parent it was made of (as :func:`derive`'s region), if a part.
+        by: What made it: a name, or an object whose class's dotted name is kept.
+        place: Where in the first parent it lies, ``{axis: (low, high)}`` (as :func:`derive`'s ``place``).
+        earlier: The trail of the first parent, where it has one: its steps come first.
+
+    Returns:
+        The sidecar written.
+    """
+    names = [
+        parent if isinstance(parent, str) else (rooted_id(parent) or str(Path(parent).expanduser().resolve()))
+        for parent in parents
+    ]
+    if not names:
+        raise ValueError("declare_origin: name at least one record or file the file was made of")
+    step = LineageStep(made="", parents=tuple(names), region=region, by=_named(by), place=_placed(place))
+    sidecar = lineage_sidecar(path)
+    sidecar.write_text(json.dumps((earlier or Lineage()).then(step).as_json(), indent=1) + "\n", encoding="utf-8")
+    return sidecar
+
+
 def _placed(place: Optional[Mapping[str, Any]]) -> Tuple[Tuple[str, float, float], ...]:
     """A place as :class:`LineageStep` keeps it, checked: every axis ``y``, ``x`` or a registered word, every span a
     finite stretch, low below high."""
@@ -805,9 +881,13 @@ __all__ = [
     "box_region",
     "dataset_id",
     "dataset_part",
+    "declare_origin",
+    "declared_lineage",
     "derive",
     "derived_id",
     "has_record_keys",
+    "lineage_sidecar",
+    "with_declared_lineage",
     "listed_root",
     "named_by",
     "named_roots",

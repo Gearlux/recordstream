@@ -4,8 +4,10 @@ import json
 from pathlib import Path
 from typing import Any, Iterator, List
 
+import numpy as np
 import pytest
 from confluid import load
+from PIL import Image as PILImage
 
 from recordstream import (
     LINEAGE,
@@ -18,6 +20,7 @@ from recordstream import (
     IdentifiedSource,
     JoinTransform,
     Lineage,
+    LineageStep,
     MadeFrom,
     RangeSource,
     Stream,
@@ -27,6 +30,7 @@ from recordstream import (
     derive,
     derived_id,
     has_record_keys,
+    lineage_of,
     project,
     record_ids,
     split_box_region,
@@ -34,8 +38,10 @@ from recordstream import (
 from recordstream.formats import STAND_IN
 from recordstream.io import decode_record, encode_record
 from recordstream.items import Boxes, Record
+from recordstream.ops.formats import ReadFile
+from recordstream.ops.image import ReadImage
 from recordstream.ops.structure import BoxesToRecords
-from recordstream.record_id import ROOT_VARS, named_roots, rooted_id, rooted_path
+from recordstream.record_id import ROOT_VARS, declare_origin, declared_lineage, named_roots, rooted_id, rooted_path
 from recordstream.sides import register_axis
 from recordstream.sources import FilesSource, FilterSource
 from recordstream.storage.query import MetadataFilterSource
@@ -443,6 +449,98 @@ class TestAStepSaysWhereItLiesInItsParent:
         assert rows[0]["place"] == {"y": [0.0, 0.004], "x": [-1.5, 2.0]}
         assert Lineage.from_json(rows) == cut[LINEAGE]
         assert decode_record(encode_record(cut))[LINEAGE] == cut[LINEAGE]
+
+
+class _Picture:
+    """A format reading ``*.pic`` files, the file's own trail where ``trail`` gives one."""
+
+    name = "pic"
+
+    def __init__(self, trail: Any = None) -> None:
+        self.trail = trail
+
+    def matches(self, path: Path) -> bool:
+        return path.suffix == ".pic"
+
+    def consumes(self, path: Path) -> bool:
+        return False
+
+    def read(self, path: Path, *, mmap: bool = True) -> Record:
+        return {"image": path.read_text(), **({LINEAGE: self.trail} if self.trail is not None else {})}
+
+
+def _read(picture: _Picture, record: Record) -> Record:
+    read = ReadFile(formats=[picture])(record)
+    assert read is not None
+    return read
+
+
+class TestAFileMadeElsewhereDeclaresWhereItCameFrom:
+    """A file a program outside recordstream made says what it was made of: in the file where its format keeps a
+    trail, else in a hidden sidecar beside it (``declare_origin`` writes one), read when the file is read."""
+
+    @pytest.fixture
+    def made(self, tmp_path: Path, monkeypatch: Any) -> Path:
+        monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+        (tmp_path / "captures").mkdir()
+        (tmp_path / "captures" / "c.iq").write_bytes(b"iq")
+        (tmp_path / "pictures").mkdir()
+        made = tmp_path / "pictures" / "p.pic"
+        made.write_text("pixels")
+        return made
+
+    def test_the_sidecar_is_hidden_beside_the_file_and_names_its_parents(self, made: Path) -> None:
+        capture = made.parent.parent / "captures" / "c.iq"
+        written = declare_origin(made, [capture], region="0:8", by="a script", place={"y": (0.0, 0.5)})
+        assert written == made.parent / ".p.pic.lineage.json"
+        (step,) = declared_lineage(made).steps  # type: ignore[union-attr]
+        assert step == LineageStep(
+            made="", parents=("$DATA_ROOT#captures/c.iq",), region="0:8", by="a script", place=(("y", 0.0, 0.5),)
+        )
+        assert json.loads(written.read_text()) == Lineage(steps=(step,)).as_json(), "the rows a SigMF file keeps"
+
+    def test_a_parent_is_an_id_a_file_under_a_root_or_its_whole_path(self, made: Path, tmp_path: Path) -> None:
+        elsewhere = tmp_path.parent / "elsewhere.iq"
+        declare_origin(made, ["hf://datasets/x#3", elsewhere])
+        assert declared_lineage(made).steps[0].parents == (  # type: ignore[union-attr]
+            "hf://datasets/x#3",
+            str(elsewhere.resolve()),
+        )
+
+    def test_an_earlier_trail_comes_first(self, made: Path) -> None:
+        earlier = derive({RECORD_ID: "d#a"}, "w0", by="a cut")[LINEAGE]
+        declare_origin(made, ["d#a@w0"], earlier=earlier)
+        assert [step.made for step in declared_lineage(made).steps] == ["d#a@w0", ""]  # type: ignore[union-attr]
+
+    def test_reading_the_file_gives_its_record_the_trail(self, made: Path) -> None:
+        declare_origin(made, ["d#a"], by="a script")
+        record = _read(_Picture(), {"file": str(made), RECORD_ID: "$DATA_ROOT#pictures/p.pic"})
+        assert record["image"] == "pixels"
+        assert lineage_of(record).steps[0].made == "$DATA_ROOT#pictures/p.pic"
+
+    def test_a_picture_read_by_read_image_gets_it_too(self, made: Path) -> None:
+        picture = made.with_suffix(".png")
+        PILImage.fromarray(np.zeros((2, 3, 3), np.uint8)).save(picture)
+        declare_origin(picture, ["d#a"])
+        assert ReadImage()({"file": str(picture)})[LINEAGE].steps[0].parents == ("d#a",)
+
+    def test_the_trail_the_file_keeps_comes_before_a_sidecar(self, made: Path) -> None:
+        declare_origin(made, ["d#sidecar"])
+        own = Lineage(steps=(LineageStep(made="", parents=("d#in-file",)),))
+        assert _read(_Picture(own), {"file": str(made)})[LINEAGE] == own
+
+    def test_a_file_without_one_has_none(self, made: Path) -> None:
+        assert declared_lineage(made) is None
+        assert LINEAGE not in _read(_Picture(), {"file": str(made)})
+
+    def test_the_sidecar_is_never_listed_as_a_record(self, made: Path) -> None:
+        declare_origin(made, ["d#a"])
+        assert FilesSource(root=str(made.parent)).paths() == [str(made)]
+
+    def test_a_sidecar_that_does_not_read_is_refused_naming_it(self, made: Path) -> None:
+        (made.parent / ".p.pic.lineage.json").write_text("{not json")
+        with pytest.raises(ValueError, match=r"\.p\.pic\.lineage\.json"):
+            declared_lineage(made)
 
 
 class TestABoxIsNamedWithinItsRecord:

@@ -408,7 +408,8 @@ Each is a record of `docs/architecture.md`, by number.
   record's content — the one exception a `$NAME#path` id (§41), read back to its file by `rooted_path` alone. A
   record made from others carries its whole trail as `lineage` (§82): written by `derive()` alone (`by=` what made
   it, `also=` the other parents, `place=` where it lies in the parent, by axis words), never by a step of its own;
-  read it with `lineage_of`. A source reading another definition of a dataset answers that dataset's ids, and a
+  read it with `lineage_of`. A file made elsewhere declares it in the file, else in its hidden sidecar: every op
+  that reads a file into a record hands it back through `with_declared_lineage`. A source reading another definition of a dataset answers that dataset's ids, and a
   `DrawSource` is named by what draws its records — never `#<n>`, which every unnamed source shares.
 - **A file under a named root is `$NAME#<path under the root>` (§41)** whichever source lists it: a source that
   names records by file asks `rooted_ids`. The id holds the variable's NAME, never its value or an absolute path.

@@ -18,6 +18,9 @@ All notable changes to this project are documented here. The format follows
   `written` step to each record's trail; `lineage_of(record)` reads it ([docs/storage.md](docs/storage.md#the-runs-that-wrote-a-dataset)).
   A file format keeps the trail as JSON through `Lineage.as_json()` / `Lineage.from_json()`; a reader holding a file
   a run wrote finds its manifest with `manifest_near(run, file)`.
+- **A file made outside recordstream declares where it came from**: in the file where its format keeps a trail, else
+  in a hidden sidecar `.<name>.lineage.json` holding the same rows; `ReadFile` and `ReadImage` read it
+  (`with_declared_lineage`). `declare_origin(file, parents, …)` writes one, `declared_lineage(file)` reads it.
 - **A step of a trail says where its record lies in the parent**: `derive(..., place={axis: (low, high)})`, in the
   parent's own axes (`y` / `x`, or a word a domain registered), kept as `LineageStep.place` and read as
   `LineageStep.box()`.

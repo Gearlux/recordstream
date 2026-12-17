@@ -1444,6 +1444,25 @@ with `Lineage.from_json(rows)`, which leaves out a field a later version adds. A
 the record lies, `derive(..., place={"y": (0.012, 0.018)})` — per axis, in the parent's own axes, `y` / `x` or a word a
 domain registered (`register_axis`) — read back as `step.box()`, so an app can show the place in the parent.
 
+#### A file made outside recordstream
+
+A file another program made declares what it was made of in the file, where its format keeps a trail (a SigMF
+recording's global `recordstream:lineage`), else in a hidden sidecar beside it, `.<its name>.lineage.json` — hidden so
+no source lists it as a record. `ReadFile` and `ReadImage` give the record the file's own trail, else the sidecar's.
+Both hold the rows `Lineage.as_json()` writes, oldest first, one object per step:
+
+```json
+[
+  {"made": "", "parents": ["$DATA_ROOT#captures/c.iq"], "region": "0:8000", "by": "my_tool.cut",
+   "run": null, "place": {"y": [0.0, 0.008]}}
+]
+```
+
+`made` is the record the step made, `""` for the file's own record; `parents` the records it was made of — a file
+under a named root as `$NAME#<path under it>`, any other file by its whole path, a record by its id; `region`, `by`,
+`run` and `place` may be left out. A Python script writes one with `declare_origin(file, parents, region=, by=, place=,
+earlier=)`; `declared_lineage(file)` reads it back.
+
 Where the parent carries a `made_from` entry — a [keeping step](storage.md#what-was-computed-from-records-derivedstore)
 wrote what its kept values were made from — the new record carries it too, so a step that keeps something computed
 from the new record follows the step that made its parent's values.

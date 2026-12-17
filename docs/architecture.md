@@ -4508,6 +4508,12 @@ finite stretch, is refused where the step is made. `LineageStep.box()` reads it 
 the place in the parent with no word of a domain's (2026-12-17). The region stays the name: it is text no reader
 parses, but for a box's, which `split_box_region` reads.
 
+A file a program OUTSIDE recordstream made declares its trail too (2026-12-17): in the file where its format keeps
+one (a SigMF recording's `recordstream:lineage`), else in a hidden sidecar beside it, `.<its name>.lineage.json`,
+holding the same rows (`Lineage.as_json`). Every op that reads a file into a record hands the record back through
+`with_declared_lineage` (`ReadFile`, `ReadImage`): the file's own trail first, else the sidecar's — one stat per file
+read. `declare_origin(file, parents, …)` writes a sidecar for a Python script; any other program writes the rows.
+
 `Lineage` is a registered item with its own codec: the steps as ONE JSON text attribute, no payload, so every storage
 keeps it as it keeps a `Label`, with no change to a storage.
 
@@ -4517,6 +4523,9 @@ Rejected:
   that was never written (a window cut and cut again in one run) has nothing to read;
 - a step's parents taken from `made` by its `@` — an id is never parsed (§35);
 - the op found from the call stack — `by` is said, or nothing is;
+- a sidecar that is not hidden — every source and folder walk would list it as a record of its own;
+- one file of origins per folder — a file copied or moved alone would lose its origin, and two programs writing one
+  folder would write one file;
 - a place read out of the region's text (`<start>:<stop>` samples) — a region is a domain's own spelling, and which
   axis and unit it counts in only the domain knows.
 
