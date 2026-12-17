@@ -13,20 +13,23 @@ making the Rust server agree.
 The ops and the source are the classes of the module ``twins``, registered as recordstream's own ops are (no name of
 their own, so a settings line reaches one by its class, ``Times.factor``): the Rust tests register theirs under
 ``twins.<Class>``, declaring the same entries (``Label`` produces ``label``, ``Needs`` consumes it; the others declare
-none). Every path is written ``{folder}/<name>``, every time is ``None``, and an object's repr has no address.
+none). Every path is written ``{folder}/<name>``, every time is ``None``, and an object's repr has no address. The
+axes a selection may name are recordstream's own (``y``, ``x``): a domain package imported earlier in the process
+registers words of its own (``sides.register_axis``), which the Rust server has not.
 """
 
 import asyncio
 import json
 import re
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from confluid import Mandatory, configurable
 from mcp.types import CallToolResult
 
-from recordstream import Record, mcp_server
+from recordstream import Record, mcp_server, sides
 from recordstream.flow.document import Graph, Model
 
 DATA = Path(__file__).resolve().parent.parent / "rust" / "recordstream" / "tests" / "references"
@@ -1350,8 +1353,26 @@ def _drawn(model: Model) -> Dict[str, Any]:
     return drawn
 
 
+@contextmanager
+def _own_axes() -> Iterator[None]:
+    """Inside: a selection's axes are recordstream's own words alone, whatever a package imported before registered."""
+    registered = dict(sides._AXIS_WORDS)
+    sides._AXIS_WORDS.clear()
+    sides._AXIS_WORDS.update({"y": "y", "x": "x"})
+    try:
+        yield
+    finally:
+        sides._AXIS_WORDS.clear()
+        sides._AXIS_WORDS.update(registered)
+
+
 def build() -> Dict[str, Any]:
     """Every answer, as the file holds it."""
+    with _own_axes():
+        return _answers()
+
+
+def _answers() -> Dict[str, Any]:
     cases = []
     for name, files, calls in _cases():
         mcp_server.RUNS.clear()
