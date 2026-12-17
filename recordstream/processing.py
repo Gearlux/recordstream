@@ -34,9 +34,11 @@ fetched, and the plan says what a run would fetch.
 import copy
 import multiprocessing
 import os
+import signal
 import time
 from collections import deque
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
+from concurrent.futures.process import BrokenProcessPool
 from contextlib import nullcontext
 from dataclasses import replace
 from multiprocessing.reduction import ForkingPickler
@@ -49,6 +51,7 @@ from typing import (
     Iterator,
     List,
     Literal,
+    Mapping,
     Optional,
     Sequence,
     Sized,
@@ -632,9 +635,11 @@ def _records_from_workers(
     warned_at = 0.0  # when the pause was last said
     kept_reserve: Optional[int] = None  # the reserve last kept: a caller may lower it while the run goes
     told_workers: Optional[Dict[str, Any]] = None  # what the host was told last of the workers
+    started: Dict[int, Any] = {}  # every worker process the pool started, kept to say how it ended (:func:`_ended`)
     next_index = 0
     try:
         while next_index < count or waiting:
+            started.update(getattr(pool, "_processes", None) or {})
             for index, future in waiting:  # every finished record's cost, as soon as it is known
                 if index not in built and future.done() and future.exception() is None:
                     built[index], cost = future.result()
@@ -670,6 +675,7 @@ def _records_from_workers(
                 waiting.append((next_index, pool.submit(_build, next_index)))
                 next_index += 1
                 running += 1
+            started.update(getattr(pool, "_processes", None) or {})  # the pool starts one as a record is handed out
             now_workers: Dict[str, Any] = {
                 "asked": workers,
                 "workers": plan.workers,
@@ -747,8 +753,32 @@ def _records_from_workers(
                     logger.info(f"Stopped as asked while paused before record {next_index}.")
                     return
                 time.sleep(_MONITOR_SECONDS)
+    except BrokenProcessPool as exc:
+        pool.shutdown(wait=True, cancel_futures=True)  # every worker ended: each says how
+        raise BrokenProcessPool(f"{exc} — {_ended(started)}") from exc
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
+
+
+def _ended(processes: Mapping[int, Any]) -> str:
+    """How each worker process ended, as its exit code says: killed by a signal (a ``SIGKILL`` no one sent is the
+    machine taking its memory back), stopped by the pool once another had died (``SIGTERM``), or exited — code 0
+    where it returned, as one whose start failed does, its error then in the run's error output."""
+    said = []
+    for pid, process in sorted(processes.items()):
+        code = process.exitcode
+        if code is None:
+            how = "still running"
+        elif code < 0:
+            try:
+                name = signal.Signals(-code).name
+            except ValueError:
+                name = "an unknown signal"
+            how = f"killed by signal {-code} ({name})"
+        else:
+            how = f"exited with code {code}"
+        said.append(f"worker {pid} {how}")
+    return "; ".join(said) if said else "no worker process had started"
 
 
 def _observed(governor: WorkerGovernor, records: List[Record], account: Account, cost: RecordCost) -> None:

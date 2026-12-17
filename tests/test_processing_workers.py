@@ -8,8 +8,10 @@ exactly as the main process would.
 
 import os
 import re
+import signal
 import time
 from concurrent.futures import Future
+from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 
@@ -60,6 +62,21 @@ class IndexedRecords:
     def __iter__(self) -> Iterator[Record]:
         for index in range(len(self)):
             yield self[index]
+
+
+class EndsItsProcess(IndexedRecords):
+    """Record ``at`` ends the process building it: killed by ``kill``, else exited with ``code``."""
+
+    def __init__(self, at: int = 0, kill: Optional[int] = None, code: int = 3) -> None:
+        super().__init__(count=4)
+        self.at, self.kill, self.code = at, kill, code
+
+    def __getitem__(self, index: int) -> Record:
+        if index == self.at:
+            if self.kill is not None:
+                os.kill(os.getpid(), self.kill)
+            os._exit(self.code)
+        return super().__getitem__(index)
 
 
 class OnlyIterable:
@@ -735,3 +752,15 @@ class TestRefusals:
         processor.workers = 0  # set after construction: the run refuses it too
         with pytest.raises(ValueError, match="^DatasetProcessor: workers must be >= 1; got 0$"):
             processor.run()
+
+
+class TestAWorkerThatEndsAbruptly:
+    """A worker process that dies breaks the pool: the error says how each worker ended, a kill told from an exit."""
+
+    def test_one_killed_is_named_with_its_signal(self) -> None:
+        with pytest.raises(BrokenProcessPool, match=r"worker \d+ killed by signal 9 \(SIGKILL\)"):
+            _run(2, source=EndsItsProcess(kill=signal.SIGKILL))
+
+    def test_one_that_exited_is_named_with_its_code(self) -> None:
+        with pytest.raises(BrokenProcessPool, match=r"terminated abruptly.* — .*worker \d+ exited with code 3"):
+            _run("auto", source=EndsItsProcess(code=3))

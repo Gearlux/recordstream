@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **A run on workers says how a worker that died ended.** When a worker process ends abruptly, the error names each
+  worker and its exit: killed by a signal (`SIGKILL` where the machine took its memory back, `SIGTERM` for the ones the
+  pool stopped after it), or exited with its code.
 - **`ClassCounts` keeps the records it left out and tells how far it is.** After a count, `left_out` holds the places
   of the records without the entry, so finding the records not labelled yet needs no second walk. `summarize(source,
   told=…)` is handed how many records were read, after each.
