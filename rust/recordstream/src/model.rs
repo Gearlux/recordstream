@@ -354,6 +354,19 @@ impl Model {
             .map(|contract| contract.sides.taken.inputs())
     }
 
+    /// Every entry a step of any level reads: what the host of a graph without a contract provides.
+    pub(crate) fn read_entries(&self) -> Vec<&str> {
+        let mut entries: Vec<&str> = Vec::new();
+        let inside = self.inside.values().flat_map(Model::read_entries);
+        let own = self.nodes.iter().flat_map(|node| &node.inputs);
+        for entry in own.map(|socket| socket.entry.as_str()).chain(inside) {
+            if !entry.is_empty() && !entries.contains(&entry) {
+                entries.push(entry);
+            }
+        }
+        entries
+    }
+
     /// The model as `tests/mcp_rust_references.py` writes it: every node, every wire, and the
     /// document's problems.
     pub fn to_json(&self) -> Json {
@@ -466,6 +479,11 @@ struct Builder {
     /// Each engine with ops, and its members in order: their entries are wired once every
     /// reference is, since a source may be one.
     streams: Vec<(String, Vec<String>)>,
+    /// The top-level lists of cards, by key, as the cards' names: what a Stream's
+    /// `ops: !ref:prepare` hands over (`wire_list`).
+    lists: IndexMap<String, Vec<String>>,
+    /// Per node whose op declares some, the outcomes it raises and the one it hangs off.
+    outcomes: HashMap<String, (Vec<String>, String)>,
     /// The flow's result step and the steps its record came through, the nearest first.
     result: Option<(String, Vec<String>)>,
     /// What this level's node names start with: `prep/` inside the subgraph `prep`.
@@ -515,6 +533,18 @@ impl Builder {
                                     let marker = read(marker);
                                     self.add_marker(&format!("{key}[{index}]"), &marker, false);
                                 }
+                            }
+                            let cards: Option<Vec<String>> = items
+                                .iter()
+                                .enumerate()
+                                .map(|(index, item)| match item {
+                                    confluid::Value::Target(_) => Some(format!("{key}[{index}]")),
+                                    confluid::Value::Reference(one) => Some(one.path.clone()),
+                                    _ => None,
+                                })
+                                .collect();
+                            if let Some(cards) = cards {
+                                self.lists.insert(key, cards);
                             }
                         }
                         _ => {}
@@ -711,7 +741,7 @@ impl Builder {
         };
         let inside = steps.map(|steps| {
             let consumes = match &built {
-                Some(Ok((consumes, _))) => consumes.clone(),
+                Some(Ok(built)) => built.consumes.clone(),
                 _ => Entries::new(),
             };
             self.derive_inside(name, &steps, &kwargs, &consumes)
@@ -719,17 +749,29 @@ impl Builder {
         let reported_inside = inside
             .as_ref()
             .is_some_and(|inside| !inside.problems.is_empty());
-        let (consumes, produces) = match &built {
-            Some(Ok((consumes, produces))) => (consumes.clone(), produces.clone()),
+        let built = match built {
+            Some(Ok(built)) => built,
             Some(Err(refused)) => {
                 // a refusal for a problem the inside reports names nothing new
                 if !reported_inside {
                     self.problem(format!("{name}: {refused}"));
                 }
-                (Entries::new(), Entries::new())
+                Declares::default()
             }
-            None => (Entries::new(), Entries::new()),
+            None => Declares::default(),
         };
+        let (consumes, produces) = (built.consumes, built.produces);
+        // an outcome a step INSIDE hangs off is the inside's business: its output is left off the
+        // card, and `gate_wires` puts it back where a step outside hangs off it too
+        let answered: Vec<String> = inside.iter().flat_map(gated_on).collect();
+        let raises: Vec<Socket> = built
+            .flags
+            .iter()
+            .filter(|flag| !answered.contains(flag))
+            .map(|flag| outcome(flag))
+            .collect();
+        self.outcomes
+            .insert(name.to_owned(), (built.flags, built.requires));
         if let Some(inside) = inside {
             self.model.problems.extend(inside.problems.iter().cloned());
             self.model.inside.insert(name.to_owned(), inside);
@@ -756,6 +798,7 @@ impl Builder {
                             .map(|(key, type_)| Socket::new(key, &entry_type(type_)).entry(key)),
                     )
                     .chain(outputs)
+                    .chain(raises)
                     .collect();
             }
             "source" => {
@@ -1140,6 +1183,13 @@ impl Builder {
             };
             let known = names.contains(&wanted);
             let value = self.value_of(&wanted).is_some();
+            if let Some(cards) = self.lists.get(&wanted) {
+                if kind == "ref" && !known && cards.iter().all(|card| names.contains(card)) {
+                    let cards = cards.clone();
+                    self.wire_list(&target, &socket, &cards);
+                    continue;
+                }
+            }
             if !known && value {
                 let declared = target_node.input(&socket);
                 if declared.map_or(true, |declared| declared.type_ == ANY) {
@@ -1163,6 +1213,40 @@ impl Builder {
         }
     }
 
+    /// `<socket>: !ref:<key>` of a top-level list of `cards`: one input per card, as a list written
+    /// in place is drawn (`wire_list`). A Stream's `ops` read so are its steps — chained, their
+    /// entries wired — and several Streams may share them: the cards are drawn once.
+    fn wire_list(&mut self, target: &str, socket: &str, cards: &[String]) {
+        let Some(node) = self.model.node_mut(target) else {
+            return;
+        };
+        let first = format!("{socket}[0]");
+        let at = node
+            .inputs
+            .iter()
+            .position(|input| input.name == socket || input.name == first);
+        let slot = match at {
+            Some(at) => node.inputs.remove(at),
+            None => Socket::new(socket, ANY),
+        };
+        let place = at.unwrap_or(node.inputs.len());
+        let sockets = (0..cards.len()).map(|index| Socket {
+            name: format!("{socket}[{index}]"),
+            ..slot.clone()
+        });
+        node.inputs.splice(place..place, sockets);
+        let steps = node.kind == "engine" && (socket == "ops" || socket == "transforms");
+        for (index, card) in cards.iter().enumerate() {
+            self.wire_into(card, target, &format!("{socket}[{index}]"), "list");
+        }
+        if steps {
+            if !self.streams.iter().any(|(_, members)| members == cards) {
+                self.chain(cards);
+            }
+            self.streams.push((target.to_owned(), cards.to_vec()));
+        }
+    }
+
     /// A stream's ops: a record chain in list order (`chain`).
     fn chain(&mut self, members: &[String]) {
         for pair in members.windows(2) {
@@ -1181,6 +1265,53 @@ impl Builder {
                 };
                 let before: Vec<String> = cards[..at].iter().rev().cloned().collect();
                 self.entry_wires(name, &before, false);
+            }
+        }
+        // steps two streams share are walked once per stream: a wire between two of them, and a
+        // refusal, is one
+        let mut wires: Vec<Wire> = Vec::new();
+        for wire in std::mem::take(&mut self.model.wires) {
+            if !wires.contains(&wire) {
+                wires.push(wire);
+            }
+        }
+        self.model.wires = wires;
+        let mut seen = Vec::new();
+        self.model.problems.retain(|problem| {
+            let fresh = !seen.contains(problem);
+            if fresh {
+                seen.push(problem.clone());
+            }
+            fresh
+        });
+    }
+
+    /// The wires of the outcomes (`gate_wires`): a step that hangs off one (`requires`) is wired
+    /// from that output of the EARLIER step that raises it; one no step raises is the chain
+    /// check's to refuse.
+    fn gate_wires(&mut self, steps: &[Step]) {
+        let mut raised: HashMap<String, String> = HashMap::new();
+        for step in steps {
+            let (flags, requires) = self.outcomes.get(&step.name).cloned().unwrap_or_default();
+            if let Some(producer) = raised.get(&requires) {
+                let out = outcome(&requires);
+                if let Some(node) = self.model.node_mut(producer) {
+                    if node.output(&requires).is_none() {
+                        node.outputs.push(out.clone()); // a subgraph's, its inside reads it as well
+                    }
+                }
+                let producer = producer.clone();
+                self.wire(
+                    &producer,
+                    &out,
+                    &step.name,
+                    "record",
+                    "gate",
+                    &[RECORD.to_owned()],
+                );
+            }
+            for flag in flags {
+                raised.entry(flag).or_insert_with(|| step.name.clone());
             }
         }
     }
@@ -1349,6 +1480,7 @@ impl Builder {
             });
             previous = Some(name);
         }
+        self.gate_wires(&steps);
         let mut lineage: HashMap<String, Vec<String>> = HashMap::new();
         for step in &steps {
             let mut reaching: Vec<String> = Vec::new();
@@ -1896,21 +2028,56 @@ fn describe_gives(node: &mut ModelNode, given: &Given) {
     }
 }
 
+/// What a built op declares of the record: the entries it reads and writes, the outcomes it
+/// raises and the one it hangs off. A source declares what it writes.
+#[derive(Default)]
+struct Declares {
+    consumes: Entries,
+    produces: Entries,
+    flags: Vec<String>,
+    requires: String,
+}
+
+impl Declares {
+    fn of(op: &dyn Op) -> Self {
+        Self {
+            consumes: op.consumes().unwrap_or_default(),
+            produces: op.produces().unwrap_or_default(),
+            flags: op.flags(),
+            requires: op.requires(),
+        }
+    }
+}
+
+/// The output of an outcome a step raises: what a step that requires it hangs off (`_outcome`).
+fn outcome(flag: &str) -> Socket {
+    Socket::new(flag, RECORD)
+}
+
+/// The outcomes a step of `level`, or of a subgraph in it, hangs off.
+fn gated_on(level: &Model) -> Vec<String> {
+    let gates = level.wires.iter().filter(|wire| wire.kind == "gate");
+    gates
+        .map(|wire| wire.source_socket.clone())
+        .chain(level.inside.values().flat_map(gated_on))
+        .collect()
+}
+
 /// The record entries an op or a source built from its own parameters declares (`_build`):
 /// what it consumes and what it produces.
 /// A subgraph's derived `consumes` and `produces`: built, its inside parsed, as the engine
 /// reads them; its refusal in the engine's words.
-fn build_subgraph(marker: &TargetMarker) -> Result<(Entries, Entries), String> {
+fn build_subgraph(marker: &TargetMarker) -> Result<Declares, String> {
     let built = flow_value(
         &confluid::Value::Target(std::sync::Arc::new(std::sync::RwLock::new(marker.clone()))),
         true,
     )
     .map_err(|error| error.to_string())?;
     let confluid::Value::Object(object) = built else {
-        return Ok((Entries::new(), Entries::new()));
+        return Ok(Declares::default());
     };
     let Some(subgraph) = Subgraph::of(&object) else {
-        return Ok((Entries::new(), Entries::new()));
+        return Ok(Declares::default());
     };
     let mut subgraph = subgraph
         .write()
@@ -1918,16 +2085,13 @@ fn build_subgraph(marker: &TargetMarker) -> Result<(Entries, Entries), String> {
     subgraph
         .ensure()
         .map_err(|refused| refused.error.to_string())?;
-    Ok((
-        subgraph.consumes().unwrap_or_default(),
-        subgraph.produces().unwrap_or_default(),
-    ))
+    Ok(Declares::of(&*subgraph))
 }
 
 fn build(
     marker: &TargetMarker,
     kwargs: &IndexMap<String, confluid::Value>,
-) -> Result<(Entries, Entries), String> {
+) -> Result<Declares, String> {
     let loc = marker.yaml_loc.clone();
     let mut standalone = marker.clone();
     standalone.kwargs = kwargs.clone();
@@ -1937,20 +2101,20 @@ fn build(
     )
     .map_err(|error| error.to_string())?;
     let confluid::Value::Object(object) = built else {
-        return Ok((Entries::new(), Entries::new()));
+        return Ok(Declares::default());
     };
     if let Ok(op) = SharedTrait::<dyn Op>::from_object(object.clone(), loc.as_ref()) {
         let op = op.read().unwrap_or_else(|poisoned| poisoned.into_inner());
-        return Ok((
-            op.consumes().unwrap_or_default(),
-            op.produces().unwrap_or_default(),
-        ));
+        return Ok(Declares::of(&*op));
     }
     if let Ok(source) = SharedTrait::<dyn Source>::from_object(object, loc.as_ref()) {
         let source = source
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        return Ok((Entries::new(), source.produces().unwrap_or_default()));
+        return Ok(Declares {
+            produces: source.produces().unwrap_or_default(),
+            ..Declares::default()
+        });
     }
-    Ok((Entries::new(), Entries::new()))
+    Ok(Declares::default())
 }

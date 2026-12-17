@@ -46,6 +46,8 @@ RUST_TOOLS = (
     "move_member",
     "rename_node",
 )
+#: The edits of several things at once: a program's (``recordstream::session`` in Rust), no tool of the server's.
+GRAPH_EDITS = ("move_members", "remove_steps", "set_settings")
 FOLDER = "{folder}"
 #: The address in an object's default ``repr``.
 ADDRESS = re.compile(r" object at 0x[0-9a-f]+>")
@@ -188,6 +190,46 @@ class Total:
     def __init__(self, source: Mandatory[Any] = None, start: int = 0) -> None:
         self.source = source
         self.start = start
+
+
+@configurable(category="op")
+class Grade:
+    """Say whether the number is high or low.
+
+    Args:
+        limit: The least high number.
+    """
+
+    __module__ = "twins"
+    flags = ("high", "low")
+
+    def __init__(self, limit: float = 5.0) -> None:
+        self.limit = limit
+
+    def __call__(self, record: Record) -> Record:
+        high = record["number"] >= self.limit
+        return {**record, "high": high, "low": not high}
+
+
+@configurable(category="op")
+class When:
+    """Add to the number where an outcome fired.
+
+    Args:
+        requires: The outcome; blank adds always.
+        amount: What is added.
+    """
+
+    __module__ = "twins"
+
+    def __init__(self, requires: str = "", amount: float = 1.0) -> None:
+        self.requires = requires
+        self.amount = amount
+
+    def __call__(self, record: Record) -> Record:
+        if self.requires and not record.get(self.requires):
+            return record
+        return {**record, "number": record["number"] + self.amount}
 
 
 NUMBERS = """\
@@ -492,6 +534,44 @@ stream: !class:recordstream.core.stream.Stream
         double: !class:twins.Times {}
       result: double
 """
+#: A list of steps at the top of the document, read by two streams: the steps are drawn once.
+SHARED = """\
+prepare:
+  - !class:twins.Label {}
+  # reads what the one before writes
+  - !class:twins.Needs {}
+train: !class:recordstream.core.stream.Stream
+  source: !class:twins.Count {stop: 2}
+  ops: !ref:prepare
+val: !class:recordstream.core.stream.Stream
+  source: !class:twins.Count {stop: 1}
+  ops: !ref:prepare
+"""
+#: A step that raises two outcomes, and one hanging off each.
+GATED = """\
+flow:
+  grade:
+    op: !class:twins.Grade {}
+  up:
+    op: !class:twins.When {requires: high, amount: 10.0}
+  down:
+    op: !class:twins.When {requires: low, amount: -10.0}
+    from: grade
+  join:
+    from: up
+    merge_from: [down]
+"""
+#: A subgraph whose own step is gated on an outcome raised inside it, and a step outside gated on the other.
+GATED_SUBGRAPH = """\
+flow:
+  rule:
+    op: !class:recordstream.flow.subgraph.Subgraph
+      steps:
+        grade: !class:twins.Grade {}
+        up: !class:twins.When {requires: high}
+  down:
+    op: !class:twins.When {requires: low}
+"""
 #: The documents whose model is kept, by name: the cases' graphs, and one for each problem a model finds.
 MODELS = {
     "numbers": NUMBERS,
@@ -526,6 +606,12 @@ MODELS = {
     "two_contracts": DELIVERING + "second: !class:recordstream.ops.contract.GraphContract {gives: {dataset: {}}}\n",
     "subgraphed": SUBGRAPHED,
     "streamed_subgraph": STREAMED_SUBGRAPH,
+    "shared": SHARED,
+    "gated": GATED,
+    "gated_twice_inside": GATED_SUBGRAPH.replace("{requires: low}", "{requires: high}"),
+    "gated_subgraph": GATED_SUBGRAPH,
+    "gated_in_a_stream": "stream: !class:recordstream.core.stream.Stream\n  ops:\n    - !class:twins.Grade {}\n"
+    "    - !class:twins.When {requires: high}\n",
     "subgraph_needs": "flow:\n  prep:\n    op: !class:recordstream.flow.subgraph.Subgraph\n      steps:\n"
     "        seen: !class:twins.Needs {}\noutputs: prep\n",
     "subgraph_no_result": "flow:\n  prep:\n    op: !class:recordstream.flow.subgraph.Subgraph\n      steps:\n"
@@ -566,8 +652,35 @@ def _step(graph: str, after: str, class_path: str, params: Optional[Dict[str, An
     return found
 
 
+#: Seven steps in a row: several of them are removed together.
+ROW = """\
+flow:
+  a: !class:twins.Times {}
+  b: !class:twins.Plus {}
+  # about c
+  c: !class:twins.Plus {amount: 2.0}
+  d:
+    op: !class:twins.Plus {amount: 3.0}
+    from: b
+"""
+#: Two settings, set together.
+SETTINGS = """\
+flow:
+  first:
+    op: !class:twins.Times {}
+  then:
+    op: !class:twins.Plus {}
+app:
+  inputs:
+    - [Times, factor]
+    - [Plus, amount]
+"""
+
+
 def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
     """Each case: its name, the files written into the empty folder, the calls made there."""
+    shared, gated, moved = f"{FOLDER}/shared.yaml", f"{FOLDER}/gated.yaml", f"{FOLDER}/moved.yaml"
+    row, settings = f"{FOLDER}/row.yaml", f"{FOLDER}/settings.yaml"
     numbers = f"{FOLDER}/numbers.yaml"
     branches = f"{FOLDER}/branches.yaml"
     described = f"{FOLDER}/described.yaml"
@@ -577,6 +690,82 @@ def _cases() -> List[Tuple[str, Dict[str, str], List[Call]]]:
     wiring = f"{FOLDER}/wiring.yaml"
     subgraphed = f"{FOLDER}/subgraphed.yaml"
     return [
+        (
+            "shared_list",
+            {"shared.yaml": SHARED, "alone.yaml": SHARED.split("val:")[0]},
+            [
+                ("describe_graph", {"graph": shared}),
+                ("set_param", {"graph": shared, "node": "prepare[0]", "param": "text", "value": "y"}),
+                ("move_member", {"graph": shared, "node": "prepare[1]", "index": 0}),
+                ("remove_step", {"graph": shared, "name": "val"}),
+                ("run_graph", {"graph": f"{FOLDER}/alone.yaml", "record": {"number": 1.0}}),
+            ],
+        ),
+        (
+            "gated",
+            {
+                "gated.yaml": GATED,
+                "late.yaml": GATED.replace("from: up", "from: late").replace(
+                    "  up:\n", "  late:\n    op: !class:twins.When {requires: nothing}\n  up:\n"
+                ),
+                "twice.yaml": GATED.replace("  up:\n", "  again:\n    op: !class:twins.Grade {}\n  up:\n"),
+                "subgraph.yaml": GATED_SUBGRAPH,
+            },
+            [
+                ("run_graph", {"graph": gated, "record": {"number": 7.0}}),
+                ("run_graph", {"graph": f"{FOLDER}/late.yaml", "record": {"number": 7.0}}),
+                ("run_graph", {"graph": f"{FOLDER}/twice.yaml", "record": {"number": 7.0}}),
+                ("run_graph", {"graph": f"{FOLDER}/subgraph.yaml", "record": {"number": 7.0}}),
+                ("set_param", {"graph": gated, "node": "up", "param": "requires", "value": "hihg"}),
+                ("set_param", {"graph": gated, "node": "up", "param": "requires", "value": "low"}),
+                ("remove_step", {"graph": gated, "name": "grade"}),
+            ],
+        ),
+        (
+            "move_members",
+            {"moved.yaml": MOVED, "two.yaml": TWO_STREAMS},
+            [
+                ("move_members", {"graph": moved, "names": ["stream.ops[2]", "stream.ops[1]"], "index": 0}),
+                ("move_members", {"graph": moved, "names": ["stream.ops[0]", "stream.ops[2]"], "index": 1}),
+                ("move_members", {"graph": moved, "names": ["stream.ops[1]", "stream.ops[2]"], "index": 1}),
+                ("move_members", {"graph": moved, "names": ["stream.ops[1]", "stream.ops[2]"], "index": 2}),
+                ("move_members", {"graph": moved, "names": ["stream.ops[1]", "stream.ops[7]"], "index": 0}),
+                ("move_members", {"graph": moved, "names": ["counting"], "index": 0}),
+                ("move_members", {"graph": moved, "names": [], "index": 0}),
+                (
+                    "move_members",
+                    {"graph": f"{FOLDER}/two.yaml", "names": ["stream.ops[0]", "other.ops[0]"], "index": 0},
+                ),
+            ],
+        ),
+        (
+            "remove_steps",
+            {"row.yaml": ROW, "moved.yaml": MOVED, "wiring.yaml": WIRING},
+            [
+                ("remove_steps", {"graph": row, "names": ["d", "nowhere"]}),
+                ("remove_steps", {"graph": row, "names": ["a", "b", "c", "d"]}),
+                ("remove_steps", {"graph": row, "names": []}),
+                ("remove_steps", {"graph": row, "names": ["b", "d", "b"]}),
+                ("remove_steps", {"graph": moved, "names": ["stream.ops[0]", "stream.ops[2]"]}),
+                ("remove_steps", {"graph": wiring, "names": ["total", "other"]}),
+            ],
+        ),
+        (
+            "set_settings",
+            {"settings.yaml": SETTINGS, "settings.settings.yaml": "# kept\nflow.first.op.factor: 5.0\n"},
+            [
+                (
+                    "set_settings",
+                    {"graph": settings, "values": {"flow.then.op.amount": 4.0, "flow.first.op.factor": 3.0}},
+                ),
+                (
+                    "set_settings",
+                    {"graph": settings, "values": {"flow.first.op.factor": 1.0, "flow.then.op.amout": 4.0}},
+                ),
+                ("set_settings", {"graph": settings, "values": {"flow.then.op.amount": 6.0}}),
+                ("set_settings", {"graph": settings, "values": {}}),
+            ],
+        ),
         (
             "describe",
             {"described.yaml": DESCRIBED, "described.settings.yaml": "flow.first.op.factor: 3.0\namount: 0.5\n"},
@@ -1073,7 +1262,23 @@ def _out(value: Any, folder: str) -> Any:  # value: a tool's answer
     return value
 
 
+def _edit(tool: str, graph: str, **arguments: Any) -> Dict[str, Any]:
+    """The edits of a ``Graph`` the server has no tool for — several nodes or settings at once — answered as a tool's:
+    the nodes' new names where the edit gives them, the files written, or the refusal."""
+    try:
+        held = Graph.open(Path(graph))
+        moved = getattr(held, tool)(*arguments.values())
+        answer = {"files": [str(file) for file in held.write()]}
+        return {"nodes": moved, **answer} if isinstance(moved, list) else answer
+    except KeyError as exc:
+        return {"error": str(exc.args[0])}
+    except Exception as exc:
+        return {"error": str(exc)}
+
+
 def _call(tool: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+    if tool in GRAPH_EDITS:
+        return _edit(tool, **arguments)
     answer = asyncio.run(mcp_server.server.call_tool(tool, arguments))
     assert isinstance(answer, CallToolResult) and answer.is_error is False, answer
     assert answer.structured_content is not None

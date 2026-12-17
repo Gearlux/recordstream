@@ -51,6 +51,19 @@ pub trait Op: Send + Sync {
     fn produces(&self) -> Option<Entries> {
         None
     }
+
+    /// The outcomes the op raises (Python's `flags`): record entries it writes as booleans, one of
+    /// which a later op may hang off ([`Op::requires`]).
+    fn flags(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// The outcome the op runs on (Python's `requires`): empty for an op that always runs. The op
+    /// reads the entry itself; a trace checks, before the first record, that an earlier step
+    /// raises it.
+    fn requires(&self) -> String {
+        String::new()
+    }
 }
 
 impl<F> Op for F

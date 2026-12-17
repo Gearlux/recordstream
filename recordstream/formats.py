@@ -20,18 +20,32 @@ is self-describing simply matches and reads it standalone.
 
 Beyond reading, a format MAY implement optional parts, each a protocol of its own that a
 caller asks with ``isinstance``: :class:`ScansFiles` (the metadata alone, no payload),
-:class:`WritesFiles` (a whole record as new files) and :class:`WritesAnnotations` (edited
-annotations back into the file a record was read from).
+:class:`WritesFiles` (a whole record as new files), :class:`WritesAnnotations` (edited
+annotations back into the file a record was read from) and :class:`NamesEntries` (which entries
+its records hold, said before a file is read).
 """
 
 import re
 from importlib import metadata
 from pathlib import Path
-from typing import Any, Collection, Iterable, List, Optional, Protocol, Sequence, Tuple, runtime_checkable
+from typing import (
+    Any,
+    Collection,
+    Dict,
+    Iterable,
+    List,
+    Mapping,
+    Optional,
+    Protocol,
+    Sequence,
+    Tuple,
+    runtime_checkable,
+)
 
 from loggair import get_logger
 
 from recordstream.items import Record
+from recordstream.matching import ANY_TYPE
 
 logger = get_logger(__name__)
 
@@ -134,6 +148,17 @@ class WritesAnnotations(Protocol):
         ...
 
 
+@runtime_checkable
+class NamesEntries(Protocol):
+    """A format that says which entries its records hold before a file is read, so a graph can be drawn and checked.
+
+    ``entries`` is ``{entry: item type's name}`` (``{"signal": "Signal"}``): the entries a later step may look for. One
+    file may lack an entry named here (a recording without annotations) and hold others beside it.
+    """
+
+    entries: Mapping[str, str]
+
+
 _FORMATS: Optional[Tuple[FileFormat, ...]] = None
 
 
@@ -171,6 +196,22 @@ def file_formats() -> Tuple[FileFormat, ...]:
             logger.warning("File-format entry point {!r} failed to load: {}", entry.name, exc)
     _FORMATS = tuple(found)
     return _FORMATS
+
+
+def named_entries(formats: Optional[Sequence[FileFormat]] = None) -> Dict[str, str]:
+    """``{entry: type name}`` of what the records of ``formats`` hold, as each format says it (:class:`NamesEntries`).
+
+    An entry two formats give another type is there with the type unknown. A format that names nothing adds nothing.
+
+    Args:
+        formats: The formats asked, in order; ``None`` = the installed registry.
+    """
+    named: Dict[str, str] = {}
+    for fmt in file_formats() if formats is None else formats:
+        if isinstance(fmt, NamesEntries):
+            for entry, kind in fmt.entries.items():
+                named[entry] = kind if named.get(entry, kind) == kind else ANY_TYPE
+    return named
 
 
 def scan_file(path: Path, formats: Optional[Sequence[FileFormat]] = None) -> Optional[Record]:
@@ -353,6 +394,7 @@ __all__ = [
     "FORMAT_GROUP",
     "STAND_IN",
     "FileFormat",
+    "NamesEntries",
     "ScansFiles",
     "StandIn",
     "WritesAnnotations",
@@ -360,6 +402,7 @@ __all__ = [
     "answers",
     "bare_name",
     "file_formats",
+    "named_entries",
     "scan_answered",
     "scan_file",
     "sibling",

@@ -227,6 +227,24 @@ impl Subgraph {
         }
         Some((consumes, produces))
     }
+
+    /// Per inner step with an op, the outcomes it raises and the one it hangs off, with whether its
+    /// record reaches the subgraph's result.
+    fn outcomes(&self) -> Vec<(Vec<String>, String, bool)> {
+        let Some(parsed) = &self.parsed else {
+            return Vec::new();
+        };
+        let flow = &parsed.flow;
+        let output = flow.outputs();
+        let mut returned = flow.lineages().swap_remove(output);
+        returned.push(output);
+        (0..parsed.built.len())
+            .filter_map(|index| {
+                let op = flow.op(index)?;
+                Some((op.flags(), op.requires(), returned.contains(&index)))
+            })
+            .collect()
+    }
 }
 
 impl Op for Subgraph {
@@ -257,6 +275,20 @@ impl Op for Subgraph {
 
     fn produces(&self) -> Option<Entries> {
         self.boundary().map(|(_, produces)| produces)
+    }
+
+    /// The outcomes the steps on the result's lineage raise, so a step after the subgraph may hang
+    /// off one; a sibling branch's never come back.
+    fn flags(&self) -> Vec<String> {
+        let mut raised: Vec<String> = Vec::new();
+        for (flags, _, returned) in self.outcomes() {
+            for flag in flags {
+                if returned && !raised.contains(&flag) {
+                    raised.push(flag);
+                }
+            }
+        }
+        raised
     }
 }
 

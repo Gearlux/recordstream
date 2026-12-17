@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Tuple
 import pytest
 
 from recordstream.ops import ReadFile
+from recordstream.ops.contract import match_entries
 
 
 class _Fake:
@@ -35,6 +36,18 @@ class _Fake:
     def read(self, path: Path, *, mmap: bool = True) -> Dict[str, Any]:
         self.read_calls.append((path, mmap))
         return {"decoded_by": self.name}
+
+
+class TestWhatTheStepsAfterItFind:
+    def test_the_entries_its_formats_name_are_its_writes(self) -> None:
+        naming, silent = _Fake("naming"), _Fake("silent")
+        naming.entries = {"image": "Image", "target": "Boxes"}  # type: ignore[attr-defined]
+        assert match_entries(ReadFile(formats=[silent, naming]), {}).writes == {"image": "Image", "target": "Boxes"}
+        assert match_entries(ReadFile(formats=[silent]), {}).writes == {}
+
+    def test_it_declares_no_produces(self) -> None:
+        """A file decides what its record holds: a reader of ``produces`` must not count on an entry of it."""
+        assert not hasattr(ReadFile(), "produces")
 
 
 class TestDispatch:

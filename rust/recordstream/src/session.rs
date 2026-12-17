@@ -335,6 +335,29 @@ pub fn move_member(graph: &Path, node: &str, index: i64) -> Result<Json, Error> 
     Ok(json!({"node": moved, "files": files(&written)}))
 }
 
+/// Move several members of ONE op list together and write it: in their list order and side by side,
+/// the first of them at place `index` of the list they make. Answers `{nodes, files}`: their new
+/// names, and no file when they stay where they are.
+pub fn move_members(graph: &Path, nodes: &[&str], index: i64) -> Result<Json, Error> {
+    document::refuse_inside(graph, nodes)?;
+    let (moved, written) = wiring::move_members(graph, nodes, index)?;
+    Ok(json!({"nodes": moved, "files": files(&written)}))
+}
+
+/// Remove several nodes as one edit — all of them, or none when one is refused — and write it.
+/// Answers `{files}`.
+pub fn remove_steps(graph: &Path, names: &[&str]) -> Result<Json, Error> {
+    let written = document::remove_steps(graph, names)?;
+    Ok(json!({"files": files(&written)}))
+}
+
+/// Set several settings of the graph, each by its key, as one edit: the graph is checked once with
+/// all of them, so two that hold only together can be set. Answers `{files}`.
+pub fn set_settings(graph: &Path, values: &[(&str, Value)]) -> Result<Json, Error> {
+    let written = document::set_settings(graph, values)?;
+    Ok(json!({"files": files(&written)}))
+}
+
 /// Rename the step `old` to `new` and write it; every step reference and output that names it
 /// follows. Refused while a line of the settings file names the old step. Answers
 /// `{node, files}`.

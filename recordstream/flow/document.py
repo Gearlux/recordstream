@@ -1374,6 +1374,9 @@ class _Builder:
         self.model = Model()
         self.instances: Dict[str, Any] = {}
         self.declarations: Dict[str, _Declaration] = {}
+        #: The ops not built yet because a setting holds another card, each with its marker and settings
+        #: (:meth:`build_from_cards`).
+        self.unbuilt: Dict[str, Tuple[Target, Dict[str, Any]]] = {}
         self.seen: Dict[int, str] = {}
         self.pending: List[_Pending] = [] if pending is None else pending
         self.refused: Set[Tuple[str, str]] = set()
@@ -1596,6 +1599,8 @@ class _Builder:
         self.model.nodes.append(node)
         self.instances[name] = described.instance
         self.declarations[name] = described.declaration
+        if kind == "op" and described.instance is None and not described.error and hasattr(cls, "match_entries"):
+            self.unbuilt[name] = (marker, {**kwargs, **{param: self.value_of(key) for param, key in read.items()}})
         if described.error and kind != "subgraph":  # a subgraph's refusal waits for its inside (add_inside)
             self.problem(f"{name}: {described.error}", loc)
         if kind == "contract":
@@ -2131,6 +2136,36 @@ class _Builder:
         op = self.instances.get(name)
         return self.model.node(name).kind == "op" and callable(getattr(op, "match_entries", None))
 
+    def build_from_cards(self, name: str) -> None:
+        """Build the op ``name`` that answers by ``match_entries`` and whose settings hold other cards (a ``ReadFile``'s
+        formats) out of what those cards built to, so it can be asked. It stays unbuilt while one of them is."""
+        waiting = self.unbuilt.pop(name, None)
+        if waiting is None:
+            return
+        marker, kwargs = waiting
+        try:
+            settings = {param: self.built_value(f"{name}.{param}", value) for param, value in kwargs.items()}
+        except LookupError:
+            return
+        self.instances[name], refusal = _build(marker, settings)
+        if refusal:
+            self.problem(f"{name}: {refusal}", self.model.node(name).loc)
+
+    def built_value(self, place: str, value: Any) -> Any:  # a document value of any shape
+        """``value``, written at ``place`` (``stream.ops[0].formats[1]``), with each card in it as the object that card
+        built to; ``LookupError`` where a card built to nothing."""
+        if isinstance(value, Fluid):
+            card = str(value.target) if isinstance(value, Reference) else place
+            built = self.instances.get(card)
+            if built is None:
+                raise LookupError(card)
+            return built
+        if isinstance(value, (list, tuple)):
+            return [self.built_value(f"{place}[{index}]", item) for index, item in enumerate(value)]
+        if isinstance(value, dict):
+            return {key: self.built_value(f"{place}.{key}", item) for key, item in value.items()}
+        return value
+
     def picked_entries(self, node: Node, there: Mapping[str, SocketType]) -> None:
         """The entries an op picks out of the ones ``there`` and its settings do not name — every ``Regions`` of the
         record — as an input and an output of its card, so the card shows what it works on in this graph."""
@@ -2142,7 +2177,7 @@ class _Builder:
         node.inputs += [
             Socket(entry, there[entry], entry=entry) for entry in match.reads.values() if entry not in shown
         ]
-        if not match.writes:
+        if not match.writes and hasattr(op, "consumes"):  # one that says nothing of what it reads finds none by type
             kinds = ", ".join(str(getattr(kind, "__name__", kind)) for kind in getattr(op, "handles", None) or ())
             node.note = (
                 f"{type(op).__name__} takes the entries it finds in the record by their type ({kinds}), and no step "
@@ -2169,6 +2204,7 @@ class _Builder:
         """Who produced what ``name`` reads: the nearest node in its record lineage with that entry — the entry of the
         socket's name, or the one the op finds by its type."""
         node = self.model.node(name)
+        self.build_from_cards(name)
         if not any(socket.entry for socket in node.inputs) and not self.picks_entries(name):
             return
         names = self.model.names()  # a ``from:`` naming no step is in the lineage, and no node

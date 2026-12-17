@@ -301,7 +301,8 @@ Each is a record of `docs/architecture.md`, by number.
 - `scan_file` never falls back to `read`, and a format that cannot answer cheaply does not implement `scan` (§17,
   `tests/test_formats.py::TestScanningAFileWithoutDecodingIt`).
 - **A format is ONE object; what it may do beyond reading is a declared protocol (§74):** `ScansFiles`, `WritesFiles`
-  (`write` + `written_last`), `WritesAnnotations`, each asked with `isinstance`, never a method found by `getattr`;
+  (`write` + `written_last`), `WritesAnnotations`, `NamesEntries` (`entries`, read by `ReadFile.match_entries`, which
+  declares no `produces`), each asked with `isinstance`, never a method found by `getattr`;
   `scan_stands_in` stays an optional attribute outside `ScansFiles`
   (`tests/test_formats.py::TestTheOptionalPartsAreDeclared`).
 

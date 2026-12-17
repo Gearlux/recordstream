@@ -7,6 +7,15 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **A file format says which entries its records hold.** `entries = {"signal": "Signal"}` on a format
+  (`formats.NamesEntries`): a graph that starts with `ReadFile` shows them as outputs and wires them to the steps that
+  read them ([docs/sources.md](docs/sources.md#what-else-a-format-may-do)).
+- **The Rust crate draws a shared list of steps and an op's outcomes.** `ops: !ref:prepare` wires the list's steps into
+  each Stream that reads it. An op names the outcomes it raises with `Op::flags` and the one it runs on with
+  `Op::requires`; the check before a run refuses one that no earlier step raises
+  ([docs/rust.md](docs/rust.md)).
+- **The Rust crate makes several edits as one:** `session::move_members`, `session::remove_steps` and
+  `session::set_settings`, all of them or none.
 - **A package can draw values of its own.** Subclass `recordstream.draws.SampledDraw` and write `sample(root, current,
   rng)`: it stands in any list of draws, and the generator judges each value as it does a `Uniform`'s.
 - **A graph says what it takes and what it gives.** A `GraphContract` is written as two blocks: `takes` (a dataset, a

@@ -12,12 +12,13 @@ formats — the alternative, passing it through, was measured to produce a broke
 """
 
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import Mapping, Optional, Sequence
 
 from confluid import configurable
 
-from recordstream.formats import FORMAT_GROUP, FileFormat, file_formats
+from recordstream.formats import FORMAT_GROUP, FileFormat, file_formats, named_entries
 from recordstream.items import Record
+from recordstream.matching import EntryMatch
 
 
 @configurable(category="op", group="formats")
@@ -46,6 +47,11 @@ class ReadFile:
     @property
     def _formats(self) -> Sequence[FileFormat]:
         return file_formats() if self.formats is None else self.formats
+
+    def match_entries(self, available: Mapping[str, str]) -> EntryMatch:
+        """The entries its formats say their records hold (:func:`~recordstream.formats.named_entries`), for the steps
+        after it. They are no ``produces``: a file decides what its record holds, and one may hold more or lack one."""
+        return EntryMatch({}, {}, writes=named_entries(self.formats))
 
     def __call__(self, record: Record) -> Optional[Record]:
         value = record.get(self.field)

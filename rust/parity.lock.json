@@ -104,10 +104,10 @@
       }
     },
     "recordstream/src/document.rs": {
-      "commit": "526a0571307d15ea11cc680f1208cb1153010980",
+      "commit": "c4b0759efe965b1bf04d1c1bb8438089e3e9fd9b",
       "python": {
         "recordstream.flow.document:Graph": {
-          "code": "495a5fdf9a678864",
+          "code": "bd7c56efef6ebb9e",
           "file": "recordstream/flow/document.py",
           "surface": {
             "recordstream.flow.document:Graph": "class Graph",
@@ -142,16 +142,18 @@
             "recordstream.flow.document:Graph.set_param": "(self, node: str, param: str, value: Any) -> None",
             "recordstream.flow.document:Graph.set_settings": "(self, values: Mapping[str, Any]) -> bool",
             "recordstream.flow.document:Graph.set_slot": "@_structural (self, node: str, slot: str, class_path: str, params: Dict[str, Any]) -> str",
+            "recordstream.flow.document:Graph.setting_values": "(self) -> Dict[str, Any]",
             "recordstream.flow.document:Graph.settings_path": "@property (self) -> Path",
             "recordstream.flow.document:Graph.template_text": "(self, nodes: Sequence[str]) -> str",
             "recordstream.flow.document:Graph.text": "@property (self) -> str",
+            "recordstream.flow.document:Graph.top_setting": "(self, key: str) -> Row",
             "recordstream.flow.document:Graph.under": "(self, scopes: Sequence[str], passed: Optional[Mapping[str, Any]]=None) -> Scoped",
             "recordstream.flow.document:Graph.write": "(self) -> List[Path]"
           }
         }
       },
       "rust": {
-        "recordstream/src/document.rs": "c6e6daf23d033f46"
+        "recordstream/src/document.rs": "65b8d612746a9bae"
       }
     },
     "recordstream/src/error.rs": {
@@ -170,7 +172,7 @@
       }
     },
     "recordstream/src/flow.rs": {
-      "commit": "4ee92fe950c48a95a15c260c0e8f50145ddfa268",
+      "commit": "c4b0759efe965b1bf04d1c1bb8438089e3e9fd9b",
       "python": {
         "recordstream.flow.execute": {
           "code": "15dd05b9b8fc2d69",
@@ -189,7 +191,7 @@
           }
         },
         "recordstream.flow.steps": {
-          "code": "486656de12de2aa5",
+          "code": "7c64a3b641c7c57f",
           "file": "recordstream/flow/steps.py",
           "surface": {
             "recordstream.flow.steps:FlowStep": "class FlowStep(NamedTuple)",
@@ -206,11 +208,11 @@
         }
       },
       "rust": {
-        "recordstream/src/flow.rs": "b2c6c6905d836db6"
+        "recordstream/src/flow.rs": "81bfe559fc4ceff6"
       }
     },
     "recordstream/src/graph.rs, recordstream/src/session.rs": {
-      "commit": "c5a76da5f0df3b3eaaa9f200f8be723a085c41e0",
+      "commit": "c4b0759efe965b1bf04d1c1bb8438089e3e9fd9b",
       "python": {
         "recordstream.flow.session": {
           "code": "b4650a20ea9c2818",
@@ -240,8 +242,8 @@
         }
       },
       "rust": {
-        "recordstream/src/graph.rs": "87d998114ea5bfc2",
-        "recordstream/src/session.rs": "940b901ce842a96d"
+        "recordstream/src/graph.rs": "fcc68e475638ea14",
+        "recordstream/src/session.rs": "dd81902cd486e7a8"
       }
     },
     "recordstream/src/mcp.rs": {
@@ -272,10 +274,10 @@
       }
     },
     "recordstream/src/model.rs": {
-      "commit": "8bff468e71d22aca6a030ec2fc514a07010ed2a0",
+      "commit": "c4b0759efe965b1bf04d1c1bb8438089e3e9fd9b",
       "python": {
         "recordstream.flow.document:_Builder": {
-          "code": "78ae15e0ba3c7289",
+          "code": "4626a0b744a639ce",
           "file": "recordstream/flow/document.py",
           "surface": {
             "recordstream.flow.document:_Builder": "class _Builder",
@@ -287,41 +289,53 @@
             "recordstream.flow.document:_Builder.add_sequences": "(self, node: Node, kwargs: Dict[str, Any], cls: type) -> None",
             "recordstream.flow.document:_Builder.bind_wire": "(self, node: Node, param: str, ref: str, known: Sequence[str]) -> bool",
             "recordstream.flow.document:_Builder.block_wires": "(self) -> None",
+            "recordstream.flow.document:_Builder.build_from_cards": "(self, name: str) -> None",
+            "recordstream.flow.document:_Builder.built_value": "(self, place: str, value: Any) -> Any",
             "recordstream.flow.document:_Builder.chain": "(self, members: Sequence[str]) -> None",
             "recordstream.flow.document:_Builder.chain_values": "(self, doc: Dict[Any, Any]) -> None",
             "recordstream.flow.document:_Builder.choose_output": "@staticmethod (node: Node, accepted: Iterable[SocketType]) -> Optional[Socket]",
             "recordstream.flow.document:_Builder.derive": "(self, doc: Any) -> Derivation",
             "recordstream.flow.document:_Builder.derive_flow": "(self, flow: Dict[Any, Any], outputs: str, file: str='') -> None",
             "recordstream.flow.document:_Builder.derive_inside": "(self, steps: 'Steps', result: str, file: str) -> None",
+            "recordstream.flow.document:_Builder.entry_types": "(self, name: str, socket: Socket) -> Tuple[SocketType, ...]",
             "recordstream.flow.document:_Builder.entry_wires": "(self, name: str, producers: Sequence[str], *, host: bool) -> None",
             "recordstream.flow.document:_Builder.feed_chain": "(self, box: StreamBox) -> None",
             "recordstream.flow.document:_Builder.file_of": "(self, loc: str) -> str",
+            "recordstream.flow.document:_Builder.found_by_type": "(self, name: str, there: Mapping[str, SocketType]) -> Dict[str, str]",
             "recordstream.flow.document:_Builder.gate_wires": "(self, steps: Sequence[_Step]) -> None",
+            "recordstream.flow.document:_Builder.given_records": "(self, given: Given) -> List[str]",
+            "recordstream.flow.document:_Builder.given_wires": "(self, given: Given) -> None",
             "recordstream.flow.document:_Builder.has_value": "(self, key: str) -> bool",
             "recordstream.flow.document:_Builder.hold_stream": "(self, node: Node, kwargs: Dict[str, Any]) -> None",
-            "recordstream.flow.document:_Builder.host_wires": "(self) -> None",
+            "recordstream.flow.document:_Builder.host_wire": "(self, output: Socket, chain: Sequence[Node]) -> None",
             "recordstream.flow.document:_Builder.in_place": "(self, value: Any, name: str) -> bool",
             "recordstream.flow.document:_Builder.inside": "(self) -> str",
+            "recordstream.flow.document:_Builder.made_by_type": "(self, name: str, socket: Socket, producers: Sequence[str]) -> bool",
+            "recordstream.flow.document:_Builder.picked_entries": "(self, node: Node, there: Mapping[str, SocketType]) -> None",
+            "recordstream.flow.document:_Builder.picks_entries": "(self, name: str) -> bool",
             "recordstream.flow.document:_Builder.pipeline_inside": "(self, node: Node, kwargs: Dict[str, Any]) -> Optional[Tuple[Dict[Any, Any], str, Dict[str, Any], str]]",
             "recordstream.flow.document:_Builder.problem": "(self, message: str, loc: str) -> None",
             "recordstream.flow.document:_Builder.read_as_value": "(self, target: Node, socket: str, wanted: str) -> bool",
             "recordstream.flow.document:_Builder.read_from_card": "(self, target: Node, socket: str, wanted: str) -> bool",
-            "recordstream.flow.document:_Builder.record_entry_wires": "(self) -> None",
             "recordstream.flow.document:_Builder.resolve_references": "(self) -> None",
-            "recordstream.flow.document:_Builder.root_host": "(self, root: Node) -> None",
+            "recordstream.flow.document:_Builder.side_cards": "(self, root: Node, sides: GraphContract) -> None",
             "recordstream.flow.document:_Builder.stream_boxes": "(self) -> None",
             "recordstream.flow.document:_Builder.stream_candidate": "(self, node: Node, kwargs: Dict[str, Any], members: Sequence[str]) -> None",
+            "recordstream.flow.document:_Builder.stream_cards": "(self, stream: str, inner: Tuple[str, ...]=()) -> List[str]",
+            "recordstream.flow.document:_Builder.stream_entry_wires": "(self) -> None",
             "recordstream.flow.document:_Builder.stream_holders": "(self) -> Dict[str, Tuple[str, Optional[str]]]",
+            "recordstream.flow.document:_Builder.taken_wires": "(self, taken: Taken, stream: Optional[str]) -> None",
             "recordstream.flow.document:_Builder.then_chain": "(self, members: Sequence[str]) -> None",
             "recordstream.flow.document:_Builder.value_of": "(self, key: str, missing: Any=None) -> Any",
             "recordstream.flow.document:_Builder.value_references": "(self, kind: NodeKind, kwargs: Dict[str, Any]) -> Dict[str, str]",
             "recordstream.flow.document:_Builder.wire": "(self, source: Node, output: Socket, target: Node, socket: str, kind: WireKind, accepted: Iterable[SocketType]) -> bool",
             "recordstream.flow.document:_Builder.wire_into": "(self, source: Node, target: Node, socket: str, kind: WireKind) -> None",
+            "recordstream.flow.document:_Builder.wire_list": "(self, target: Node, socket: str, cards: List[str]) -> None",
             "recordstream.flow.document:_Builder.wire_value": "(self, node: Node, key: str, value: Any, kind: NodeKind, members: List[str]) -> None"
           }
         },
         "recordstream.flow.document:check": {
-          "code": "b657424513bd06eb",
+          "code": "926bc2272fda5ed0",
           "file": "recordstream/flow/document.py",
           "surface": {
             "recordstream.flow.document:check": "(derivation: Derivation, path: Path) -> List[Problem]"
@@ -329,7 +343,7 @@
         }
       },
       "rust": {
-        "recordstream/src/model.rs": "cc03ffd2dcf7e47e"
+        "recordstream/src/model.rs": "27bb3750c1478c68"
       }
     },
     "recordstream/src/settings.rs": {
@@ -509,10 +523,10 @@
       }
     },
     "recordstream/src/subgraph.rs": {
-      "commit": "4ee92fe950c48a95a15c260c0e8f50145ddfa268",
+      "commit": "c4b0759efe965b1bf04d1c1bb8438089e3e9fd9b",
       "python": {
         "recordstream.flow.subgraph": {
-          "code": "37fd78f6ff8b0da4",
+          "code": "4d2288daee17b489",
           "file": "recordstream/flow/subgraph.py",
           "surface": {
             "recordstream.flow.subgraph:Subgraph": "@configurable(category='op', group='compose') class Subgraph(ExpandTransform)",
@@ -526,6 +540,7 @@
             "recordstream.flow.subgraph:Subgraph.flags": "@property (self) -> Tuple[str, ...]",
             "recordstream.flow.subgraph:Subgraph.flow_steps": "@property (self) -> List[FlowStep]",
             "recordstream.flow.subgraph:Subgraph.lineage": "@property (self) -> List[str]",
+            "recordstream.flow.subgraph:Subgraph.match_entries": "(self, available: Mapping[str, str]) -> EntryMatch",
             "recordstream.flow.subgraph:Subgraph.node_kind": ": ClassVar[str] = 'subgraph'",
             "recordstream.flow.subgraph:Subgraph.output_step": "@property (self) -> str",
             "recordstream.flow.subgraph:Subgraph.produces": "@property (self) -> Any",
@@ -535,19 +550,19 @@
         }
       },
       "rust": {
-        "recordstream/src/subgraph.rs": "a5ab78234ed7e570"
+        "recordstream/src/subgraph.rs": "41b61287f6ab40af"
       }
     },
     "recordstream/src/trace.rs": {
-      "commit": "a952212cd483f8bd2dd7da9bd0d0e62dc324d76b",
+      "commit": "c4b0759efe965b1bf04d1c1bb8438089e3e9fd9b",
       "python": {
         "recordstream.flow.trace": {
-          "code": "2cb71577085b35f1",
+          "code": "a9870a5ee5c7d739",
           "file": "recordstream/flow/trace.py",
           "surface": {
             "recordstream.flow.trace:Tracer": "class Tracer",
             "recordstream.flow.trace:Tracer.__init__": "(self, graph: Union['Stream', FlowGraph], *, where: str='', copy_snapshots: bool=False) -> None",
-            "recordstream.flow.trace:Tracer.check": "(self, seed: Record) -> List[Dict[str, Any]]",
+            "recordstream.flow.trace:Tracer.check": "(self, seed: Optional[Record]=None, *, provided: Optional[Mapping[str, str]]=None) -> List[Dict[str, Any]]",
             "recordstream.flow.trace:Tracer.generation": "@property (self) -> int",
             "recordstream.flow.trace:Tracer.generations": "@property (self) -> Dict[str, Optional[int]]",
             "recordstream.flow.trace:Tracer.names": "@property (self) -> List[str]",
@@ -568,14 +583,14 @@
         }
       },
       "rust": {
-        "recordstream/src/trace.rs": "5de95a9a135e35ec"
+        "recordstream/src/trace.rs": "b73e557502718202"
       }
     },
     "recordstream/src/wiring.rs": {
-      "commit": "526a0571307d15ea11cc680f1208cb1153010980",
+      "commit": "c4b0759efe965b1bf04d1c1bb8438089e3e9fd9b",
       "python": {
         "recordstream.flow.document:Graph": {
-          "code": "495a5fdf9a678864",
+          "code": "bd7c56efef6ebb9e",
           "file": "recordstream/flow/document.py",
           "surface": {
             "recordstream.flow.document:Graph": "class Graph",
@@ -610,16 +625,18 @@
             "recordstream.flow.document:Graph.set_param": "(self, node: str, param: str, value: Any) -> None",
             "recordstream.flow.document:Graph.set_settings": "(self, values: Mapping[str, Any]) -> bool",
             "recordstream.flow.document:Graph.set_slot": "@_structural (self, node: str, slot: str, class_path: str, params: Dict[str, Any]) -> str",
+            "recordstream.flow.document:Graph.setting_values": "(self) -> Dict[str, Any]",
             "recordstream.flow.document:Graph.settings_path": "@property (self) -> Path",
             "recordstream.flow.document:Graph.template_text": "(self, nodes: Sequence[str]) -> str",
             "recordstream.flow.document:Graph.text": "@property (self) -> str",
+            "recordstream.flow.document:Graph.top_setting": "(self, key: str) -> Row",
             "recordstream.flow.document:Graph.under": "(self, scopes: Sequence[str], passed: Optional[Mapping[str, Any]]=None) -> Scoped",
             "recordstream.flow.document:Graph.write": "(self) -> List[Path]"
           }
         }
       },
       "rust": {
-        "recordstream/src/wiring.rs": "dd2f2ae72890ae31"
+        "recordstream/src/wiring.rs": "7769d9cf685962a0"
       }
     },
     "recordstream/src/yamltext.rs": {

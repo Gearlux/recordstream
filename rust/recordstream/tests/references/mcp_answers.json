@@ -559,6 +559,1135 @@
  ],
  "cases": [
   {
+   "name": "shared_list",
+   "files": {
+    "shared.yaml": "prepare:\n  - !class:twins.Label {}\n  # reads what the one before writes\n  - !class:twins.Needs {}\ntrain: !class:recordstream.core.stream.Stream\n  source: !class:twins.Count {stop: 2}\n  ops: !ref:prepare\nval: !class:recordstream.core.stream.Stream\n  source: !class:twins.Count {stop: 1}\n  ops: !ref:prepare\n",
+    "alone.yaml": "prepare:\n  - !class:twins.Label {}\n  # reads what the one before writes\n  - !class:twins.Needs {}\ntrain: !class:recordstream.core.stream.Stream\n  source: !class:twins.Count {stop: 2}\n  ops: !ref:prepare\n"
+   },
+   "calls": [
+    [
+     "describe_graph",
+     {
+      "graph": "{folder}/shared.yaml"
+     },
+     {
+      "graph": "shared",
+      "file": "{folder}/shared.yaml",
+      "settings_file": "{folder}/shared.settings.yaml",
+      "mode": "editable",
+      "nodes": [
+       {
+        "node": "prepare[0]",
+        "class": "twins.Label",
+        "params": [
+         "text"
+        ]
+       },
+       {
+        "node": "prepare[1]",
+        "class": "twins.Needs",
+        "params": [
+         "note"
+        ]
+       },
+       {
+        "node": "train",
+        "class": "recordstream.core.stream.Stream",
+        "params": [
+         "chunk_size",
+         "class_names"
+        ]
+       },
+       {
+        "node": "train.source",
+        "class": "twins.Count",
+        "params": [
+         "stop"
+        ]
+       },
+       {
+        "node": "val",
+        "class": "recordstream.core.stream.Stream",
+        "params": [
+         "chunk_size",
+         "class_names"
+        ]
+       },
+       {
+        "node": "val.source",
+        "class": "twins.Count",
+        "params": [
+         "stop"
+        ]
+       }
+      ],
+      "settings": [],
+      "set": {},
+      "problems": []
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/shared.yaml",
+      "node": "prepare[0]",
+      "param": "text",
+      "value": "y"
+     },
+     {
+      "node": "prepare[0]",
+      "files": [
+       "{folder}/shared.yaml"
+      ]
+     }
+    ],
+    [
+     "move_member",
+     {
+      "graph": "{folder}/shared.yaml",
+      "node": "prepare[1]",
+      "index": 0
+     },
+     {
+      "error": "'prepare[1]' is not a member of a list — only a list's members move"
+     }
+    ],
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/shared.yaml",
+      "name": "val"
+     },
+     {
+      "node": "val",
+      "files": [
+       "{folder}/shared.yaml"
+      ]
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/alone.yaml",
+      "record": {
+       "number": 1.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/alone.yaml:train",
+      "check": [
+       {
+        "node": "train.ops[0]",
+        "op": "Label",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": {
+         "label": "Any"
+        },
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "train.ops[1]",
+        "op": "Needs",
+        "available": [
+         "label",
+         "number"
+        ],
+        "consumes": {
+         "label": "Any"
+        },
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "train.ops[0]",
+        "op": "Label",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "text": "x"
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         },
+         "label": {
+          "type": "str",
+          "value": "x"
+         }
+        },
+        "changed": [
+         "label"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "train.ops[1]",
+        "op": "Needs",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "note": ""
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         },
+         "label": {
+          "type": "str",
+          "value": "x"
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 1.0
+         },
+         "label": {
+          "type": "str",
+          "value": "x"
+         },
+         "seen": {
+          "type": "str",
+          "value": "x"
+         }
+        },
+        "changed": [
+         "seen"
+        ],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 1.0
+        },
+        "label": {
+         "type": "str",
+         "value": "x"
+        },
+        "seen": {
+         "type": "str",
+         "value": "x"
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ]
+   ],
+   "after": {
+    "alone.yaml": "prepare:\n  - !class:twins.Label {}\n  # reads what the one before writes\n  - !class:twins.Needs {}\ntrain: !class:recordstream.core.stream.Stream\n  source: !class:twins.Count {stop: 2}\n  ops: !ref:prepare\n",
+    "shared.yaml": "prepare:\n  - !class:twins.Label {text: y}\n  # reads what the one before writes\n  - !class:twins.Needs {}\ntrain: !class:recordstream.core.stream.Stream\n  source: !class:twins.Count {stop: 2}\n  ops: !ref:prepare\n"
+   }
+  },
+  {
+   "name": "gated",
+   "files": {
+    "gated.yaml": "flow:\n  grade:\n    op: !class:twins.Grade {}\n  up:\n    op: !class:twins.When {requires: high, amount: 10.0}\n  down:\n    op: !class:twins.When {requires: low, amount: -10.0}\n    from: grade\n  join:\n    from: up\n    merge_from: [down]\n",
+    "late.yaml": "flow:\n  grade:\n    op: !class:twins.Grade {}\n  late:\n    op: !class:twins.When {requires: nothing}\n  up:\n    op: !class:twins.When {requires: high, amount: 10.0}\n  down:\n    op: !class:twins.When {requires: low, amount: -10.0}\n    from: grade\n  join:\n    from: late\n    merge_from: [down]\n",
+    "twice.yaml": "flow:\n  grade:\n    op: !class:twins.Grade {}\n  again:\n    op: !class:twins.Grade {}\n  up:\n    op: !class:twins.When {requires: high, amount: 10.0}\n  down:\n    op: !class:twins.When {requires: low, amount: -10.0}\n    from: grade\n  join:\n    from: up\n    merge_from: [down]\n",
+    "subgraph.yaml": "flow:\n  rule:\n    op: !class:recordstream.flow.subgraph.Subgraph\n      steps:\n        grade: !class:twins.Grade {}\n        up: !class:twins.When {requires: high}\n  down:\n    op: !class:twins.When {requires: low}\n"
+   },
+   "calls": [
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/gated.yaml",
+      "record": {
+       "number": 7.0
+      }
+     },
+     {
+      "run": "run-1",
+      "where": "{folder}/gated.yaml",
+      "check": [
+       {
+        "node": "grade",
+        "op": "Grade",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "up",
+        "op": "When",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "down",
+        "op": "When",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       },
+       {
+        "node": "join",
+        "op": null,
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "grade",
+        "op": "Grade",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "limit": 5.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 7.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 7.0
+         },
+         "high": {
+          "type": "bool",
+          "value": true
+         },
+         "low": {
+          "type": "bool",
+          "value": false
+         }
+        },
+        "changed": [
+         "high",
+         "low"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "up",
+        "op": "When",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "requires": "high",
+         "amount": 10.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 7.0
+         },
+         "high": {
+          "type": "bool",
+          "value": true
+         },
+         "low": {
+          "type": "bool",
+          "value": false
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 17.0
+         },
+         "high": {
+          "type": "bool",
+          "value": true
+         },
+         "low": {
+          "type": "bool",
+          "value": false
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "down",
+        "op": "When",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "requires": "low",
+         "amount": -10.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 7.0
+         },
+         "high": {
+          "type": "bool",
+          "value": true
+         },
+         "low": {
+          "type": "bool",
+          "value": false
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 7.0
+         },
+         "high": {
+          "type": "bool",
+          "value": true
+         },
+         "low": {
+          "type": "bool",
+          "value": false
+         }
+        },
+        "changed": [],
+        "removed": [],
+        "in_place": false
+       },
+       {
+        "node": "join",
+        "op": null,
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {},
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 7.0
+         },
+         "high": {
+          "type": "bool",
+          "value": true
+         },
+         "low": {
+          "type": "bool",
+          "value": false
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 7.0
+         },
+         "high": {
+          "type": "bool",
+          "value": true
+         },
+         "low": {
+          "type": "bool",
+          "value": false
+         }
+        },
+        "changed": [],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 7.0
+        },
+        "high": {
+         "type": "bool",
+         "value": true
+        },
+        "low": {
+         "type": "bool",
+         "value": false
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/late.yaml",
+      "record": {
+       "number": 7.0
+      }
+     },
+     {
+      "error": "{folder}/late.yaml:late: When is gated on the flag 'nothing', which no node before it raises — the flags available at that point are: high, low"
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/twice.yaml",
+      "record": {
+       "number": 7.0
+      }
+     },
+     {
+      "error": "{folder}/twice.yaml:again: the flag 'high' is declared by both Grade and Grade — a gate naming it could not say which node decided it, so declare it once"
+     }
+    ],
+    [
+     "run_graph",
+     {
+      "graph": "{folder}/subgraph.yaml",
+      "record": {
+       "number": 7.0
+      }
+     },
+     {
+      "run": "run-2",
+      "where": "{folder}/subgraph.yaml",
+      "check": [
+       {
+        "node": "rule",
+        "op": "Subgraph",
+        "available": [
+         "number"
+        ],
+        "consumes": {},
+        "produces": {},
+        "complete": true,
+        "verdict": "ok",
+        "inner": [
+         "rule/grade",
+         "rule/up"
+        ]
+       },
+       {
+        "node": "rule/grade",
+        "op": "Grade",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok",
+        "parent": "rule"
+       },
+       {
+        "node": "rule/up",
+        "op": "When",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok",
+        "parent": "rule"
+       },
+       {
+        "node": "down",
+        "op": "When",
+        "available": [
+         "number"
+        ],
+        "consumes": null,
+        "produces": null,
+        "complete": true,
+        "verdict": "ok"
+       }
+      ],
+      "nodes": [
+       {
+        "node": "rule",
+        "op": "Subgraph",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "steps": {
+          "grade": "<twins.Grade object>",
+          "up": "<twins.When object>"
+         },
+         "result": ""
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 7.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 8.0
+         },
+         "high": {
+          "type": "bool",
+          "value": true
+         },
+         "low": {
+          "type": "bool",
+          "value": false
+         }
+        },
+        "changed": [
+         "number",
+         "high",
+         "low"
+        ],
+        "removed": [],
+        "in_place": false,
+        "inner": [
+         "rule/grade",
+         "rule/up"
+        ]
+       },
+       {
+        "node": "rule/grade",
+        "op": "Grade",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "limit": 5.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 7.0
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 7.0
+         },
+         "high": {
+          "type": "bool",
+          "value": true
+         },
+         "low": {
+          "type": "bool",
+          "value": false
+         }
+        },
+        "changed": [
+         "high",
+         "low"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "rule"
+       },
+       {
+        "node": "rule/up",
+        "op": "When",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "requires": "high",
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 7.0
+         },
+         "high": {
+          "type": "bool",
+          "value": true
+         },
+         "low": {
+          "type": "bool",
+          "value": false
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 8.0
+         },
+         "high": {
+          "type": "bool",
+          "value": true
+         },
+         "low": {
+          "type": "bool",
+          "value": false
+         }
+        },
+        "changed": [
+         "number"
+        ],
+        "removed": [],
+        "in_place": false,
+        "parent": "rule"
+       },
+       {
+        "node": "down",
+        "op": "When",
+        "status": "ok",
+        "generation": 0,
+        "ms": null,
+        "params": {
+         "requires": "low",
+         "amount": 1.0
+        },
+        "bound": {},
+        "input": {
+         "number": {
+          "type": "float",
+          "value": 8.0
+         },
+         "high": {
+          "type": "bool",
+          "value": true
+         },
+         "low": {
+          "type": "bool",
+          "value": false
+         }
+        },
+        "output": {
+         "number": {
+          "type": "float",
+          "value": 8.0
+         },
+         "high": {
+          "type": "bool",
+          "value": true
+         },
+         "low": {
+          "type": "bool",
+          "value": false
+         }
+        },
+        "changed": [],
+        "removed": [],
+        "in_place": false
+       }
+      ],
+      "paused_at": null,
+      "result": [
+       {
+        "number": {
+         "type": "float",
+         "value": 8.0
+        },
+        "high": {
+         "type": "bool",
+         "value": true
+        },
+        "low": {
+         "type": "bool",
+         "value": false
+        }
+       }
+      ],
+      "total_ms": null
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/gated.yaml",
+      "node": "up",
+      "param": "requires",
+      "value": "hihg"
+     },
+     {
+      "error": "up.requires = 'hihg' refused at {folder}/gated.yaml:5:9: {folder}/gated.yaml:up: When is gated on the flag 'hihg', which no node before it raises — the flags available at that point are: high, low"
+     }
+    ],
+    [
+     "set_param",
+     {
+      "graph": "{folder}/gated.yaml",
+      "node": "up",
+      "param": "requires",
+      "value": "low"
+     },
+     {
+      "node": "up",
+      "files": [
+       "{folder}/gated.yaml"
+      ]
+     }
+    ],
+    [
+     "remove_step",
+     {
+      "graph": "{folder}/gated.yaml",
+      "name": "grade"
+     },
+     {
+      "error": "remove_step 'grade' refused at {folder}/gated.yaml:3:9: {folder}/gated.yaml:up: When is gated on the flag 'low', which no node before it raises — the flags available at that point are: none"
+     }
+    ]
+   ],
+   "after": {
+    "gated.yaml": "flow:\n  grade:\n    op: !class:twins.Grade {}\n  up:\n    op: !class:twins.When {requires: low, amount: 10.0}\n  down:\n    op: !class:twins.When {requires: low, amount: -10.0}\n    from: grade\n  join:\n    from: up\n    merge_from: [down]\n",
+    "late.yaml": "flow:\n  grade:\n    op: !class:twins.Grade {}\n  late:\n    op: !class:twins.When {requires: nothing}\n  up:\n    op: !class:twins.When {requires: high, amount: 10.0}\n  down:\n    op: !class:twins.When {requires: low, amount: -10.0}\n    from: grade\n  join:\n    from: late\n    merge_from: [down]\n",
+    "subgraph.yaml": "flow:\n  rule:\n    op: !class:recordstream.flow.subgraph.Subgraph\n      steps:\n        grade: !class:twins.Grade {}\n        up: !class:twins.When {requires: high}\n  down:\n    op: !class:twins.When {requires: low}\n",
+    "twice.yaml": "flow:\n  grade:\n    op: !class:twins.Grade {}\n  again:\n    op: !class:twins.Grade {}\n  up:\n    op: !class:twins.When {requires: high, amount: 10.0}\n  down:\n    op: !class:twins.When {requires: low, amount: -10.0}\n    from: grade\n  join:\n    from: up\n    merge_from: [down]\n"
+   }
+  },
+  {
+   "name": "move_members",
+   "files": {
+    "moved.yaml": "counting: !class:twins.Count {stop: 2}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Times {}\n    # add a half\n    - !class:twins.Plus\n      amount: 0.5\n    - !class:twins.Times {factor: 3.0}\n",
+    "two.yaml": "stream: !class:recordstream.core.stream.Stream\n  ops: [!class:twins.Times {}]\nother: !class:recordstream.core.stream.Stream\n  ops: [!class:twins.Plus {}]\n"
+   },
+   "calls": [
+    [
+     "move_members",
+     {
+      "graph": "{folder}/moved.yaml",
+      "names": [
+       "stream.ops[2]",
+       "stream.ops[1]"
+      ],
+      "index": 0
+     },
+     {
+      "nodes": [
+       "stream.ops[0]",
+       "stream.ops[1]"
+      ],
+      "files": [
+       "{folder}/moved.yaml"
+      ]
+     }
+    ],
+    [
+     "move_members",
+     {
+      "graph": "{folder}/moved.yaml",
+      "names": [
+       "stream.ops[0]",
+       "stream.ops[2]"
+      ],
+      "index": 1
+     },
+     {
+      "nodes": [
+       "stream.ops[1]",
+       "stream.ops[2]"
+      ],
+      "files": [
+       "{folder}/moved.yaml"
+      ]
+     }
+    ],
+    [
+     "move_members",
+     {
+      "graph": "{folder}/moved.yaml",
+      "names": [
+       "stream.ops[1]",
+       "stream.ops[2]"
+      ],
+      "index": 1
+     },
+     {
+      "nodes": [
+       "stream.ops[1]",
+       "stream.ops[2]"
+      ],
+      "files": []
+     }
+    ],
+    [
+     "move_members",
+     {
+      "graph": "{folder}/moved.yaml",
+      "names": [
+       "stream.ops[1]",
+       "stream.ops[2]"
+      ],
+      "index": 2
+     },
+     {
+      "error": "stream.ops has 3 members — 2 moved together start at [0] … [1], not at [2]"
+     }
+    ],
+    [
+     "move_members",
+     {
+      "graph": "{folder}/moved.yaml",
+      "names": [
+       "stream.ops[1]",
+       "stream.ops[7]"
+      ],
+      "index": 0
+     },
+     {
+      "error": "no member 'stream.ops[7]'"
+     }
+    ],
+    [
+     "move_members",
+     {
+      "graph": "{folder}/moved.yaml",
+      "names": [
+       "counting"
+      ],
+      "index": 0
+     },
+     {
+      "error": "'counting' is not a member of a list — only a list's members move"
+     }
+    ],
+    [
+     "move_members",
+     {
+      "graph": "{folder}/moved.yaml",
+      "names": [],
+      "index": 0
+     },
+     {
+      "error": "no member to move — name one or more members of a list"
+     }
+    ],
+    [
+     "move_members",
+     {
+      "graph": "{folder}/two.yaml",
+      "names": [
+       "stream.ops[0]",
+       "other.ops[0]"
+      ],
+      "index": 0
+     },
+     {
+      "error": "stream.ops[0], other.ops[0] are members of 2 lists (other.ops, stream.ops) — members move together only within one list"
+     }
+    ]
+   ],
+   "after": {
+    "moved.yaml": "counting: !class:twins.Count {stop: 2}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    # add a half\n    - !class:twins.Times {factor: 3.0}\n    - !class:twins.Plus\n      amount: 0.5\n    - !class:twins.Times {}\n",
+    "two.yaml": "stream: !class:recordstream.core.stream.Stream\n  ops: [!class:twins.Times {}]\nother: !class:recordstream.core.stream.Stream\n  ops: [!class:twins.Plus {}]\n"
+   }
+  },
+  {
+   "name": "remove_steps",
+   "files": {
+    "row.yaml": "flow:\n  a: !class:twins.Times {}\n  b: !class:twins.Plus {}\n  # about c\n  c: !class:twins.Plus {amount: 2.0}\n  d:\n    op: !class:twins.Plus {amount: 3.0}\n    from: b\n",
+    "moved.yaml": "counting: !class:twins.Count {stop: 2}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Times {}\n    # add a half\n    - !class:twins.Plus\n      amount: 0.5\n    - !class:twins.Times {factor: 3.0}\n",
+    "wiring.yaml": "counting: !class:twins.Count {stop: 2}\nother: !class:twins.Count {stop: 4}\ntotal: !class:twins.Total\n  source: !ref:counting\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Needs {}\n"
+   },
+   "calls": [
+    [
+     "remove_steps",
+     {
+      "graph": "{folder}/row.yaml",
+      "names": [
+       "d",
+       "nowhere"
+      ]
+     },
+     {
+      "error": "no node 'nowhere' (the nodes are: ['a', 'b', 'c', 'd'])"
+     }
+    ],
+    [
+     "remove_steps",
+     {
+      "graph": "{folder}/row.yaml",
+      "names": [
+       "a",
+       "b",
+       "c",
+       "d"
+      ]
+     },
+     {
+      "error": "'a' is the only step of the flow — nothing would be left to output"
+     }
+    ],
+    [
+     "remove_steps",
+     {
+      "graph": "{folder}/row.yaml",
+      "names": []
+     },
+     {
+      "error": "remove needs at least one node"
+     }
+    ],
+    [
+     "remove_steps",
+     {
+      "graph": "{folder}/row.yaml",
+      "names": [
+       "b",
+       "d",
+       "b"
+      ]
+     },
+     {
+      "files": [
+       "{folder}/row.yaml"
+      ]
+     }
+    ],
+    [
+     "remove_steps",
+     {
+      "graph": "{folder}/moved.yaml",
+      "names": [
+       "stream.ops[0]",
+       "stream.ops[2]"
+      ]
+     },
+     {
+      "files": [
+       "{folder}/moved.yaml"
+      ]
+     }
+    ],
+    [
+     "remove_steps",
+     {
+      "graph": "{folder}/wiring.yaml",
+      "names": [
+       "total",
+       "other"
+      ]
+     },
+     {
+      "files": [
+       "{folder}/wiring.yaml"
+      ]
+     }
+    ]
+   ],
+   "after": {
+    "moved.yaml": "counting: !class:twins.Count {stop: 2}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    # add a half\n    - !class:twins.Plus\n      amount: 0.5\n",
+    "row.yaml": "flow:\n  a: !class:twins.Times {}\n  # about c\n  c: !class:twins.Plus {amount: 2.0}\n",
+    "wiring.yaml": "counting: !class:twins.Count {stop: 2}\nstream: !class:recordstream.core.stream.Stream\n  source: !ref:counting\n  ops:\n    - !class:twins.Label {}\n    - !class:twins.Needs {}\n"
+   }
+  },
+  {
+   "name": "set_settings",
+   "files": {
+    "settings.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\napp:\n  inputs:\n    - [Times, factor]\n    - [Plus, amount]\n",
+    "settings.settings.yaml": "# kept\nflow.first.op.factor: 5.0\n"
+   },
+   "calls": [
+    [
+     "set_settings",
+     {
+      "graph": "{folder}/settings.yaml",
+      "values": {
+       "flow.then.op.amount": 4.0,
+       "flow.first.op.factor": 3.0
+      }
+     },
+     {
+      "files": [
+       "{folder}/settings.settings.yaml",
+       "{folder}/settings.yaml"
+      ]
+     }
+    ],
+    [
+     "set_settings",
+     {
+      "graph": "{folder}/settings.yaml",
+      "values": {
+       "flow.first.op.factor": 1.0,
+       "flow.then.op.amout": 4.0
+      }
+     },
+     {
+      "error": "flow.then.op.amout is not a setting of settings — its settings are: flow.first.op.factor, flow.then.op.amount"
+     }
+    ],
+    [
+     "set_settings",
+     {
+      "graph": "{folder}/settings.yaml",
+      "values": {
+       "flow.then.op.amount": 6.0
+      }
+     },
+     {
+      "files": [
+       "{folder}/settings.settings.yaml"
+      ]
+     }
+    ],
+    [
+     "set_settings",
+     {
+      "graph": "{folder}/settings.yaml",
+      "values": {}
+     },
+     {
+      "files": []
+     }
+    ]
+   ],
+   "after": {
+    "settings.settings.yaml": "# kept\nflow.first.op.factor: 3.0\nflow.then.op.amount: 6.0\n",
+    "settings.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\napp:\n  inputs:\n    - [Times, factor]\n    - [Plus, amount]\ninclude: settings.settings.yaml\n"
+   }
+  },
+  {
    "name": "describe",
    "files": {
     "described.yaml": "flow:\n  first:\n    op: !class:twins.Times {}\n  then:\n    op: !class:twins.Plus {}\napp:\n  graph: frozen\n  inputs:\n    - [Times, factor]\n    - [Plus, amount]\n    - [Nowhere, x]\n    - [Plus, amout]\n    - [Plus, requires]\n    - just-a-word\n",
@@ -15916,6 +17045,1048 @@
       "problems": []
      }
     }
+   }
+  },
+  {
+   "name": "shared",
+   "text": "prepare:\n  - !class:twins.Label {}\n  # reads what the one before writes\n  - !class:twins.Needs {}\ntrain: !class:recordstream.core.stream.Stream\n  source: !class:twins.Count {stop: 2}\n  ops: !ref:prepare\nval: !class:recordstream.core.stream.Stream\n  source: !class:twins.Count {stop: 1}\n  ops: !ref:prepare\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "prepare[0]",
+      "class": "twins.Label",
+      "kind": "op",
+      "loc": "{folder}/shared.yaml:2:5",
+      "params": [
+       "text"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       },
+       {
+        "name": "label",
+        "type": "Any",
+        "entry": "label"
+       }
+      ]
+     },
+     {
+      "node": "prepare[1]",
+      "class": "twins.Needs",
+      "kind": "op",
+      "loc": "{folder}/shared.yaml:4:5",
+      "params": [
+       "note"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "label",
+        "type": "Any",
+        "required": true,
+        "entry": "label"
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "train",
+      "class": "recordstream.core.stream.Stream",
+      "kind": "engine",
+      "loc": "{folder}/shared.yaml:5:8",
+      "params": [
+       "chunk_size",
+       "class_names"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[0]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[1]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "train.source",
+      "class": "twins.Count",
+      "kind": "source",
+      "loc": "{folder}/shared.yaml:6:11",
+      "params": [
+       "stop"
+      ],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Source",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "val",
+      "class": "recordstream.core.stream.Stream",
+      "kind": "engine",
+      "loc": "{folder}/shared.yaml:8:6",
+      "params": [
+       "chunk_size",
+       "class_names"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[0]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[1]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "val.source",
+      "class": "twins.Count",
+      "kind": "source",
+      "loc": "{folder}/shared.yaml:9:11",
+      "params": [
+       "stop"
+      ],
+      "inputs": [],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Source",
+        "entry": ""
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "train.source",
+      "source_socket": "stream",
+      "target": "train",
+      "target_socket": "source",
+      "kind": "ref",
+      "type": "Source"
+     },
+     {
+      "source": "val.source",
+      "source_socket": "stream",
+      "target": "val",
+      "target_socket": "source",
+      "kind": "ref",
+      "type": "Source"
+     },
+     {
+      "source": "prepare[0]",
+      "source_socket": "op",
+      "target": "train",
+      "target_socket": "ops[0]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "prepare[1]",
+      "source_socket": "op",
+      "target": "train",
+      "target_socket": "ops[1]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "prepare[0]",
+      "source_socket": "record",
+      "target": "prepare[1]",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     },
+     {
+      "source": "prepare[0]",
+      "source_socket": "op",
+      "target": "val",
+      "target_socket": "ops[0]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "prepare[1]",
+      "source_socket": "op",
+      "target": "val",
+      "target_socket": "ops[1]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "prepare[0]",
+      "source_socket": "label",
+      "target": "prepare[1]",
+      "target_socket": "label",
+      "kind": "entry",
+      "type": "Any"
+     }
+    ],
+    "problems": []
+   }
+  },
+  {
+   "name": "gated",
+   "text": "flow:\n  grade:\n    op: !class:twins.Grade {}\n  up:\n    op: !class:twins.When {requires: high, amount: 10.0}\n  down:\n    op: !class:twins.When {requires: low, amount: -10.0}\n    from: grade\n  join:\n    from: up\n    merge_from: [down]\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "grade",
+      "class": "twins.Grade",
+      "kind": "op",
+      "loc": "{folder}/gated.yaml:3:9",
+      "params": [
+       "limit"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       },
+       {
+        "name": "high",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "low",
+        "type": "Record",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "up",
+      "class": "twins.When",
+      "kind": "op",
+      "loc": "{folder}/gated.yaml:5:9",
+      "params": [
+       "requires",
+       "amount"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "down",
+      "class": "twins.When",
+      "kind": "op",
+      "loc": "{folder}/gated.yaml:7:9",
+      "params": [
+       "requires",
+       "amount"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "join",
+      "class": "",
+      "kind": "op",
+      "loc": "",
+      "params": [],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "grade",
+      "source_socket": "record",
+      "target": "up",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     },
+     {
+      "source": "grade",
+      "source_socket": "record",
+      "target": "down",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     },
+     {
+      "source": "up",
+      "source_socket": "record",
+      "target": "join",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     },
+     {
+      "source": "down",
+      "source_socket": "record",
+      "target": "join",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     },
+     {
+      "source": "grade",
+      "source_socket": "high",
+      "target": "up",
+      "target_socket": "record",
+      "kind": "gate",
+      "type": "Record"
+     },
+     {
+      "source": "grade",
+      "source_socket": "low",
+      "target": "down",
+      "target_socket": "record",
+      "kind": "gate",
+      "type": "Record"
+     }
+    ],
+    "problems": []
+   }
+  },
+  {
+   "name": "gated_twice_inside",
+   "text": "flow:\n  rule:\n    op: !class:recordstream.flow.subgraph.Subgraph\n      steps:\n        grade: !class:twins.Grade {}\n        up: !class:twins.When {requires: high}\n  down:\n    op: !class:twins.When {requires: high}\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "rule",
+      "class": "recordstream.flow.subgraph.Subgraph",
+      "kind": "subgraph",
+      "loc": "{folder}/gated_twice_inside.yaml:3:9",
+      "params": [
+       "result"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       },
+       {
+        "name": "low",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "high",
+        "type": "Record",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "down",
+      "class": "twins.When",
+      "kind": "op",
+      "loc": "{folder}/gated_twice_inside.yaml:8:9",
+      "params": [
+       "requires",
+       "amount"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "rule",
+      "source_socket": "record",
+      "target": "down",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     },
+     {
+      "source": "rule",
+      "source_socket": "high",
+      "target": "down",
+      "target_socket": "record",
+      "kind": "gate",
+      "type": "Record"
+     }
+    ],
+    "problems": [],
+    "inside": {
+     "rule": {
+      "nodes": [
+       {
+        "node": "rule/<in>",
+        "class": "",
+        "kind": "boundary",
+        "loc": "",
+        "params": [],
+        "inputs": [],
+        "outputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "entry": ""
+         }
+        ]
+       },
+       {
+        "node": "rule/grade",
+        "class": "twins.Grade",
+        "kind": "op",
+        "loc": "{folder}/gated_twice_inside.yaml:5:16",
+        "params": [
+         "limit"
+        ],
+        "inputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "required": false,
+          "entry": ""
+         }
+        ],
+        "outputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "entry": ""
+         },
+         {
+          "name": "op",
+          "type": "Op",
+          "entry": ""
+         },
+         {
+          "name": "high",
+          "type": "Record",
+          "entry": ""
+         },
+         {
+          "name": "low",
+          "type": "Record",
+          "entry": ""
+         }
+        ]
+       },
+       {
+        "node": "rule/up",
+        "class": "twins.When",
+        "kind": "op",
+        "loc": "{folder}/gated_twice_inside.yaml:6:13",
+        "params": [
+         "requires",
+         "amount"
+        ],
+        "inputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "required": false,
+          "entry": ""
+         }
+        ],
+        "outputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "entry": ""
+         },
+         {
+          "name": "op",
+          "type": "Op",
+          "entry": ""
+         }
+        ]
+       },
+       {
+        "node": "rule/<out>",
+        "class": "",
+        "kind": "boundary",
+        "loc": "",
+        "params": [],
+        "inputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "required": false,
+          "entry": ""
+         }
+        ],
+        "outputs": []
+       }
+      ],
+      "wires": [
+       {
+        "source": "rule/<in>",
+        "source_socket": "record",
+        "target": "rule/grade",
+        "target_socket": "record",
+        "kind": "record",
+        "type": "Record"
+       },
+       {
+        "source": "rule/grade",
+        "source_socket": "record",
+        "target": "rule/up",
+        "target_socket": "record",
+        "kind": "record",
+        "type": "Record"
+       },
+       {
+        "source": "rule/grade",
+        "source_socket": "high",
+        "target": "rule/up",
+        "target_socket": "record",
+        "kind": "gate",
+        "type": "Record"
+       },
+       {
+        "source": "rule/up",
+        "source_socket": "record",
+        "target": "rule/<out>",
+        "target_socket": "record",
+        "kind": "record",
+        "type": "Record"
+       }
+      ],
+      "problems": []
+     }
+    }
+   }
+  },
+  {
+   "name": "gated_subgraph",
+   "text": "flow:\n  rule:\n    op: !class:recordstream.flow.subgraph.Subgraph\n      steps:\n        grade: !class:twins.Grade {}\n        up: !class:twins.When {requires: high}\n  down:\n    op: !class:twins.When {requires: low}\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "rule",
+      "class": "recordstream.flow.subgraph.Subgraph",
+      "kind": "subgraph",
+      "loc": "{folder}/gated_subgraph.yaml:3:9",
+      "params": [
+       "result"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       },
+       {
+        "name": "low",
+        "type": "Record",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "down",
+      "class": "twins.When",
+      "kind": "op",
+      "loc": "{folder}/gated_subgraph.yaml:8:9",
+      "params": [
+       "requires",
+       "amount"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "rule",
+      "source_socket": "record",
+      "target": "down",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     },
+     {
+      "source": "rule",
+      "source_socket": "low",
+      "target": "down",
+      "target_socket": "record",
+      "kind": "gate",
+      "type": "Record"
+     }
+    ],
+    "problems": [],
+    "inside": {
+     "rule": {
+      "nodes": [
+       {
+        "node": "rule/<in>",
+        "class": "",
+        "kind": "boundary",
+        "loc": "",
+        "params": [],
+        "inputs": [],
+        "outputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "entry": ""
+         }
+        ]
+       },
+       {
+        "node": "rule/grade",
+        "class": "twins.Grade",
+        "kind": "op",
+        "loc": "{folder}/gated_subgraph.yaml:5:16",
+        "params": [
+         "limit"
+        ],
+        "inputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "required": false,
+          "entry": ""
+         }
+        ],
+        "outputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "entry": ""
+         },
+         {
+          "name": "op",
+          "type": "Op",
+          "entry": ""
+         },
+         {
+          "name": "high",
+          "type": "Record",
+          "entry": ""
+         },
+         {
+          "name": "low",
+          "type": "Record",
+          "entry": ""
+         }
+        ]
+       },
+       {
+        "node": "rule/up",
+        "class": "twins.When",
+        "kind": "op",
+        "loc": "{folder}/gated_subgraph.yaml:6:13",
+        "params": [
+         "requires",
+         "amount"
+        ],
+        "inputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "required": false,
+          "entry": ""
+         }
+        ],
+        "outputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "entry": ""
+         },
+         {
+          "name": "op",
+          "type": "Op",
+          "entry": ""
+         }
+        ]
+       },
+       {
+        "node": "rule/<out>",
+        "class": "",
+        "kind": "boundary",
+        "loc": "",
+        "params": [],
+        "inputs": [
+         {
+          "name": "record",
+          "type": "Record",
+          "required": false,
+          "entry": ""
+         }
+        ],
+        "outputs": []
+       }
+      ],
+      "wires": [
+       {
+        "source": "rule/<in>",
+        "source_socket": "record",
+        "target": "rule/grade",
+        "target_socket": "record",
+        "kind": "record",
+        "type": "Record"
+       },
+       {
+        "source": "rule/grade",
+        "source_socket": "record",
+        "target": "rule/up",
+        "target_socket": "record",
+        "kind": "record",
+        "type": "Record"
+       },
+       {
+        "source": "rule/grade",
+        "source_socket": "high",
+        "target": "rule/up",
+        "target_socket": "record",
+        "kind": "gate",
+        "type": "Record"
+       },
+       {
+        "source": "rule/up",
+        "source_socket": "record",
+        "target": "rule/<out>",
+        "target_socket": "record",
+        "kind": "record",
+        "type": "Record"
+       }
+      ],
+      "problems": []
+     }
+    }
+   }
+  },
+  {
+   "name": "gated_in_a_stream",
+   "text": "stream: !class:recordstream.core.stream.Stream\n  ops:\n    - !class:twins.Grade {}\n    - !class:twins.When {requires: high}\n",
+   "model": {
+    "nodes": [
+     {
+      "node": "stream",
+      "class": "recordstream.core.stream.Stream",
+      "kind": "engine",
+      "loc": "{folder}/gated_in_a_stream.yaml:1:9",
+      "params": [
+       "chunk_size",
+       "class_names"
+      ],
+      "inputs": [
+       {
+        "name": "source",
+        "type": "Source",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[0]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       },
+       {
+        "name": "ops[1]",
+        "type": "Op",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "stream",
+        "type": "Stream",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[0]",
+      "class": "twins.Grade",
+      "kind": "op",
+      "loc": "{folder}/gated_in_a_stream.yaml:3:7",
+      "params": [
+       "limit"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       },
+       {
+        "name": "high",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "low",
+        "type": "Record",
+        "entry": ""
+       }
+      ]
+     },
+     {
+      "node": "stream.ops[1]",
+      "class": "twins.When",
+      "kind": "op",
+      "loc": "{folder}/gated_in_a_stream.yaml:4:7",
+      "params": [
+       "requires",
+       "amount"
+      ],
+      "inputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "required": false,
+        "entry": ""
+       }
+      ],
+      "outputs": [
+       {
+        "name": "record",
+        "type": "Record",
+        "entry": ""
+       },
+       {
+        "name": "op",
+        "type": "Op",
+        "entry": ""
+       }
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[0]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "stream.ops[1]",
+      "source_socket": "op",
+      "target": "stream",
+      "target_socket": "ops[1]",
+      "kind": "list",
+      "type": "Op"
+     },
+     {
+      "source": "stream.ops[0]",
+      "source_socket": "record",
+      "target": "stream.ops[1]",
+      "target_socket": "record",
+      "kind": "record",
+      "type": "Record"
+     }
+    ],
+    "problems": []
    }
   },
   {

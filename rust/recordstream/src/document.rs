@@ -20,12 +20,12 @@ use crate::model::{derive, derive_held};
 use crate::session::read_text;
 use crate::settings::{
     declared_settings, include_settings, included_settings, set_line, settings_path, spell,
-    SettingNode, GATE_PARAM, LOCKED, SETTINGS_ONLY, WIRED_SLOTS,
+    SettingField, SettingNode, GATE_PARAM, LOCKED, SETTINGS_ONLY, WIRED_SLOTS,
 };
 use crate::side_cards::{given_lines, unwire_edits};
 use crate::trace::check_rows;
 use crate::value::Value;
-use crate::wiring::{add_member, add_node, declared_kind, op_member, remove_member};
+use crate::wiring::{add_member, add_node, declared_kind, op_member, without_member};
 use crate::yamltext::{
     apply, compose, drop_item_edit, drop_pair_edit, insert_lines_edit, located, marker_start,
     one_line, pair, pair_stop_line, remove_pair_edit, rename, replace_scalar_edit, set_kwarg, Edit,
@@ -87,7 +87,7 @@ pub(crate) fn is_contract(value: &Node) -> bool {
 /// problems ([`Model::check`](crate::model::Model::check): a wire whose types do not meet, a required input nothing is wired
 /// into, the contract's declaration) and, when it has a contract, the chain refused with what the
 /// contract takes provided. A graph without a contract has its host provide whatever a step reads, so its
-/// chain is never refused for an entry (`_Builder.provided`).
+/// chain is refused for an outcome alone (`_Builder.provided`).
 fn problems(graph: &Path, text: Option<&str>, held: Option<String>) -> Result<Vec<String>, Error> {
     if let Ok(Some(file)) = included_settings(graph, text) {
         let lines = match &held {
@@ -103,7 +103,7 @@ fn problems(graph: &Path, text: Option<&str>, held: Option<String>) -> Result<Ve
             }
         }
     }
-    let loaded = match Graph::load_texts(graph, text, None, held.clone()) {
+    let loaded = match Graph::load_runnable(graph, text, held.clone()) {
         Ok(loaded) => loaded,
         Err(refused) => return Ok(vec![refused.to_string()]),
     };
@@ -121,9 +121,10 @@ fn problems(graph: &Path, text: Option<&str>, held: Option<String>) -> Result<Ve
         Err(refused) => return Ok(vec![refused.to_string()]),
     };
     let mut found = model.check();
-    let Some(provided) = model.provided() else {
+    let Some(loaded) = loaded else {
         return Ok(found);
     };
+    let provided = model.provided().unwrap_or_else(|| model.read_entries());
     found.extend(check_rows(&loaded, &provided, &graph.to_string_lossy()).1);
     Ok(found)
 }
@@ -140,11 +141,25 @@ pub(crate) fn check(
     loc: &str,
     allow: &[String],
 ) -> Result<(), Error> {
+    check_against(graph, None, text, held, what, loc, allow)
+}
+
+/// [`check`], the graph as it is held as `was` (`None`: its file): one edit of several made
+/// together, the ones before it not yet written.
+fn check_against(
+    graph: &Path,
+    was: Option<&str>,
+    text: Option<&str>,
+    held: Option<String>,
+    what: &str,
+    loc: &str,
+    allow: &[String],
+) -> Result<(), Error> {
     let after = problems(graph, text, held)?;
     if after.is_empty() {
         return Ok(());
     }
-    let mut before: Vec<String> = problems(graph, None, None)?
+    let mut before: Vec<String> = problems(graph, was, None)?
         .iter()
         .map(|problem| where_free(problem))
         .collect();
@@ -269,35 +284,7 @@ pub(crate) fn set_param(
         .iter()
         .find(|field| field.node == node && field.param == param)
     {
-        // the file the graph names in its include: line, else the one beside it — named by the
-        // same edit, so the graph file alone stays the whole document (`_including`)
-        let settings = match included_settings(graph, Some(&text))? {
-            Some(named) => given(graph, &named)?,
-            None => settings_path(graph),
-        };
-        let current = if settings.is_file() {
-            read_text(&settings)?
-        } else {
-            String::new()
-        };
-        let changed = set_line(&current, field, &spell(value)?);
-        let including = include_settings(&text, graph, &settings)?;
-        let naming = (including != text).then_some(including.as_str());
-        check(graph, naming, Some(changed.clone()), &what, &loc, &[])?;
-        // written in the order of their paths, as `Graph.write` writes its texts
-        let mut files = vec![(settings, changed)];
-        if let Some(including) = naming {
-            files.push((graph.to_path_buf(), including.to_owned()));
-        }
-        files.sort_by(|a, b| {
-            let key = |path: &Path| absolute(path).unwrap_or_else(|_| path.to_path_buf());
-            key(&a.0).cmp(&key(&b.0))
-        });
-        let mut wrote = Vec::new();
-        for (file, text) in files {
-            wrote.extend(written(&file, &text)?);
-        }
-        return Ok(wrote);
+        return set_fields(graph, &text, &[(field, value)], &what, &loc);
     }
     if let Some(why) = declared
         .unaddressable
@@ -311,6 +298,95 @@ pub(crate) fn set_param(
     let patched = set_kwarg(&text, op_key, op, param, &spell(value)?).map_err(Error::Value)?;
     check(graph, Some(&patched), None, &what, &loc, &[])?;
     Ok(written(graph, &patched)?.into_iter().collect())
+}
+
+/// Set the settings `values` names by their key as ONE edit (`Graph.set_settings`): the settings
+/// file gets every line, then the graph is checked once, all of them together — two settings may
+/// hold only together. Refused, changing nothing: a key that is none of the graph's settings,
+/// and values the graph gains a problem with.
+pub(crate) fn set_settings(graph: &Path, values: &[(&str, Value)]) -> Result<Vec<PathBuf>, Error> {
+    let text = read_text(graph)?;
+    let declared = declared_settings(&text, &graph.to_string_lossy(), &setting_nodes(graph)?);
+    let mut chosen = Vec::new();
+    let mut unknown = Vec::new();
+    for (key, value) in values {
+        match declared.fields.iter().find(|field| field.key == *key) {
+            Some(field) => chosen.push((field, value)),
+            None => unknown.push(*key),
+        }
+    }
+    if !unknown.is_empty() {
+        let known: Vec<&str> = declared.fields.iter().map(|f| f.key.as_str()).collect();
+        return Err(Error::Value(format!(
+            "{} is not a setting of {} — its settings are: {}",
+            unknown.join(", "),
+            stem(graph),
+            if known.is_empty() {
+                "none".to_owned()
+            } else {
+                known.join(", ")
+            }
+        )));
+    }
+    match chosen.as_slice() {
+        [] => Ok(Vec::new()),
+        [(field, value)] if !field.node.is_empty() => {
+            set_param(graph, &field.node, &field.param, value)
+        }
+        [(field, value)] => {
+            let what = format!("{} = {}", field.param, value_repr(value));
+            set_fields(graph, &text, &chosen, &what, "")
+        }
+        // each problem names its own place
+        several => set_fields(
+            graph,
+            &text,
+            several,
+            &format!("{} settings", several.len()),
+            "",
+        ),
+    }
+}
+
+/// Write `fields` with their values into the settings file the graph `text` names in its include:
+/// line, else the one beside it — named by the same edit, so the graph file alone stays the whole
+/// document (`_set_fields`, `_including`).
+fn set_fields(
+    graph: &Path,
+    text: &str,
+    fields: &[(&SettingField, &Value)],
+    what: &str,
+    loc: &str,
+) -> Result<Vec<PathBuf>, Error> {
+    let settings = match included_settings(graph, Some(text))? {
+        Some(named) => given(graph, &named)?,
+        None => settings_path(graph),
+    };
+    let mut changed = if settings.is_file() {
+        read_text(&settings)?
+    } else {
+        String::new()
+    };
+    for (field, value) in fields {
+        changed = set_line(&changed, field, &spell(value)?);
+    }
+    let including = include_settings(text, graph, &settings)?;
+    let naming = (including != text).then_some(including.as_str());
+    check(graph, naming, Some(changed.clone()), what, loc, &[])?;
+    // written in the order of their paths, as `Graph.write` writes its texts
+    let mut files = vec![(settings, changed)];
+    if let Some(including) = naming {
+        files.push((graph.to_path_buf(), including.to_owned()));
+    }
+    files.sort_by(|a, b| {
+        let key = |path: &Path| absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        key(&a.0).cmp(&key(&b.0))
+    });
+    let mut wrote = Vec::new();
+    for (file, text) in files {
+        wrote.extend(written(&file, &text)?);
+    }
+    Ok(wrote)
 }
 
 /// `file` (a resolved path) as the caller named the graph's folder (`_given`).
@@ -946,20 +1022,63 @@ pub(crate) fn add_step(
 pub(crate) fn remove_step(graph: &Path, name: &str) -> Result<Vec<PathBuf>, Error> {
     let text = read_text(graph)?;
     refuse_locked(graph, &text)?;
+    let patched = without_step(graph, &text, name)?;
+    Ok(written(graph, &patched)?.into_iter().collect())
+}
+
+/// Remove several nodes as ONE edit, all of them or none (`Graph.remove_steps`): the last in the
+/// document first, each as [`remove_step`] removes it. A step inside a subgraph that goes too
+/// goes with it.
+pub(crate) fn remove_steps(graph: &Path, names: &[&str]) -> Result<Vec<PathBuf>, Error> {
+    let mut text = read_text(graph)?;
+    refuse_locked(graph, &text)?;
+    if names.is_empty() {
+        return Err(Error::Value("remove needs at least one node".to_owned()));
+    }
     let root = composed(graph, &text)?;
+    for name in names {
+        refuse_host(root.as_ref(), &stem(graph), name)?;
+        find(root.as_ref(), &stem(graph), name)?;
+    }
+    let within = |name: &str, other: &str| {
+        name.strip_prefix(other)
+            .is_some_and(|rest| rest.starts_with('/'))
+    };
+    let mut removed: Vec<&str> = names
+        .iter()
+        .filter(|name| !names.iter().any(|other| within(name, other)))
+        .copied()
+        .collect();
+    let order = node_names(root.as_ref(), &stem(graph));
+    removed.sort_by_key(|name| std::cmp::Reverse(order.iter().position(|node| node == name)));
+    removed.dedup();
+    refuse_inside(graph, &removed)?;
+    for name in removed {
+        text = without_step(graph, &text, name)?;
+    }
+    Ok(written(graph, &text)?.into_iter().collect())
+}
+
+/// `text` without the node `name`, checked against `text` as it is.
+fn without_step(graph: &Path, text: &str, name: &str) -> Result<String, Error> {
+    let root = composed(graph, text)?;
     refuse_host(root.as_ref(), &stem(graph), name)?;
     let found = find(root.as_ref(), &stem(graph), name)?;
     if op_member(name).is_some() {
-        return remove_member(graph, found, name);
+        let patched = without_member(graph, text, name)?;
+        let what = format!("remove {}", repr(name));
+        let loc = node_loc(graph, text, found)?;
+        check_against(graph, Some(text), Some(&patched), None, &what, &loc, &[])?;
+        return Ok(patched);
     }
     refuse_member(found, name)?;
     let root = root.as_ref().expect("a graph with a node has a root");
     if !found.step {
-        return remove_card(graph, &text, found, name);
+        return without_card(graph, text, found, name);
     }
     let steps = steps_of(Some(root));
     let (key, step) = (found.key, found.value);
-    refuse_one_line(graph, &text, root, "remove a step")?;
+    refuse_one_line(graph, text, root, "remove a step")?;
     let position = steps
         .iter()
         .position(|(other, _)| other.scalar() == Some(name))
@@ -969,7 +1088,7 @@ pub(crate) fn remove_step(graph: &Path, name: &str) -> Result<Vec<PathBuf>, Erro
         None if position > 0 => steps[position - 1].0.scalar().map(str::to_owned),
         None => None,
     };
-    let mut edits = vec![remove_pair_edit(&text, key, step)];
+    let mut edits = vec![remove_pair_edit(text, key, step)];
     for (other, value) in &steps {
         if other.scalar() == Some(name) || value.pairs().is_none() {
             continue;
@@ -980,7 +1099,7 @@ pub(crate) fn remove_step(graph: &Path, name: &str) -> Result<Vec<PathBuf>, Erro
         {
             match &upstream {
                 Some(upstream) => edits.push(replace_scalar_edit(reads, upstream)),
-                None => edits.extend(drop_pair_edit(&text, value, "from")),
+                None => edits.extend(drop_pair_edit(text, value, "from")),
             }
         }
     }
@@ -1000,26 +1119,20 @@ pub(crate) fn remove_step(graph: &Path, name: &str) -> Result<Vec<PathBuf>, Erro
         };
         edits.extend(outputs_edit(root, name, upstream));
     }
-    let patched = apply(&text, &edits);
+    let patched = apply(text, &edits);
     let what = format!("remove_step {}", repr(name));
-    check(
-        graph,
-        Some(&patched),
-        None,
-        &what,
-        &step_loc(graph, &text, step)?,
-        &[],
-    )?;
-    Ok(written(graph, &patched)?.into_iter().collect())
+    let loc = step_loc(graph, text, step)?;
+    check_against(graph, Some(text), Some(&patched), None, &what, &loc, &[])?;
+    Ok(patched)
 }
 
-/// Remove the card `found`, named `name`, and write it (`_remove_card`): its key's lines go, and
+/// `text` without the card `found`, named `name` (`_remove_card`): its key's lines go, and
 /// every `!ref:<name>` with it — its pair, or its list item — and the name in what the contract
 /// gives, so what read it is left unwired,
 /// its required input open (allowed). Refused, changing nothing: the graph's contract (it says
 /// what the graph takes and gives), and a card a text reads another way (`"${ref:<name>}"` inside
 /// a value, `_ref_: <name>`) — that line is the person's to change first.
-fn remove_card(graph: &Path, text: &str, found: Found, name: &str) -> Result<Vec<PathBuf>, Error> {
+fn without_card(graph: &Path, text: &str, found: Found, name: &str) -> Result<String, Error> {
     if is_contract(found.value) {
         return Err(Error::Value(format!(
             "{name} is the graph's root — it says what the graph takes and gives; it can't be \
@@ -1027,7 +1140,7 @@ fn remove_card(graph: &Path, text: &str, found: Found, name: &str) -> Result<Vec
         )));
     }
     let Some(root) = composed(graph, text)? else {
-        return Ok(Vec::new());
+        return Ok(text.to_owned());
     };
     let file = absolute(graph)?.to_string_lossy().into_owned();
     let mut edits = vec![remove_pair_edit(text, found.key, found.value)];
@@ -1051,15 +1164,9 @@ fn remove_card(graph: &Path, text: &str, found: Found, name: &str) -> Result<Vec
     let patched = apply(text, &edits);
     let allow = model.map(|model| model.filled_by(name)).unwrap_or_default();
     let what = format!("remove {name}");
-    check(
-        graph,
-        Some(&patched),
-        None,
-        &what,
-        &node_loc(graph, text, found)?,
-        &allow,
-    )?;
-    Ok(written(graph, &patched)?.into_iter().collect())
+    let loc = node_loc(graph, text, found)?;
+    check_against(graph, Some(text), Some(&patched), None, &what, &loc, &allow)?;
+    Ok(patched)
 }
 
 /// The edits dropping every `!ref:<name>` under `node` outside the card `card` — its pair, or

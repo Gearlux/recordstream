@@ -953,7 +953,10 @@ pub(crate) fn check_rows(
     let refusal = check_level(
         &graph.flow,
         &graph.steps,
-        &provided,
+        Reaching {
+            provided: &provided,
+            raised: &[],
+        },
         place,
         "",
         None,
@@ -963,27 +966,36 @@ pub(crate) fn check_rows(
     (rows, refusal)
 }
 
+/// What reaches a level from before it: the record's entries, and the outcomes raised.
+struct Reaching<'a> {
+    provided: &'a [String],
+    raised: &'a [String],
+}
+
 /// [`check_rows`] for one level: the steps of a flow, or a subgraph's inside, whose node names
 /// start with `prefix`. A subgraph's inner rows follow its own, checked with what reaches the
 /// subgraph; a refusal inside is the one answered, since it names the node that needs the entry.
 fn check_level(
     flow: &Flow,
     steps: &[Step],
-    provided: &[String],
+    reaching: Reaching,
     place: &str,
     prefix: &str,
     parent: Option<&str>,
     rows: &mut Vec<Json>,
 ) -> Result<(), String> {
+    let Reaching { provided, raised } = reaching;
     let provided: Vec<&str> = provided.iter().map(String::as_str).collect();
     let declared: Vec<Declared> = (0..steps.len())
         .map(|index| {
             let op = flow.op(index);
-            (
-                steps[index].op_name().unwrap_or_default().to_owned(),
-                op.and_then(|op| op.consumes()),
-                op.and_then(|op| op.produces()),
-            )
+            Declared {
+                name: steps[index].op_name().unwrap_or_default().to_owned(),
+                consumes: op.and_then(|op| op.consumes()),
+                produces: op.and_then(|op| op.produces()),
+                flags: op.map(|op| op.flags()).unwrap_or_default(),
+                requires: op.map(|op| op.requires()).unwrap_or_default(),
+            }
         })
         .collect();
     for (index, lineage) in flow.lineages().into_iter().enumerate() {
@@ -996,7 +1008,7 @@ fn check_level(
         let mut available: Vec<String> = provided.iter().map(|entry| (*entry).to_owned()).collect();
         for &earlier in &with_op {
             for entry in declared[earlier]
-                .2
+                .produces
                 .iter()
                 .flat_map(|produces| produces.keys())
             {
@@ -1014,8 +1026,8 @@ fn check_level(
             "node": name,
             "op": step.op_name(),
             "available": available,
-            "consumes": entries(&declared[index].1),
-            "produces": entries(&declared[index].2),
+            "consumes": entries(&declared[index].consumes),
+            "produces": entries(&declared[index].produces),
             "complete": true,
             "verdict": "ok",
         });
@@ -1029,7 +1041,8 @@ fn check_level(
                 .chain([&index])
                 .map(|&at| &declared[at])
                 .collect();
-            if let Err(refused) = check_chain(&chain, &provided, &format!("{place}:{name}")) {
+            if let Err(refused) = check_chain(&chain, &provided, raised, &format!("{place}:{name}"))
+            {
                 row["verdict"] = json!("refused");
                 row["error"] = json!(refused);
                 refusal = Some(refused);
@@ -1046,11 +1059,20 @@ fn check_level(
             row["inner"] = json!(names);
         }
         rows.push(row);
+        let before: Vec<String> = with_op
+            .iter()
+            .flat_map(|&earlier| &declared[earlier].flags)
+            .chain(raised)
+            .cloned()
+            .collect();
         let inside = with_inside(step, |inner, inner_flow| {
             check_level(
                 inner_flow,
                 inner,
-                &available,
+                Reaching {
+                    provided: &available,
+                    raised: &before,
+                },
                 place,
                 &head,
                 Some(&name),
@@ -1067,13 +1089,27 @@ fn check_level(
     Ok(())
 }
 
-/// One op as the chain check reads it: its name, and the entries it consumes and produces.
-pub(crate) type Declared = (String, Option<Entries>, Option<Entries>);
+/// One op as the chain check reads it: its name, the entries it consumes and produces, the
+/// outcomes it raises and the one it hangs off.
+#[derive(Default)]
+pub(crate) struct Declared {
+    name: String,
+    consumes: Option<Entries>,
+    produces: Option<Entries>,
+    flags: Vec<String>,
+    requires: String,
+}
 
 /// Check that a chain holds together BEFORE it runs (`check_chain`): every entry an op
-/// consumes is `provided` or produced by an op before it. The refusal names the op and the
-/// entry, and says whether an op produces it LATER; `place` comes first in it.
-pub(crate) fn check_chain(ops: &[&Declared], provided: &[&str], place: &str) -> Result<(), String> {
+/// consumes is `provided` or produced by an op before it, the outcome it hangs off is `raised`
+/// before the chain or by an op before it, and no outcome is raised twice. The refusal names the
+/// op and the entry, and says whether an op produces it LATER; `place` comes first in it.
+pub(crate) fn check_chain(
+    ops: &[&Declared],
+    provided: &[&str],
+    raised: &[String],
+    place: &str,
+) -> Result<(), String> {
     let prefix = if place.is_empty() {
         String::new()
     } else {
@@ -1081,12 +1117,23 @@ pub(crate) fn check_chain(ops: &[&Declared], provided: &[&str], place: &str) -> 
     };
     let mut available: Vec<String> = provided.iter().map(|entry| (*entry).to_owned()).collect();
     let mut written: IndexMap<&str, &str> = IndexMap::new();
-    for (name, _, produces) in ops {
+    let mut raised_by: IndexMap<&str, &str> = raised
+        .iter()
+        .map(|flag| (flag.as_str(), "a node before this chain"))
+        .collect();
+    for Declared { name, produces, .. } in ops {
         for entry in produces.iter().flat_map(|produces| produces.keys()) {
             written.entry(entry.as_str()).or_insert(name.as_str());
         }
     }
-    for (name, consumes, produces) in ops {
+    for Declared {
+        name,
+        consumes,
+        produces,
+        flags,
+        requires,
+    } in ops
+    {
         for entry in consumes.iter().flat_map(|consumes| consumes.keys()) {
             if available.contains(entry) {
                 continue;
@@ -1113,6 +1160,29 @@ pub(crate) fn check_chain(ops: &[&Declared], provided: &[&str], place: &str) -> 
                 "{prefix}{name} needs the record entry {}, which nothing before it produces — {from}",
                 repr(entry)
             ));
+        }
+        if !requires.is_empty() && !raised_by.contains_key(requires.as_str()) {
+            let mut known: Vec<&str> = raised_by.keys().copied().collect();
+            known.sort_unstable();
+            return Err(format!(
+                "{prefix}{name} is gated on the flag {}, which no node before it raises — the flags \
+                 available at that point are: {}",
+                repr(requires),
+                if known.is_empty() {
+                    "none".to_owned()
+                } else {
+                    known.join(", ")
+                }
+            ));
+        }
+        for flag in flags {
+            if let Some(other) = raised_by.insert(flag, name) {
+                return Err(format!(
+                    "{prefix}the flag {} is declared by both {other} and {name} — a gate naming it \
+                     could not say which node decided it, so declare it once",
+                    repr(flag)
+                ));
+            }
         }
         available.extend(
             produces
@@ -1224,29 +1294,38 @@ mod chain_tests {
     }
 
     fn measure() -> Declared {
-        ("Measure".into(), entries(&["signal"]), entries(&["clock"]))
+        Declared {
+            name: "Measure".into(),
+            consumes: entries(&["signal"]),
+            produces: entries(&["clock"]),
+            ..Declared::default()
+        }
     }
 
     fn classify() -> Declared {
-        ("Classify".into(), entries(&["clock"]), None)
+        Declared {
+            name: "Classify".into(),
+            consumes: entries(&["clock"]),
+            ..Declared::default()
+        }
     }
 
     // Python: tests/test_chain_contract.py::test_a_need_nothing_produces_names_the_node_and_the_key
     #[test]
     fn a_need_nothing_produces_names_the_node_and_the_key() {
-        let refused = check_chain(&[&classify()], &["signal"], "").unwrap_err();
+        let refused = check_chain(&[&classify()], &["signal"], &[], "").unwrap_err();
         assert_eq!(
             refused,
             "Classify needs the record entry 'clock', which nothing before it produces — the chain \
              has signal at that point (an op that DOES write it must declare it in `produces`)"
         );
-        assert!(check_chain(&[&measure(), &classify()], &["signal"], "").is_ok());
+        assert!(check_chain(&[&measure(), &classify()], &["signal"], &[], "").is_ok());
     }
 
     // Python: tests/test_chain_contract.py::test_the_message_says_where_the_chain_stands
     #[test]
     fn the_message_says_where_the_chain_stands() {
-        let refused = check_chain(&[&measure(), &classify()], &[], "view.yaml").unwrap_err();
+        let refused = check_chain(&[&measure(), &classify()], &[], &[], "view.yaml").unwrap_err();
         assert!(refused.starts_with("view.yaml: Measure needs the record entry 'signal'"));
         assert!(refused.ends_with("the chain has nothing at that point (an op that DOES write it must declare it in `produces`)"));
     }
@@ -1254,8 +1333,23 @@ mod chain_tests {
     // Python: tests/test_chain_contract.py::test_a_producer_further_down_the_chain_does_not_count
     #[test]
     fn a_producer_further_down_the_chain_does_not_count() {
-        let refused = check_chain(&[&classify(), &measure()], &["signal"], "").unwrap_err();
+        let refused = check_chain(&[&classify(), &measure()], &["signal"], &[], "").unwrap_err();
         assert!(refused
             .ends_with("Measure produces it, but LATER in the chain — move it before Classify"));
+    }
+
+    // Python: tests/test_chain_contract.py::test_a_gate_may_name_a_flag_raised_before_the_chain,
+    // ::test_the_flags_raised_before_are_listed_when_a_gate_names_another
+    #[test]
+    fn a_gate_may_name_a_flag_raised_before_the_chain() {
+        let gated = |flag: &str| Declared {
+            name: "When".into(),
+            requires: flag.to_owned(),
+            ..Declared::default()
+        };
+        let raised = ["high".to_owned()];
+        assert!(check_chain(&[&gated("high")], &[], &raised, "").is_ok());
+        let refused = check_chain(&[&gated("low")], &[], &raised, "").unwrap_err();
+        assert!(refused.ends_with("the flags available at that point are: high"));
     }
 }

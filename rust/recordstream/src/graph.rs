@@ -211,6 +211,37 @@ impl Graph {
         file: Option<&Path>,
         held: Option<String>,
     ) -> Result<Self, Error> {
+        Self::build(&Self::document(graph, text, file, held)?, graph)
+    }
+
+    /// [`Graph::load_texts`], or `None` for a document no record runs through: one of several
+    /// streams (a training's `train_set` and `val_set`) or of cards alone is a graph all the same.
+    pub(crate) fn load_runnable(
+        graph: &Path,
+        text: Option<&str>,
+        held: Option<String>,
+    ) -> Result<Option<Self>, Error> {
+        let document = Self::document(graph, text, None, held)?;
+        let runs = match &document {
+            confluid::Value::Map(top) => {
+                let streams = top.iter().filter(
+                    |(_, value)| matches!(value, confluid::Value::Target(one) if is_stream(one)),
+                );
+                matches!(top.get_str("flow"), Some(confluid::Value::Map(_))) || streams.count() == 1
+            }
+            confluid::Value::Target(marker) => is_stream(marker),
+            _ => false,
+        };
+        runs.then(|| Self::build(&document, graph)).transpose()
+    }
+
+    /// The settled document [`Graph::load_texts`] builds.
+    fn document(
+        graph: &Path,
+        text: Option<&str>,
+        file: Option<&Path>,
+        held: Option<String>,
+    ) -> Result<confluid::Value, Error> {
         let graph_text = match text {
             Some(text) => text.to_owned(),
             None => read(graph)?,
@@ -227,7 +258,7 @@ impl Graph {
         if let Some(text) = text {
             texts.insert(whole.clone(), text.to_owned());
         }
-        let document = match (held, file) {
+        Ok(match (held, file) {
             (Some(held), Some(file)) => {
                 let file = absolute(&file)?;
                 let refused = refused_settings(graph, text, &file, &held)?;
@@ -247,8 +278,7 @@ impl Graph {
             }
             // the graph alone — one that includes a file not there is refused in confluid's words
             _ => load(LoadInput::Path(whole), Some(texts))?,
-        };
-        Self::build(&document, graph)
+        })
     }
 
     /// What the settled `document` runs a record through, each step's op built: its `flow:`,
@@ -834,6 +864,20 @@ impl Op for SharedOp {
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .produces()
+    }
+
+    fn flags(&self) -> Vec<String> {
+        self.0
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .flags()
+    }
+
+    fn requires(&self) -> String {
+        self.0
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .requires()
     }
 
     fn set_param(&mut self, name: &str, value: Value) -> Result<(), Error> {

@@ -220,14 +220,15 @@ The marker rides the *value*, not the key, so a chain that renames the entry can
 
 ### What else a format may do
 
-Every format reads. Beyond that, a format may implement three optional parts, each a protocol you check with
+Every format reads. Beyond that, a format may have four optional parts, each a protocol you check with
 `isinstance`:
 
-| protocol | its methods | what it is for |
+| protocol | what it has | what it is for |
 |---|---|---|
 | `ScansFiles` | `scan(path)` | the metadata alone, as above |
 | `WritesFiles` | `write(record, stem) -> [paths]`, `written_last(stem) -> path` | a whole record as new files; `written_last` names the file the write ends with, so a finished write is told from one stopped halfway |
 | `WritesAnnotations` | `write_annotations(record, path, *, output_dir="", skip_suffix="_source")` | a record's edited annotations back into the file it was read from |
+| `NamesEntries` | `entries = {"signal": "Signal"}` | the entries its records hold, and their item types: a graph that starts with `ReadFile` shows them, and wires them to the steps that read them |
 
 ```python
 from recordstream.formats import WritesFiles, file_formats

@@ -27,8 +27,8 @@ _Declaration = Literal["none", "names", "types"]
 
 
 def _declaration(op: Any) -> _Declaration:  # an op of any family, or None for a fan-in step
-    """How an op declares its interface: by record-entry NAME (``{key: type}``), by TYPE (a
-    ``Transform``'s non-empty tuple of item classes), or not at all (absent or empty).
+    """How an op declares its interface: by record-entry NAME (``{key: type}``, or a ``match_entries`` that answers
+    with names), by TYPE (a ``Transform``'s non-empty tuple of item classes), or not at all (absent or empty).
 
     The distinction matters because ``check_chain`` reads the declaration as ``{record key: type}``
     and, handed a tuple of classes, takes each CLASS for a key (root ``TASKS.md``; measured:
@@ -40,7 +40,7 @@ def _declaration(op: Any) -> _Declaration:  # an op of any family, or None for a
     declared = (getattr(op, "consumes", None), getattr(op, "produces", None))
     if any(isinstance(value, (tuple, list)) and value for value in declared):
         return "types"
-    if any(isinstance(value, dict) for value in declared):
+    if any(isinstance(value, dict) for value in declared) or callable(getattr(op, "match_entries", None)):
         return "names"
     return "none"
 

@@ -24,7 +24,16 @@ from typing import Any, Dict, List, Tuple
 import pytest
 
 import recordstream.formats as formats_module
-from recordstream.formats import FileFormat, ScansFiles, WritesAnnotations, WritesFiles, file_formats, sibling
+from recordstream.formats import (
+    FileFormat,
+    NamesEntries,
+    ScansFiles,
+    WritesAnnotations,
+    WritesFiles,
+    file_formats,
+    named_entries,
+    sibling,
+)
 
 
 class _FakeFormat:
@@ -158,6 +167,7 @@ class TestTheOptionalPartsAreDeclared:
         assert not isinstance(fmt, ScansFiles)
         assert not isinstance(fmt, WritesFiles)
         assert not isinstance(fmt, WritesAnnotations)
+        assert not isinstance(fmt, NamesEntries)
 
     def test_a_format_that_scans_is_a_ScansFiles(self) -> None:
         assert isinstance(_ScanningFormat(), ScansFiles)
@@ -178,6 +188,26 @@ class TestTheOptionalPartsAreDeclared:
         """A scanner that names no stand-ins (most do not) is still a scanner: the attribute defaults to none."""
         assert not hasattr(_ScanningFormat(), "scan_stands_in")
         assert isinstance(_ScanningFormat(), ScansFiles)
+
+
+class _NamingFormat(_FakeFormat):
+    """A format that says what its records hold."""
+
+    def __init__(self, **entries: str) -> None:
+        self.entries = entries
+
+
+class TestTheEntriesAFormatNames:
+    """What the records of several formats hold is said before a file is read: :func:`named_entries`."""
+
+    def test_the_entries_of_every_format_are_there(self) -> None:
+        formats = [_NamingFormat(image="Image"), _FakeFormat(), _NamingFormat(image="Image", target="Boxes")]
+        assert named_entries(formats) == {"image": "Image", "target": "Boxes"}
+
+    def test_an_entry_two_formats_give_another_type_is_there_with_its_type_unknown(self) -> None:
+        one, two = _NamingFormat(picture="Image"), _NamingFormat(picture="Mask")
+        assert named_entries([one, two]) == named_entries([two, one]) == {"picture": "*"}
+        assert named_entries([one, two, one]) == {"picture": "*"}
 
 
 class TestSiblingPairing:

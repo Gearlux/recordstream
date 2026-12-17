@@ -3371,8 +3371,9 @@ chose the library and a domain program.
   spells it), every other byte kept. Python checks an edit by deriving the edited graph's model and refusing a
   gained problem (`_commit`). Here the problems are the edited graph's refusal to LOAD (its settings read, every op
   built), else its model's problems (§58: a contract's declaration checked against the graph slot kinds and the
-  item types a domain crate registers with `register_item`) and, with a contract, its chain refused from the
-  contract's inputs. The problems are compared without their locations and counted, as Python compares them.
+  item types a domain crate registers with `register_item`) and its chain refused: from the contract's inputs, or,
+  without a contract, for an outcome no step raises. The problems are compared without their locations and counted, as
+  Python compares them.
 - `mcp.rs`: `Server::call_tool` answers a tool as `_in_band` does, `{"error": ...}` for a refusal; `serve_on` speaks
   JSON-RPC a line at a time (the `initialize` handshake, `tools/list`, `tools/call`). The tools' descriptions and
   schemas are the Python server's, word for word.
@@ -3381,7 +3382,7 @@ chose the library and a domain program.
 server's: `tests/mcp_rust_references.py` makes the same calls on twin ops (registered under `twins.<Class>` on both
 sides, declaring the same entries) and writes each answer with the times left out;
 `rust/recordstream/tests/test_mcp.rs` replays them and finds every answer equal. Where an answer cannot be the same
-is a row of `docs/rust.md`: the check reads entries only (the kernel has no gates), `in_place` is always `false` (an
+is a row of `docs/rust.md`: the kernel has no reports, `in_place` is always `false` (an
 op takes its record by value),
 `changed` compares values, not objects, and a typed item is summarised by its text. The edit tools of cards and
 wires (`add_node`, `add_wire`, `remove_wire`) are §59.
@@ -3450,6 +3451,10 @@ the contract gives (a `delivered` wire per name, an `entry` wire per record entr
   as `_schema_types` types it.
 - An op's and a source's record entries are read off the object built from its own parameters, as `_build` reads
   them; a node whose parameters hold a marker or a reference, or that lacks a required socket, is not built.
+- `ops: !ref:<key>` of a top-level list of steps wires those steps into the Stream (`wire_list`); two Streams may
+  share one list, whose steps are drawn once.
+- An outcome an op raises (`Op::flags`) is an output, after its entries; a step that runs on one (`Op::requires`) is
+  wired from it. A subgraph leaves out the outcomes only its own steps run on.
 - The problems (`Model::check`) are what deriving found (a wire whose types do not meet, a reference that names
   nothing, a step reference that names no earlier step, a class that cannot be found), each required input nothing
   is wired into (`_dangling`), then the contract's declaration (`Sides::check_declaration`, then
@@ -3461,8 +3466,8 @@ the contract gives (a `delivered` wire per name, an `entry` wire per record entr
 **Consequences.** The edit check finds what Python's finds for what the model draws. The model is held to Python's:
 `tests/mcp_rust_references.py` writes each document of its `models` with Python's nodes, sockets, wires and
 problems, and `rust/recordstream/tests/test_mcp.rs::a_documents_model_is_pythons_nodes_wires_and_problems` finds
-Rust's equal. What it does not draw is a row of `docs/rust.md`: a stream box's feed wires, a `values` card, gates,
-a list of steps read by `!ref:`, an object written twice. A Rust class registered without a
+Rust's equal. What it does not draw is a row of `docs/rust.md`: a stream box's feed wires, a `values` card, an
+object written twice. A Rust class registered without a
 category is drawn by where it stands, never by its shape.
 
 **Example.** `rust/recordstream/tests/test_mcp.rs::a_card_is_removed_with_the_references_to_it`. Usage:
@@ -4100,7 +4105,7 @@ parses and loads.
 **What you may change.** Where inside recordstream an edit is written, along a real seam (the model versus the edits).
 Not: an edit of a document held outside recordstream.
 
-## 74. A format is one object; its optional parts are declared protocols (`ScansFiles`, `WritesFiles`, `WritesAnnotations`)
+## 74. A format is one object; its optional parts are declared protocols (`ScansFiles`, `WritesFiles`, `WritesAnnotations`, `NamesEntries`)
 
 **Context.** `FileFormat` declared only `matches`, `consumes` and `read`. Three more parts existed: `scan` (§17), a
 whole record written as new files (a converter writing every file of a folder in a format the user names), and edited
@@ -4110,11 +4115,19 @@ package. Nothing declared them: a converter typed its writer as `Any`, and a for
 reading their callers. A writing part duplicates no sink: a sink decides where a record goes and under what name, the
 format decides the bytes.
 
+Which entries a file's record holds was said nowhere either. A graph that starts with `ReadFile` was drawn without
+them, so a step after it could not be shown, or checked, to find the one it reads.
+
 **Decision.**
 
 - One format object carries every part it has. `FileFormat` is what every format implements; `ScansFiles` (`scan`),
   `WritesFiles` (`write`, `written_last`) and `WritesAnnotations` (`write_annotations`) are optional, each a
   `runtime_checkable` protocol beside it.
+- `NamesEntries` (`entries`, `{"signal": "Signal"}`) says which entries the format's records hold, before a file is
+  read. `named_entries(formats)` puts several formats together; an entry two of them type differently is of unknown
+  type. `ReadFile.match_entries` answers them as what it writes, so a graph draws and wires them.
+- `ReadFile` declares no `produces`: a format names what a record MAY hold, and a declaration is a promise the check
+  before a run would refuse a file for.
 - A caller asks `isinstance(fmt, WritesFiles)`, never a method by name.
 - `written_last` belongs to `WritesFiles`: a writer says which file it writes last, so a caller tells a finished write
   from one stopped halfway.

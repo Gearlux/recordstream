@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use confluid::{configurable, SharedTrait};
 use recordstream::mcp::{serve_on, Server, INSTRUCTIONS, RUNS_KEPT};
 use recordstream::model::derive;
+use recordstream::session;
 use recordstream::{register_item, Entries, Error, Item, Op, Record, Source, Value};
 use serde_json::{json, Value as Json};
 
@@ -87,6 +88,52 @@ impl Op for Between {
     fn call(&mut self, record: Record) -> Result<Option<Record>, Error> {
         let number = record["number"].as_f64().unwrap_or(f64::NAN);
         Ok((self.low..=self.high).contains(&number).then_some(record))
+    }
+}
+
+/// Say whether the number is high or low.
+#[configurable(name = "twins.Grade", category = "op", implements(recordstream::Op))]
+#[derive(Debug)]
+pub struct Grade {
+    #[confluid(default = 5.0)]
+    pub limit: f64,
+}
+
+impl Op for Grade {
+    fn call(&mut self, mut record: Record) -> Result<Option<Record>, Error> {
+        let high = record["number"].as_f64().unwrap_or(f64::NAN) >= self.limit;
+        record.insert("high".into(), Value::from(high));
+        record.insert("low".into(), Value::from(!high));
+        Ok(Some(record))
+    }
+
+    fn flags(&self) -> Vec<String> {
+        vec!["high".to_owned(), "low".to_owned()]
+    }
+}
+
+/// Add to the number where an outcome fired.
+#[configurable(name = "twins.When", category = "op", implements(recordstream::Op))]
+#[derive(Debug)]
+pub struct When {
+    #[confluid(default = String::new())]
+    pub requires: String,
+    #[confluid(default = 1.0)]
+    pub amount: f64,
+}
+
+impl Op for When {
+    fn call(&mut self, mut record: Record) -> Result<Option<Record>, Error> {
+        let fired = matches!(record.get(&self.requires), Some(Value::Bool(true)));
+        if self.requires.is_empty() || fired {
+            let number = record["number"].as_f64().unwrap_or(f64::NAN);
+            record.insert("number".into(), Value::from(number + self.amount));
+        }
+        Ok(Some(record))
+    }
+
+    fn requires(&self) -> String {
+        self.requires.clone()
     }
 }
 
@@ -208,6 +255,33 @@ fn replaced(value: &Json, from: &str, to: &str, times: bool) -> Json {
     }
 }
 
+/// The answer of an edit of several things at once, which a program makes and the server has no tool
+/// for; `None` for a tool.
+fn edited(edit: &str, arguments: &Json) -> Option<Json> {
+    let graph = PathBuf::from(arguments["graph"].as_str().unwrap_or_default());
+    let names: Vec<&str> = arguments["names"]
+        .as_array()
+        .map(|names| names.iter().map(|name| name.as_str().unwrap()).collect())
+        .unwrap_or_default();
+    let answer = match edit {
+        "move_members" => {
+            session::move_members(&graph, &names, arguments["index"].as_i64().unwrap())
+        }
+        "remove_steps" => session::remove_steps(&graph, &names),
+        "set_settings" => {
+            let values: Vec<(&str, Value)> = arguments["values"]
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(key, value)| (key.as_str(), Value::from(value.as_f64().unwrap())))
+                .collect();
+            session::set_settings(&graph, &values)
+        }
+        _ => return None,
+    };
+    Some(answer.unwrap_or_else(|refused| json!({"error": refused.to_string()})))
+}
+
 /// Replay the case `name` against a fresh server and compare every answer and the files after.
 fn replay(name: &str) {
     let references = references();
@@ -225,9 +299,9 @@ fn replay(name: &str) {
     let mut server = Server::new();
     for call in case["calls"].as_array().unwrap() {
         let (tool, arguments, expected) = (call[0].as_str().unwrap(), &call[1], &call[2]);
-        let answer = server
-            .call_tool(tool, &replaced(arguments, FOLDER, &real, false))
-            .unwrap();
+        let given = replaced(arguments, FOLDER, &real, false);
+        let answer =
+            edited(tool, &given).unwrap_or_else(|| server.call_tool(tool, &given).unwrap());
         assert_eq!(
             &replaced(&answer, &real, FOLDER, true),
             expected,
@@ -704,4 +778,34 @@ fn a_subgraphs_inner_nodes_are_described_run_rerun_and_set() {
 #[test]
 fn a_subgraph_in_a_streams_op_list_is_run_rerun_and_set() {
     replay("stream_subgraph");
+}
+
+// Python: case "shared_list" (test_flow_document_shared_lists.py::TestASharedList)
+#[test]
+fn a_list_of_steps_several_streams_read_is_drawn_once_and_run() {
+    replay("shared_list");
+}
+
+// Python: case "gated" (test_chain_contract.py::test_a_gate_on_a_flag_nobody_raises_is_refused)
+#[test]
+fn a_step_hangs_off_an_outcome_an_earlier_step_raises() {
+    replay("gated");
+}
+
+// Python: case "move_members" (Graph.move_members)
+#[test]
+fn several_members_of_a_list_move_together() {
+    replay("move_members");
+}
+
+// Python: case "remove_steps" (Graph.remove_steps)
+#[test]
+fn several_nodes_are_removed_as_one_edit_or_none() {
+    replay("remove_steps");
+}
+
+// Python: case "set_settings" (Graph.set_settings)
+#[test]
+fn several_settings_are_set_as_one_edit() {
+    replay("set_settings");
 }

@@ -24,7 +24,7 @@ use confluid::global_registry;
 
 use crate::document::{
     check, composed, find, is_contract, node_loc, refuse_locked, spell_mapping, stem, steps_of,
-    written, Found, TOP_LEVEL_NOT_NODES,
+    written, TOP_LEVEL_NOT_NODES,
 };
 use crate::error::{repr, repr_list, Error};
 use crate::model::{accepted_types, choose_output, derive, kind_of, meets, unwired, Model};
@@ -866,25 +866,24 @@ pub(crate) fn add_member(
     ))
 }
 
-/// `remove_step` of a member of an op list (`_remove_member`): its lines, or its text and one
-/// comma in a one-line `[…]`, go; the last member of a block list leaves `ops: []`.
-pub(crate) fn remove_member(graph: &Path, found: Found, name: &str) -> Result<Vec<PathBuf>, Error> {
-    let text = read_text(graph)?;
-    let root = composed(graph, &text)?;
+/// `text` without a member of an op list (`_remove_member`): its lines, or its text and one comma
+/// in a one-line `[…]`, go; the last member of a block list leaves `ops: []`.
+pub(crate) fn without_member(graph: &Path, text: &str, name: &str) -> Result<String, Error> {
+    let root = composed(graph, text)?;
     let (owner_path, owner, slot, index) =
         op_member(name).expect("remove_step routes members here");
-    let (key, sequence) = op_list(graph, &text, root.as_ref(), owner_path, owner, slot)?;
+    let (key, sequence) = op_list(graph, text, root.as_ref(), owner_path, owner, slot)?;
     let items = members(sequence);
     if index >= items.len() {
         return Err(Error::Key(format!("no member {}", repr(name))));
     }
     let mut edits: Vec<Edit> = Vec::new();
-    if flow_style(&text, sequence) {
-        edits.extend(drop_item_edit(&text, sequence, index));
+    if flow_style(text, sequence) {
+        edits.extend(drop_item_edit(text, sequence, index));
     } else {
         edits.push((
-            line_start(&text, member_start(&text, sequence, index)),
-            line_start(&text, member_stop(&text, sequence, index)),
+            line_start(text, member_start(text, sequence, index)),
+            line_start(text, member_stop(text, sequence, index)),
             String::new(),
         ));
         if items.len() == 1 {
@@ -892,52 +891,90 @@ pub(crate) fn remove_member(graph: &Path, found: Found, name: &str) -> Result<Ve
             edits.push((colon + 1, colon + 1, " []".to_owned()));
         }
     }
-    let patched = apply(&text, &edits);
-    check(
-        graph,
-        Some(&patched),
-        None,
-        &format!("remove {}", repr(name)),
-        &node_loc(graph, &text, found)?,
-        &[],
-    )?;
-    Ok(written(graph, &patched)?.into_iter().collect())
+    Ok(apply(text, &edits))
 }
 
-/// Move the member `name` of an op list to place `index` of its list (`move_member`): its lines,
-/// with the comment lines written above it, cut and put at the new place; every other line stays.
-/// Answers its new name, `<list>[<index>]`; a member moved to its own place writes nothing.
-/// Refused: a node that is no member of a list, a place the list has not, a list written on one
-/// line.
+/// Move the member `name` of an op list to place `index` of its list (`move_member`): a
+/// [`move_members`] of one.
 pub(crate) fn move_member(
     graph: &Path,
     name: &str,
     index: i64,
 ) -> Result<(String, Vec<PathBuf>), Error> {
+    let (mut moved, files) = move_members(graph, &[name], index)?;
+    Ok((moved.remove(0), files))
+}
+
+/// Move several members of ONE op list together (`move_members`) so that, in their list order and
+/// side by side, the first of them is at place `index` of the list they make. Each member's lines
+/// move with the comment lines written above it; every other line stays. Answers their new
+/// names, in list order; members that stay where they are write nothing. Refused: no name, a node
+/// that is no member of a list, a member the list has not, members of two lists, a place the
+/// list has not, a list written on one line.
+pub(crate) fn move_members(
+    graph: &Path,
+    names: &[&str],
+    index: i64,
+) -> Result<(Vec<String>, Vec<PathBuf>), Error> {
     let text = read_text(graph)?;
     refuse_locked(graph, &text)?;
-    let root = composed(graph, &text)?;
-    let Some((owner_path, owner, slot, at)) = op_member(name) else {
-        return Err(Error::Value(format!(
-            "{} is not a member of a list — only a list's members move",
-            repr(name)
-        )));
+    let Some(first) = names.first() else {
+        return Err(Error::Value(
+            "no member to move — name one or more members of a list".to_owned(),
+        ));
     };
+    let root = composed(graph, &text)?;
+    let mut places = Vec::with_capacity(names.len());
+    for name in names {
+        places.push(op_member(name).ok_or_else(|| {
+            Error::Value(format!(
+                "{} is not a member of a list — only a list's members move",
+                repr(name)
+            ))
+        })?);
+    }
+    let mut owners: Vec<&str> = places.iter().map(|place| place.0).collect();
+    owners.sort_unstable();
+    owners.dedup();
+    if owners.len() > 1 {
+        return Err(Error::Value(format!(
+            "{} are members of {} lists ({}) — members move together only within one list",
+            names.join(", "),
+            owners.len(),
+            owners.join(", ")
+        )));
+    }
+    let (owner_path, owner, slot, _) = places[0];
     let (_, sequence) = op_list(graph, &text, root.as_ref(), owner_path, owner, slot)?;
     let count = members(sequence).len();
-    if at >= count {
+    if let Some((name, _)) = names
+        .iter()
+        .zip(&places)
+        .find(|(_, place)| place.3 >= count)
+    {
         return Err(Error::Key(format!("no member {}", repr(name))));
     }
-    let found = find(root.as_ref(), &stem(graph), name)?;
-    let place = usize::try_from(index).ok().filter(|place| *place < count);
+    let mut group: Vec<usize> = places.iter().map(|place| place.3).collect();
+    group.sort_unstable();
+    group.dedup();
+    let last = count - group.len();
+    let place = usize::try_from(index).ok().filter(|place| *place <= last);
     let Some(place) = place else {
-        return Err(Error::Value(format!(
-            "{owner_path} has {count} members — [{index}] is no place in it"
-        )));
+        return Err(Error::Value(if group.len() == 1 {
+            format!("{owner_path} has {count} members — [{index}] is no place in it")
+        } else {
+            format!(
+                "{owner_path} has {count} members — {} moved together start at [0] … [{last}], \
+                 not at [{index}]",
+                group.len()
+            )
+        }));
     };
-    let moved = format!("{owner_path}[{place}]");
-    let mut order: Vec<usize> = (0..count).filter(|other| *other != at).collect();
-    order.insert(place, at);
+    let mut order: Vec<usize> = (0..count).filter(|at| !group.contains(at)).collect();
+    order.splice(place..place, group.iter().copied());
+    let moved = (0..group.len())
+        .map(|offset| format!("{owner_path}[{}]", place + offset))
+        .collect();
     if order.iter().copied().eq(0..count) {
         return Ok((moved, Vec::new()));
     }
@@ -968,12 +1005,17 @@ pub(crate) fn move_member(
         patched.push_str(&lines[starts[*member]..stops[*member]].concat());
     }
     patched.push_str(&lines[stops[count - 1]..].concat());
+    let what = if names.len() == 1 {
+        repr(first)
+    } else {
+        format!("{} members of {owner_path}", group.len())
+    };
     check(
         graph,
         Some(&patched),
         None,
-        &format!("move {} to [{place}]", repr(name)),
-        &node_loc(graph, &text, found)?,
+        &format!("move {what} to [{place}]"),
+        &node_loc(graph, &text, find(root.as_ref(), &stem(graph), first)?)?,
         &[],
     )?;
     Ok((moved, written(graph, &patched)?.into_iter().collect()))
