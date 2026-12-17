@@ -452,7 +452,7 @@ class TestTheBlocksOfMaps:
         found = GraphContract(takes=takes, gives=gives)
         for name in ("inputs", "outputs", "records", "optional", "optional_records"):
             assert getattr(found, name) == maps.get(name, {}), name
-        read = {**found._named_objects(), **found.given.record.read_from}
+        read: Dict[str, Any] = {**found._named_objects(), **found.given.record.read_from}
         read.update({slot: list(one.typed) for slot, one in found.given.slots.items() if one.typed is not None})
         assert read == maps.get("delivered", {})
 
