@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **A scatter names the order its classes take their colours** (`Scatter.value_classes`, the JSON form's
+  `value.classes`), so its points can be put in another order to change which lie on top.
 - **A run on workers says how a worker that died ended.** When a worker process ends abruptly, the error names each
   worker and its exit: killed by a signal (`SIGKILL` where the machine took its memory back, `SIGTERM` for the ones the
   pool stopped after it), or exited with its code.

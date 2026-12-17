@@ -514,6 +514,7 @@ class TestAPayloadsJsonForm:
                 y_label="height",
                 y_unit="px",
                 value_label="class",
+                value_classes=["dog", "cat"],
             ),
             Table(columns={"class": ["cat", "dog"], "boxes": [3, 1]}),
             Table(
