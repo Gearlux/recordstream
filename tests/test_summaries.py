@@ -105,6 +105,20 @@ class TestClassCounts:
             "first": [2, 1],
         }
 
+    def test_it_keeps_the_places_of_the_records_without_the_entry(self) -> None:
+        records: List[Dict[str, Any]] = [{}, {"label": Label(3)}, {}, {"label": Label(1)}]
+        counts = ClassCounts(entry="label")
+        counts.summarize(_Source(records))
+        assert counts.left_out == [0, 2]
+        counts.summarize(_Source(records[1:2]))
+        assert counts.left_out == []  # of the last walk alone
+
+    def test_it_tells_how_many_records_it_read_after_each(self) -> None:
+        records: List[Dict[str, Any]] = [{}, {"label": Label(3)}, {"label": Label(1)}]
+        told: List[int] = []
+        ClassCounts(entry="label").summarize(_Source(records), told=told.append)
+        assert told == [1, 2, 3]
+
     def test_first_is_written_as_json_with_none_for_a_class_no_record_holds(self) -> None:
         written = payload_json(ClassCounts(entry="boxes", first=True).summarize(_Source(_records())))
         assert written["columns"][-1] == {"name": "first", "values": [0, 0, None]}

@@ -13,7 +13,19 @@ A summary reads only the entry it needs (:func:`recordstream.projection.project`
 handed: a dataset, or a part of one. :func:`summaries_for` lists the summaries a dataset's entries allow.
 """
 
-from typing import Any, Collection, Dict, Iterator, List, Mapping, Optional, Protocol, Tuple, runtime_checkable
+from typing import (
+    Any,
+    Callable,
+    Collection,
+    Dict,
+    Iterator,
+    List,
+    Mapping,
+    Optional,
+    Protocol,
+    Tuple,
+    runtime_checkable,
+)
 
 import numpy as np
 from confluid import configurable
@@ -51,6 +63,8 @@ class Summary:
 
     def __init__(self, entry: str = "") -> None:
         self.entry = entry
+        #: The places of the records the last fold left out for lacking the entry — the ones not labelled yet.
+        self.left_out: List[int] = []
 
     @classmethod
     def reads(cls, field: Field) -> bool:
@@ -67,15 +81,22 @@ class Summary:
             f"{type(self).__name__} folds nothing itself — a summary implements summarize(source)"
         )
 
-    def _walk(self, source: Any, keys: Collection[str]) -> Iterator[Tuple[int, Record]]:  # any source
+    def _walk(
+        self, source: Any, keys: Collection[str], told: Optional[Callable[[int], Any]] = None
+    ) -> Iterator[Tuple[int, Record]]:  # any source
         """Every record of ``source`` that holds the entry, with its place in ``source``, holding ``keys`` only. A
-        record without the entry is left out — one not labelled yet; an entry NO record holds is refused with what
-        the first record does hold, so a misspelled entry is never an empty answer. An entry the graph's contract
-        declares is no misspelling: where no record holds it yet, nothing is walked and nothing refused."""
+        record without the entry is left out — one not labelled yet, its place kept in :attr:`left_out`; an entry NO
+        record holds is refused with what the first record does hold, so a misspelled entry is never an empty answer.
+        An entry the graph's contract declares is no misspelling: where no record holds it yet, nothing is walked and
+        nothing refused. ``told`` is handed how many records were read, after each."""
         records = holding = 0
+        self.left_out = []
         for place, record in enumerate(project(source, keys)):
             records += 1
+            if told is not None:
+                told(records)
             if self.entry not in record:
+                self.left_out.append(place)
                 continue
             holding += 1
             yield place, record
@@ -148,6 +169,9 @@ class ClassCounts(Summary):
     Args:
         entry: The record entry to count: a set of boxes, or a label.
         first: Also name, per class, the place of the first record holding it (``first``; ``None`` for none).
+
+    What it walked over is kept too: :attr:`~Summary.left_out`, the places of the records without the entry, so a
+    caller needs no second walk to find them.
     """
 
     def __init__(self, entry: str = "", first: bool = False) -> None:
@@ -158,14 +182,16 @@ class ClassCounts(Summary):
     def reads(cls, field: Field) -> bool:
         return field.type in ("Boxes", "Label", "MultiLabel")
 
-    def summarize(self, source: Any) -> Table:  # any source, view, stream or list of records
+    def summarize(self, source: Any, told: Optional[Callable[[int], Any]] = None) -> Table:  # any source
+        """The classes of the entry over every record of ``source``; ``told`` is handed how many records were read,
+        after each, for a caller that shows how far it is."""
         counted: Dict[Any, int] = {}
         holding: Dict[Any, int] = {}
         firsts: Dict[Any, int] = {}
         classes: Optional[List[Any]] = None
         declared = _contract_entries(source).get(self.entry)  # what the graph says of an entry no record holds yet
         boxed = declared is not None and declared.type == "Boxes"
-        for place, record in self._walk(source, {self.entry}):
+        for place, record in self._walk(source, {self.entry}, told):
             value = record[self.entry]
             if not isinstance(value, (Boxes, Label, MultiLabel)):
                 raise self._other(place, value, "ClassCounts reads a set of boxes or a label")

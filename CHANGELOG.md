@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **`ClassCounts` keeps the records it left out and tells how far it is.** After a count, `left_out` holds the places
+  of the records without the entry, so finding the records not labelled yet needs no second walk. `summarize(source,
+  told=…)` is handed how many records were read, after each.
 - **A file format says which entries its records hold.** `entries = {"signal": "Signal"}` on a format
   (`formats.NamesEntries`): a graph that starts with `ReadFile` shows them as outputs and wires them to the steps that
   read them ([docs/sources.md](docs/sources.md#what-else-a-format-may-do)).
