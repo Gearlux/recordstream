@@ -463,6 +463,15 @@ builds and the sink (`records: 1000, start: 312, to_build: 688, sink: NumberedSi
 read, an empty folder say — why, as a failed check. `recordstream run <config> --dry_run` prints it
 ([workflow.md](workflow.md#the-dry-run---dry_run)).
 
+### Which run it was: `recordstream.runs`
+
+A `DatasetProcessor` runs in the run its process is in (`recordstream run` starts one named by the config file and
+the keys typed), else in one of its own. While a run lasts it is `current_run()` where it was started — its thread,
+so a host running several jobs at once keeps them apart — and `$RECORDSTREAM_RUN` in the processes it starts: the
+workers, and the runs a workflow step starts, which name it as the run they ran `within`. Every step of a record's trail made in it names it, and a dataset sink keeps its manifest
+beside what it writes ([storage](storage.md#the-runs-that-wrote-a-dataset)). A program names a run of its own with
+`with started(config, settings) as run:`.
+
 ## Converting files: `ConvertFiles`
 
 `recordstream.convert.ConvertFiles` converts every readable file under one or more folders into another format and keeps

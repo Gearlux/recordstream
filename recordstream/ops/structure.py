@@ -423,5 +423,5 @@ class BoxesToRecords(ExpandTransform):
             entries: Record = {self.output: box}
             entries.update({name: record[entry][place] for entry, name in self.rows.items()})
             entries.update({name: record[name] for name in self.keep})
-            made.append(derive(record, box_region(self.boxes, place), entries))
+            made.append(derive(record, box_region(self.boxes, place), entries, by=self))
         return made

@@ -39,13 +39,17 @@ Design notes
   by resolving folders (a link is followed), never by reading a file, and each listed folder is resolved once.
 """
 
+import json
+import math
 import os
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Protocol, Sequence, Tuple, runtime_checkable
+from typing import Any, Dict, List, Mapping, Optional, Protocol, Sequence, Tuple, runtime_checkable
 
 from recordstream.exceptions import RecordstreamError
-from recordstream.items import Record
+from recordstream.io import register_io
+from recordstream.items import Record, register_item
+from recordstream.sides import axis_words
 
 #: The entry a record's id is carried under.
 RECORD_ID = "record_id"
@@ -71,6 +75,168 @@ class MadeFrom:
     """
 
     name: str
+
+
+#: The entry a record made from others carries its whole trail under (a :class:`Lineage`).
+LINEAGE = "lineage"
+
+
+@dataclass(frozen=True)
+class LineageStep:
+    """One step of a record's trail: which record was made, of which, where in them, and by what.
+
+    Args:
+        made: The id of the record this step made; ``""`` for the record holding the trail, as a sink writes it
+            (:func:`lineage_of` names it by the record's id).
+        parents: The ids of the records it was made of — one, or several where a record is made of several.
+        region: What names the part within its first parent (as :func:`derived_id` was given it, as text).
+        by: What made it: the dotted name of the op's class, or a name its caller gave; ``None`` when not said.
+        run: The run that made it (:mod:`recordstream.runs`); ``None`` when it was made in none.
+        place: Where in its first parent it lies, in that parent's own axes: ``(axis, low, high)`` per axis it
+            names, an axis it names not being the whole of it — ``y`` or ``x`` of a box, or a word a domain
+            registered for one (:func:`~recordstream.sides.register_axis`). Empty when the step said none.
+    """
+
+    made: str
+    parents: Tuple[str, ...]
+    region: Optional[str] = None
+    by: Optional[str] = None
+    run: Optional[str] = None
+    place: Tuple[Tuple[str, float, float], ...] = ()
+
+    def box(self) -> Dict[str, Tuple[float, float]]:
+        """The place as a box's axes, ``{"y": (low, high), "x": (low, high)}``, each axis it names; a word no
+        domain of this process registered is left out (the whole of that axis)."""
+        words = axis_words()
+        axes = ((word if word in ("y", "x") else words.get(word), low, high) for word, low, high in self.place)
+        return {axis: (low, high) for axis, low, high in axes if axis}
+
+
+@register_item
+@dataclass(frozen=True)
+class Lineage:
+    """Where a record made from others came from: every step from the listed records it began as, oldest first.
+
+    :func:`derive` writes it: a record made from another carries its parent's steps and its own, so the trail stays
+    whole when the records between were never written, or are gone. A record a source lists carries none. A step's
+    ``made`` and ``parents`` name records by their ids, which are never parsed: the trail is read off the steps.
+
+    It is an item (a type of its own, no text), kept by every storage as its fields (``io.py``).
+
+    Args:
+        steps: The steps, oldest first; a step every later step builds on comes before it.
+    """
+
+    steps: Tuple[LineageStep, ...] = ()
+
+    @property
+    def roots(self) -> Tuple[str, ...]:
+        """The ids of the records the trail begins at: the parents no step made, in the order first named."""
+        made = {step.made for step in self.steps}
+        found: List[str] = []
+        for step in self.steps:
+            found.extend(parent for parent in step.parents if parent not in made and parent not in found)
+        return tuple(found)
+
+    def as_json(self) -> List[Dict[str, Any]]:
+        """The steps as plain JSON rows, oldest first — what a file format that keeps JSON writes.
+
+        Never named ``rows``: a reader finds a box list by an entry's ``rows()`` (a domain's canvas does).
+        """
+        rows = []
+        for step in self.steps:
+            row = {**asdict(step), "parents": list(step.parents)}
+            del row["place"]
+            if step.place:
+                row["place"] = {word: [low, high] for word, low, high in step.place}
+            rows.append(row)
+        return rows
+
+    @classmethod
+    def from_json(cls, rows: Sequence[Dict[str, Any]]) -> "Lineage":
+        """The trail :meth:`as_json` wrote; a field a later recordstream added and this one lacks is left out.
+
+        Args:
+            rows: The rows, oldest first.
+        """
+        known = {field.name for field in fields(LineageStep)}
+        return cls(
+            steps=tuple(
+                LineageStep(
+                    **{
+                        **{key: row[key] for key in row if key in known},
+                        "parents": tuple(row["parents"]),
+                        "place": _placed(row.get("place")),
+                    }
+                )
+                for row in rows
+            )
+        )
+
+    def then(self, step: LineageStep, *others: "Lineage") -> "Lineage":
+        """This trail, the steps of ``others`` it does not hold yet, then ``step``."""
+        steps: List[LineageStep] = list(self.steps)
+        for other in others:
+            steps.extend(held for held in other.steps if held not in steps)
+        return Lineage(steps=(*steps, step))
+
+
+def _encode_lineage(lineage: Lineage) -> Tuple[Any, Dict[str, Any]]:
+    """A trail as one text attribute: every storage keeps a text, whatever it makes of a list."""
+    return None, {"steps": json.dumps(lineage.as_json())}
+
+
+def _decode_lineage(_payload: Any, attrs: Dict[str, Any]) -> Lineage:
+    return Lineage.from_json(json.loads(attrs.get("steps") or "[]"))
+
+
+register_io(Lineage, encode=_encode_lineage, decode=_decode_lineage)
+
+
+def lineage_of(record: Record) -> Lineage:
+    """The trail ``record`` carries, a step that made "the record holding it" (``made: ""``, what a sink writes)
+    named by the record's own id; an empty trail where it carries none.
+
+    Args:
+        record: A record, read from anywhere.
+    """
+    trail = record.get(LINEAGE)
+    if not isinstance(trail, Lineage):
+        return Lineage()
+    name = record.get(RECORD_ID)
+    if not isinstance(name, str) or not name:
+        return trail
+    return Lineage(steps=tuple(replace(step, made=name) if not step.made else step for step in trail.steps))
+
+
+def _placed(place: Optional[Mapping[str, Any]]) -> Tuple[Tuple[str, float, float], ...]:
+    """A place as :class:`LineageStep` keeps it, checked: every axis ``y``, ``x`` or a registered word, every span a
+    finite stretch, low below high."""
+    if not place:
+        return ()
+    words = axis_words()
+    kept = []
+    for word, span in place.items():
+        if word not in ("y", "x") and word not in words:
+            raise ValueError(
+                f"place: {word!r} names no axis of a box — y, x, or a word its domain registered (register_axis)"
+            )
+        try:
+            low, high = (float(value) for value in span)
+        except (TypeError, ValueError):
+            raise ValueError(f"place: {word!r} must be two numbers, low and high, not {span!r}") from None
+        if not (math.isfinite(low) and math.isfinite(high) and low < high):
+            raise ValueError(f"place: {word!r} must run from a finite low to a higher finite high, not {span!r}")
+        kept.append((str(word), low, high))
+    return tuple(kept)
+
+
+def _named(by: Any) -> Optional[str]:
+    """What a step was made by, as text: a name as given, else the dotted name of the object's class."""
+    if by is None or isinstance(by, str):
+        return by
+    cls = type(by)
+    return f"{cls.__module__}.{cls.__qualname__}"
 
 
 #: How many wrappers the walk follows before giving up (a cyclic ``source`` must not hang it).
@@ -179,6 +345,29 @@ def rooted_id(path: Any, roots: Optional[Sequence[Tuple[str, Path]]] = None) -> 
         rooted_id("/Volumes/store/data/captures/a/1.png")     # '$DATA_ROOT#captures/a/1.png', DATA_ROOT set there
     """
     return rooted_ids([path], roots)[0]
+
+
+def rooted_path(record_id: str, roots: Optional[Sequence[Tuple[str, Path]]] = None) -> Optional[Path]:
+    """The file a ``$NAME#<path under the root>`` id names (:func:`rooted_ids`) on this machine; ``None`` for any other
+    id, or one whose root is not set here.
+
+    The one id read back, and only because it is a path by construction (§41): its spelling is a manifest's path's.
+    Every other id is never taken apart. The file need not exist.
+
+    Example::
+
+        rooted_path("$DATA_ROOT#captures/a/1.png")     # Path('/Volumes/store/data/captures/a/1.png') with
+                                                       # DATA_ROOT=/Volumes/store/data
+
+    Args:
+        record_id: A record id.
+        roots: The roots to read by; ``None`` reads them from the environment (:func:`named_roots`).
+    """
+    head, sep, key = str(record_id).partition("#")
+    if not sep or not key or not head.startswith("$"):
+        return None
+    folder = dict(named_roots() if roots is None else roots).get(head[1:])
+    return None if folder is None else folder / key
 
 
 def dataset_part(node: Any) -> str:
@@ -365,29 +554,62 @@ def derived_id(parent: str, region: Any) -> str:
     return f"{parent}@{region}"
 
 
-def derive(record: Record, region: Any, entries: Optional[Record] = None) -> Record:
-    """A new record made from region ``region`` of ``record``: ``entries`` plus its id and its parent's.
+def derive(
+    record: Record,
+    region: Any,
+    entries: Optional[Record] = None,
+    *,
+    by: Any = None,
+    also: Sequence[Record] = (),
+    place: Optional[Mapping[str, Sequence[float]]] = None,
+) -> Record:
+    """A new record made from region ``region`` of ``record``: ``entries`` plus its id, its parent's and its trail.
 
     The parent must carry its id (read it through :class:`~recordstream.sources.IdentifiedSource`). Where the
     parent carries what its kept values were made from (:data:`MADE_FROM`), the new record carries it too: a step
     that keeps something computed from the new record is then named after what the parent's values came from.
 
+    The new record carries its whole trail (:data:`LINEAGE`, a :class:`Lineage`): its parents' steps, then one step
+    naming it, its parents, ``region`` and ``by``. A record made of several names the others in ``also``; it is
+    named, and its ``parent_id`` set, by ``record``, and every parent must carry its id.
+
     Args:
         record: The record the new one is made from.
         region: What names the part within its parent.
         entries: The new record's own entries.
+        by: What made it: the op (its class's dotted name is kept) or a name. ``None`` says nothing.
+        also: The other records it is made of, for a record made of several.
+        place: Where in ``record`` it lies, in ``record``'s own axes: ``{axis: (low, high)}`` for each axis it does
+            not span whole — ``y`` / ``x`` or a word a domain registered — so a reader can show it there.
+
+    Raises:
+        ValueError: ``place`` names an axis no one registered, or a span that is no finite stretch.
     """
-    parent = record.get(RECORD_ID)
-    if not isinstance(parent, str) or not parent:
+    parents = [record, *also]
+    placed = _placed(place)
+    ids = [name for name in (parent.get(RECORD_ID) for parent in parents) if isinstance(name, str) and name]
+    if len(ids) != len(parents):
         raise KeyError(
             f"derive: the record carries no {RECORD_ID!r} entry, so what is made from it cannot be named. "
             "Read the dataset through IdentifiedSource."
         )
     child: Record = dict(entries or {})
-    child[RECORD_ID] = derived_id(parent, region)
-    child[PARENT_ID] = parent
+    child[RECORD_ID] = derived_id(ids[0], region)
+    child[PARENT_ID] = ids[0]
     if MADE_FROM in record:
         child.setdefault(MADE_FROM, record[MADE_FROM])
+    from recordstream.runs import current_run_id
+
+    trails = [lineage_of(parent) for parent in parents]
+    step = LineageStep(
+        made=child[RECORD_ID],
+        parents=tuple(ids),
+        region=str(region),
+        by=_named(by),
+        run=current_run_id(),
+        place=placed,
+    )
+    child[LINEAGE] = trails[0].then(step, *trails[1:])
     return child
 
 

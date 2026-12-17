@@ -4,12 +4,29 @@ import secrets
 import stat
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, ClassVar, Dict, Iterator, Protocol, Self, Tuple, Union, runtime_checkable
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    ClassVar,
+    Dict,
+    Iterator,
+    Optional,
+    Protocol,
+    Self,
+    Tuple,
+    Union,
+    runtime_checkable,
+)
 
 import numpy as np
 
 from recordstream._compat import is_torch_tensor
 from recordstream.items import Record
+from recordstream.record_id import LINEAGE, RECORD_ID, LineageStep, _named, lineage_of
+from recordstream.runs import current_run_id
+
+if TYPE_CHECKING:
+    from recordstream.runs import Run
 
 #: Root-attribute format tag stamped on stores written in the record key-group layout.
 TYPED_FORMAT = "typedrecord-v1"
@@ -241,6 +258,37 @@ class DatasetStorage(Storage):
     #: sink that writes every record whole. A host that runs such a sink puts ``KeepAsRead(entry=as_read)`` before
     #: the steps that change the records.
     as_read: ClassVar[str] = ""
+
+    def run_folder(self) -> Optional[Path]:
+        """The folder this sink keeps the manifests of the runs that write it in (:mod:`recordstream.runs`): the
+        folder it writes, or the one its file lies in. ``None`` (the default) keeps none."""
+        return None
+
+    def keep_run(self, run: "Run", status: str, records: int) -> None:
+        """Keep ``run``'s manifest in :meth:`run_folder` — the processor's one question about a run, asked when the
+        sink is open, then once the run ended (``done``, ``stopped`` or ``failed``) with the records written.
+
+        Args:
+            run: The run writing this sink.
+            status: How it stands.
+            records: How many records it wrote here.
+        """
+        folder = self.run_folder()
+        if folder is not None:
+            run.keep(folder, status, records)
+
+    def as_written(self, record: Record) -> Record:
+        """``record`` with one more step on its trail (``lineage``): written by this sink, in the current run.
+
+        A sink that keeps a record's entries calls it on each record it writes. The step's ``made`` is ``""``, the
+        record that holds the trail, named by whoever reads it (:func:`~recordstream.record_id.lineage_of`); a
+        record without an id is written as it is, since nothing could name what it was.
+        """
+        name = record.get(RECORD_ID)
+        if not isinstance(name, str) or not name:
+            return record
+        step = LineageStep(made="", parents=(name,), by=_named(self), run=current_run_id())
+        return {**record, LINEAGE: lineage_of(record).then(step)}
 
 
 class AnnotationStorage(Storage):

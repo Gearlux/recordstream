@@ -77,9 +77,10 @@ from recordstream.projection import project
 from recordstream.record_id import MAX_WRAPPER_DEPTH, RECORD_ID, record_ids
 from recordstream.resources import RecordCost, WorkerGovernor, gigabytes, measure, read_memory, reserve_for
 from recordstream.runnable import ProgressReporting
+from recordstream.runs import Run, current_run, current_run_id, started
 from recordstream.sources.identified import IdentifiedSource
 from recordstream.sources.range import RangeSource
-from recordstream.storage.base import Storage
+from recordstream.storage.base import DatasetStorage, Storage
 from recordstream.transform import FilterTransform
 from recordstream.workflow import Check, FetchNeeded, Plan, planning
 
@@ -109,11 +110,15 @@ _WORKER: Dict[str, Any] = {}
 
 
 def _start_worker(
-    source: Any, steps: Sequence[Any], outputs: str, families: List[Tuple[str, OpMatcher, OpInvoker]]
+    source: Any,
+    steps: Sequence[Any],
+    outputs: str,
+    families: List[Tuple[str, OpMatcher, OpInvoker]],
+    run: Optional[str] = None,
 ) -> None:
-    """A worker's start: its ops as every parallel route starts a worker with them
+    """A worker's start: its ops and its run as every parallel route starts a worker with them
     (:func:`~recordstream.flow.execute._start_graph_worker`), and the source kept for every record it builds."""
-    _start_graph_worker(steps, outputs, families)
+    _start_graph_worker(steps, outputs, families, run)
     _WORKER.update(source=source)
 
 
@@ -287,6 +292,13 @@ class DatasetProcessor(ProgressReporting):
         self.checked_first = checked_first
 
     def run(self) -> None:
+        """Build the records and hand them to the sink — in the run this process is in, else in a run of its own
+        (:mod:`recordstream.runs`), which a dataset sink keeps beside what it writes."""
+        running = current_run()
+        with nullcontext(running) if running is not None else started() as run:
+            self._run(run)
+
+    def _run(self, run: Run) -> None:
         logger.info("Starting DatasetProcessor...")
         if self.stream is None:
             raise ValueError("DatasetProcessor.run() requires a 'stream' — none was configured.")
@@ -349,15 +361,21 @@ class DatasetProcessor(ProgressReporting):
             # our progress wrapper while preserving the Storage context + flush.
             sink_ctx: Any = sink if isinstance(sink, Storage) else nullcontext()
             with sink_ctx:
-                for record in iterator:
-                    sink.write(record)
-                    count += 1
-                    self._report_progress(count, total, desc)
-                    if self._stop_requested():
-                        stopped = True
-                        break
-                _close(iterator)
-                sink.flush()
+                _keep_run(sink, run, "running", 0)
+                try:
+                    for record in iterator:
+                        sink.write(record)
+                        count += 1
+                        self._report_progress(count, total, desc)
+                        if self._stop_requested():
+                            stopped = True
+                            break
+                    _close(iterator)
+                    sink.flush()
+                except BaseException:
+                    _keep_run(sink, run, "failed", count)
+                    raise
+                _keep_run(sink, run, "stopped" if stopped else "done", count)
             logger.info(f"Streamed {count} record(s) to sink.")
         else:
             logger.info("No sink provided. Materializing data in-memory.")
@@ -493,6 +511,12 @@ def _planned_changes(sink: Any) -> List[str]:  # sink: any sink, or None
     return [str(line) for line in planner()] if callable(planner) else []
 
 
+def _keep_run(sink: Any, run: Run, status: str, records: int) -> None:
+    """Ask a dataset sink to keep the run beside what it writes (``DatasetStorage.keep_run``); another keeps none."""
+    if isinstance(sink, DatasetStorage):
+        sink.keep_run(run, status, records)
+
+
 def _close(records: Iterable[Any]) -> None:
     """End ``records`` when a run left them early (a stop request): a generator's cleanup — the workers of a run on
     workers — runs now, not when the garbage collector finds it. Nothing for records that cannot be closed."""
@@ -623,7 +647,7 @@ def _records_from_workers(
         max_workers=governor.ceiling,
         mp_context=multiprocessing.get_context("spawn"),  # the workspace's start method: no forked state
         initializer=_start_worker,
-        initargs=(source, steps, outputs, _extra_op_families()),
+        initargs=(source, steps, outputs, _extra_op_families(), current_run_id()),
     )
     # handed out, not yet yielded
     waiting: Deque[Tuple[int, "Future[Tuple[Tuple[List[Record], Account], RecordCost]]"]] = deque()

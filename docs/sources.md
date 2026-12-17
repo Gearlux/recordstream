@@ -1425,9 +1425,24 @@ A record made FROM another — one box of an image — is named by its parent an
 ```python
 from recordstream import derive
 
-crop = derive(record, "box3", {"image": pixels})
-# {'image': …, 'record_id': 'file:///data/captures#a/1.png@box3', 'parent_id': 'file:///data/captures#a/1.png'}
+crop = derive(record, "box3", {"image": pixels}, by=self)
+# {'image': …, 'record_id': 'file:///data/captures#a/1.png@box3', 'parent_id': 'file:///data/captures#a/1.png',
+#  'lineage': Lineage(steps=(LineageStep(made='…@box3', parents=('file:///data/captures#a/1.png',),
+#                                        region='box3', by='mypackage.ops.Crop'),))}
 ```
+
+The new record carries its whole trail under `lineage` (a `Lineage`): every step from the listed record it began as,
+oldest first, each naming the record it made, the records it was made of, the region and what made it (`by`: an op,
+whose class's dotted name is kept, or a name). A record cut from a cut record carries both steps, so the trail stays
+whole when the records between were never written. A record made of several names the others in `also=`: its step
+lists every parent, and their trails are joined, a step two of them share kept once. `Lineage.roots` are the listed
+records the trail begins at. A record a source lists carries none. Every storage keeps the entry as it keeps any item.
+A step made in a run names it (`run`), and a dataset sink adds a step of its own to each record it writes
+([storage](storage.md#the-runs-that-wrote-a-dataset)); read a record's trail with `lineage_of(record)`, which names
+that step by the record's own id. A file format that keeps JSON writes the trail as `Lineage.as_json()` and reads it
+with `Lineage.from_json(rows)`, which leaves out a field a later version adds. A step may say where in its parent
+the record lies, `derive(..., place={"y": (0.012, 0.018)})` — per axis, in the parent's own axes, `y` / `x` or a word a
+domain registered (`register_axis`) — read back as `step.box()`, so an app can show the place in the parent.
 
 Where the parent carries a `made_from` entry — a [keeping step](storage.md#what-was-computed-from-records-derivedstore)
 wrote what its kept values were made from — the new record carries it too, so a step that keeps something computed

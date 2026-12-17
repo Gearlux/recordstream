@@ -2570,7 +2570,9 @@ Rejected:
 
 **Consequences.** Folders are resolved to follow a link, one `resolve()` per listed folder, never per file; no file
 is opened. Sources that number their records by place still name the dataset by the folder read; a rule for them is
-its own decision.
+its own decision. Such an id is a path by construction, so it is the one id read back: `rooted_path(id)` names its
+file on the machine it is read on (`None` where the root is not set) — an app opening a record of a trail finds
+the file so (2026-12-17). Every other id is never taken apart (§35).
 
 **Example.**
 
@@ -4483,3 +4485,90 @@ so every editor and the MCP server draw the same. A wire into a card is a patch 
 **What you may change.** A new section, read in `sides.py`, worked out in the contract's properties and listed in
 `side_cards.taken_lines` / `given_lines`. Not: an object or a `!ref:` inside a block. Pins: `tests/test_graph_sides.py`,
 `tests/test_flow_document_sides.py`.
+
+## 82. A record made from others carries its whole trail (`Lineage`, `derive(by=, also=)`)
+
+**Context.** A record cut from another carried its parent's id (`parent_id`, §35) and nothing more. Once a run wrote
+the cut records and another run cut those again, a record named only the record one step back, and nothing said which
+op made it. An app showing a derived record could not lead a person back to the capture it began as, nor say what
+made each step, when the datasets between were never written or were gone.
+
+**Decision.** `derive()` writes the trail: `lineage: Lineage(steps=…)`, the parents' steps, then one `LineageStep`
+naming the record made (`made`), the records it was made of (`parents`), the region and what made it (`by`). The
+whole trail rides in every record, never the parent alone. A record made of several says so with `also=`: the step
+lists every parent, and their trails are joined, a shared step kept once. A step names records by their ids and the
+trail is read off the steps: no id is taken apart (`roots` are the parents no step made). `by` is an op, kept as its
+class's dotted name, or a name a caller gives; `BoxesToRecords` names itself. `run` names the run the step was made
+in (§83).
+
+A step may say WHERE in its first parent the record lies: `place`, `derive(..., place={axis: (low, high)})`, in the
+parent's own axes, each axis it does not span whole — `y` / `x` of a box, or a word a domain registered for one
+(`sides.register_axis`, the words a contract's `selection` already uses). An unregistered word, or a span that is no
+finite stretch, is refused where the step is made. `LineageStep.box()` reads it back as a box's axes, so an app shows
+the place in the parent with no word of a domain's (2026-12-17). The region stays the name: it is text no reader
+parses, but for a box's, which `split_box_region` reads.
+
+`Lineage` is a registered item with its own codec: the steps as ONE JSON text attribute, no payload, so every storage
+keeps it as it keeps a `Label`, with no change to a storage.
+
+Rejected:
+
+- the parent's id alone, followed back by reading each parent — it needs every dataset between to stay, and a step
+  that was never written (a window cut and cut again in one run) has nothing to read;
+- a step's parents taken from `made` by its `@` — an id is never parsed (§35);
+- the op found from the call stack — `by` is said, or nothing is;
+- a place read out of the region's text (`<start>:<stop>` samples) — a region is a domain's own spelling, and which
+  axis and unit it counts in only the domain knows.
+
+**Consequences.**
+
+- A record made by `derive()` holds one entry more; a test that lists every entry of one names it.
+- An op that builds a record made from another without `derive()` gives it no trail.
+
+**What you may change.** A field of `LineageStep` (the codec keeps every field). Not: the trail without its oldest
+steps, or a second place that writes one. Pins: `tests/test_record_id.py::TestARecordCarriesItsWholeTrail`.
+
+## 83. A run names itself, and a dataset sink keeps it (`recordstream.runs`, `DatasetStorage.keep_run`, `as_written`)
+
+**Context.** A record's trail (§82) said which op cut it, never which run: nothing named the config, the keys typed or
+the code a dataset was written with. A folder of records could not say how to make it again, nor whether the code had
+changed since.
+
+**Decision.**
+
+- A run has an id (`started()`): `recordstream run` starts one named by its config file and the keys typed, a
+  `DatasetProcessor` with none running starts its own. It is `current_run()` where it was started — a context
+  variable, so two jobs a web app runs at once in two threads each know their own — and the processes it starts are
+  handed its id as `$RECORDSTREAM_RUN`: a pool's workers by its initializer (`enter_run`), a workflow step's run by
+  its environment (`run_environment`). So a step made on a worker names it as one made in the process does. The
+  running process's environment is never changed. A run started inside another names it (`within`).
+- A dataset sink keeps the run's manifest beside what it writes, `<run_folder()>/.recordstream/runs/<id>.yaml`, in
+  the folder its file, store or folder lies in, never inside what it wrote: the
+  config, the keys, `within`, the start, the status, the records written, and every loaded distribution's version,
+  with the commit and whether the checkout held changes for one installed from a git checkout. The processor asks
+  the sink (`keep_run`) when the sink is open and when the run ends; it knows no folder (§70's rule). A reader holding
+  a file the run wrote finds its manifest by `manifest_near(run, file)`: one file asked for in each of at most
+  `MANIFEST_LEVELS` folders above it, none listed.
+- A sink that keeps a record's entries writes each through `as_written`: one more step, `made: ""` (the record
+  holding the trail, named by `lineage_of` with the id it is read back with), its parent the record's id at the write,
+  `by` the sink, `run` the run.
+
+Rejected:
+
+- the manifest in every record — the same text once per record;
+- the run as `$RECORDSTREAM_RUN` set in the running process — two jobs a web app runs at once would name each
+  other's records;
+- the run's folder chosen by the processor — the sink owns its folder;
+- the manifests inside a `DirectorySink`'s folder, where they would travel with it — a reader that counts the
+  folder's sub-folders as records counted them as one (rederai's version page said 2 records for 1);
+- `$RUN_DIR` for the manifests — they would not travel with the data they describe;
+- the written step naming the stored record's id — that id is the reader's to give (§35), not the sink's.
+
+**Consequences.**
+
+- What a sink wrote holds what it held before; a folder copied alone leaves its runs' manifests behind.
+- A manifest is written twice per run; looking up the packages takes under a second, once per run.
+- A run of `ZarrBatchSink` or `SelectedRecordsSink` keeps no manifest: they keep no record's entries.
+
+**What you may change.** A field of the manifest; another sink keeping runs (`run_folder` + `as_written`). Not: a
+folder named by the processor, a step written without the run's id. Pins: `tests/test_runs.py`.

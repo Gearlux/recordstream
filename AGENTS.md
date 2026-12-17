@@ -27,7 +27,7 @@ A Rust crate lives in `rust/` (crate `recordstream`, Rust >= 1.80): the record m
 | batching | `collate.py`, `batch.py` (read-back), `keras.py`, `loaders.py` |
 | boundaries | `projection.py`, `uri.py`, `record_id.py`, `parts.py` (+ `graphs/box.yaml`), `labels.py`, `outputs.py`, `predictions.py`, `sliding.py` (`SlidingDetector`: a detector trained on pieces, over whole pictures; §80) |
 | drawing | `describe.py`, `payloads.py` (`Raster`, `Overlay`, `Series`, `Scatter`, `Table`), `views.py` (`ImageView`, `schematic_svg`), `summaries.py` |
-| runnables | `runnable.py`, `workflow.py`, `processing.py`, `left_out.py` (the records a run leaves out), `convert.py` (`ConvertFiles`), `resources.py`, `cli.py`; `discovery.py`; `mcp_server.py` (`recordstream-mcp`, needs the `mcp` extra) |
+| runnables | `runnable.py`, `workflow.py`, `processing.py`, `runs.py` (a run's id and manifest), `left_out.py` (the records a run leaves out), `convert.py` (`ConvertFiles`), `resources.py`, `cli.py`; `discovery.py`; `mcp_server.py` (`recordstream-mcp`, needs the `mcp` extra) |
 
 `examples/*.py` are executed examples; `notebooks/01 - cat_exploration.ipynb` is the notebook. Docs pages (`docs/`),
 by topic: the record — `record-model`, `algorithm`, `kinds`, `image`, `augmentation`, `configure`; graphs — `graph`,
@@ -55,7 +55,8 @@ Each is a record of `docs/architecture.md`, by number.
   §18 view sources forward a key-restricted walk · §19 cheap chains and twins · §61 `FilterSource`, a walk over a twin · §68 `WhereSource`, conditions combined · §75 `InterleavedSource`, classes taking turns · §77 an order is a view, a kept one a file of ids · §79 links of a chain, a split by name · §24 draws · §29 `Quantity` · §31
   `DifferenceSource` · §33 `FileSelection` · §34 grouped files · §26, §27, §63 a graph root's record entries, optional
   slots and view · §81 a contract is two blocks that hold names.
-- Ids, parts, stores: §35 record ids · §41 a file under a named root · §40 a box's id · §47 `box_of` · §48 parts
+- Ids, parts, stores: §35 record ids · §82 a record's trail · §83 a run names itself · §41 a file under a named
+  root · §40 a box's id · §47 `box_of` · §48 parts
   · §36 `DerivedStore` · §69 `SelectedRecordsSink`, a run that keeps records writes their ids · §43 a kept value is on disk when put · §45 `MadeFrom` · §49 tags.
 - Runnables: §7 `@entrypoint` is the dispatch table · §8a the autograd flag · §28 a dataset run on workers · §32
   a workflow is planned before it runs · §70 a run writes a dataset in place · §76 a converter that mirrors folders · §78 a run leaves out what a step does not fit · §64 a run keeps its own status, a graph runs with its settings · §65 `RepeatSource`,
@@ -404,7 +405,10 @@ Each is a record of `docs/architecture.md`, by number.
 - **Record ids (§35, `tests/test_record_id.py`):** `<dataset>#<key>`, the key from `record_keys()` else the place
   in the ROOT source. A new view exposes `indices` and writes no id code. The id rides as the plain entry
   `record_id` (`IdentifiedSource`), a parent's as `parent_id`; an id is never parsed and never computed from a
-  record's content. A source reading another definition of a dataset answers that dataset's ids, and a
+  record's content — the one exception a `$NAME#path` id (§41), read back to its file by `rooted_path` alone. A
+  record made from others carries its whole trail as `lineage` (§82): written by `derive()` alone (`by=` what made
+  it, `also=` the other parents, `place=` where it lies in the parent, by axis words), never by a step of its own;
+  read it with `lineage_of`. A source reading another definition of a dataset answers that dataset's ids, and a
   `DrawSource` is named by what draws its records — never `#<n>`, which every unnamed source shares.
 - **A file under a named root is `$NAME#<path under the root>` (§41)** whichever source lists it: a source that
   names records by file asks `rooted_ids`. The id holds the variable's NAME, never its value or an absolute path.
@@ -453,6 +457,13 @@ Each is a record of `docs/architecture.md`, by number.
 - **A slice is `source[start:stop]`** through one `RangeSource` over a COPY of the stream — never records skipped
   after building them. `start: resume` reads the sink's `resume_index()` when the run starts
   (`tests/test_processing_start.py`, `tests/test_processing_stop.py`, `tests/test_processing_resume.py`).
+- **A run names itself and a dataset sink keeps it (§83, `recordstream/runs.py`, `tests/test_runs.py`):** a run is
+  `started()` once — by `recordstream run`, else by a `DatasetProcessor` with none running — and is `current_run()`
+  where it was started (a context variable, never the process's environment); a process it starts is handed its id
+  as `$RECORDSTREAM_RUN` by what starts it (a pool's initializer, `RunConfig`'s environment). The processor asks a
+  `DatasetStorage` sink to `keep_run` (its manifest in `run_folder()`, read near a file it wrote by
+  `manifest_near`); a sink that keeps a record's entries writes each through `as_written`. The processor names no
+  folder and no step is written without the run's id.
 - **What a run changes on disk is the sink's to say:** `planned_changes()`, put in `Plan.actions` by
   `DatasetProcessor.plan()`; the processor knows no sink's folders. A sink whose `open()` replaces what it holds
   answers one `delete …` line per thing gone, on the same condition `open()` reads

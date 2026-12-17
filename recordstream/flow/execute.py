@@ -324,10 +324,17 @@ _GRAPH_WORKER: Dict[str, Any] = {}
 
 
 def _start_graph_worker(
-    steps: Sequence[FlowStep], outputs: str, families: Optional[List[Tuple[str, OpMatcher, OpInvoker]]] = None
+    steps: Sequence[FlowStep],
+    outputs: str,
+    families: Optional[List[Tuple[str, OpMatcher, OpInvoker]]] = None,
+    run: Optional[str] = None,
 ) -> None:
     """A parallel route's worker start, its process pool's ``initializer``: the third-party op families re-registered
-    (a spawn worker imports afresh), the steps and their readers kept for every record the worker runs."""
+    (a spawn worker imports afresh), the steps and their readers kept for every record the worker runs, and the run
+    that started it named (``run``, :func:`recordstream.runs.current_run_id` where the pool was made)."""
+    from recordstream.runs import enter_run
+
+    enter_run(run)
     _sync_op_families(families)
     _GRAPH_WORKER.update(steps=steps, outputs=outputs, readers=_result_readers(steps, outputs))
 

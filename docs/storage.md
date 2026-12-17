@@ -193,6 +193,41 @@ nothing (see [workflow](workflow.md)).
 A sink that appends, or whose file is not there yet, has no line. A sink of your own answers the same method, by
 shape; `recordstream.storage.base.size_text` writes the size.
 
+## The runs that wrote a dataset
+
+A run names itself (`recordstream.runs`): `recordstream run` by its config file and the keys typed after it, a
+`DatasetProcessor` run from a program by nothing but its id. A dataset sink keeps the run's manifest beside what it
+writes, `<the folder it lies in>/.recordstream/runs/<run>.yaml`, at the start (`status: running`) and when the run ends (`done`,
+`stopped` or `failed`, with the records written):
+
+```yaml
+run: 2026-12-17T114403-3f9a2c
+config: /data/graphs/halves.yaml
+settings: [runnable.show_progress=False]
+within: null               # the run it was started in (a workflow's)
+started: 2026-12-17T11:44:03+0100
+status: done
+records: 412
+python: 3.13.14
+packages:                  # every distribution the run loaded; one installed from a git checkout with its commit
+  numpy: {version: 2.3.1}
+  recordstream: {version: 0.1.0a5, commit: ea84b6e, changed: true}
+```
+
+| Sink | Its manifests | Each record's trail |
+|---|---|---|
+| `DirectorySink` | in the folder its folder lies in | a `written` step |
+| `HDF5Sink` | in the folder its file lies in | a `written` step |
+| `ZarrGroupSink` | in the folder its store lies in | a `written` step |
+| `ZarrBatchSink`, `SelectedRecordsSink` | none | none: they keep no record's entries |
+
+Every record a sink keeps the entries of carries one step more on its trail (`lineage`, see
+[sources](sources.md)): the record it was, the sink and the run. The step's `made` is empty, the record holding the
+trail; `lineage_of(record)` names it by the id the record is read back with. A record without an id is written as it
+is. `manifests_in(folder)` reads a folder's manifests, oldest first; `manifest_near(run, file)` finds the one run's
+manifest from a file it wrote, asking each folder above it (at most four). A sink of your own keeps runs by answering
+`run_folder()` and writes each record through `as_written(record)`.
+
 ## Array-valued item attributes
 
 Each key is stored as its own group: the item's payload as a `data` dataset and its scalar

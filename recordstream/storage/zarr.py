@@ -89,7 +89,12 @@ class ZarrGroupSink(DatasetStorage, DataSink):
             raise RuntimeError("Zarr group not open")
         if not isinstance(record, dict):
             raise TypeError(f"ZarrGroupSink: expected a record dict, got {type(record).__name__}")
-        self._write_record(record)
+        self._write_record(self.as_written(record))
+
+    def run_folder(self) -> Optional[Path]:
+        """The folder its store lies in (``DatasetStorage.run_folder``): a folder inside a store would be read as
+        part of it."""
+        return Path(self.path).parent
 
     def _write_record(self, record: Record) -> None:
         """One record in the key-group layout (the Zarr twin of HDF5Sink._write_record)."""

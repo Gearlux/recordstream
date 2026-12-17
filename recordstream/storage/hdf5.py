@@ -191,7 +191,11 @@ class HDF5Sink(DatasetStorage, DataSink):
             return
         if not isinstance(record, dict):
             raise TypeError(f"HDF5Sink: expected a record dict, got {type(record).__name__}")
-        self._write_record(record)
+        self._write_record(self.as_written(record))
+
+    def run_folder(self) -> Optional[Path]:
+        """The folder its file lies in (``DatasetStorage.run_folder``)."""
+        return self.path.parent
 
     def _write_record(self, record: Record) -> None:
         """One record in the key-group layout.

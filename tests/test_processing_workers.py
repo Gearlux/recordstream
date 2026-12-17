@@ -26,6 +26,7 @@ from recordstream.items import Record
 from recordstream.ops.parallel import Parallel
 from recordstream.processing import DatasetProcessor, Workers
 from recordstream.resources import MemoryReading, RecordCost
+from recordstream.runs import RUN_VARIABLE
 from recordstream.transform import ExpandTransform, JoinTransform
 
 GB = 2**30
@@ -278,11 +279,16 @@ def _wait_finishes_the_oldest(futures: Any, timeout: Optional[float] = None, ret
 
 
 @pytest.fixture
-def step_pool(monkeypatch: pytest.MonkeyPatch) -> None:
+def step_pool(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(processing, "ProcessPoolExecutor", _StepPool)
     monkeypatch.setattr(processing, "wait", _wait_finishes_the_oldest)
     POOLS.clear()
     FINISH_AT_ONCE.clear()
+    # the pool's initializer runs in THIS process here: the run it names a worker by (`enter_run`) must not outlive
+    # the test, as it does not outlive a worker
+    monkeypatch.delenv(RUN_VARIABLE, raising=False)
+    yield
+    os.environ.pop(RUN_VARIABLE, None)
 
 
 def _costs(memory: float = 0.01, footprint: float = 0.01, cores: float = 1.0) -> Callable[[Callable[[], Any]], Any]:

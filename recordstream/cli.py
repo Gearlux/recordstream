@@ -22,13 +22,15 @@ Example::
 import inspect
 import json
 import sys
-from typing import Any
+from pathlib import Path
+from typing import Any, List, Optional, Tuple
 
 from confluid import collect_report
 from confluid.report import ConfigurationReport
 from liquifai import LiquifyApp
 from loggair import get_logger
 
+from recordstream.runs import started
 from recordstream.terminal import listen_on
 from recordstream.workflow import Plan, PlanFormat, StepFailed, WorkflowError, plan_lines, plan_of
 
@@ -152,12 +154,25 @@ def run(runnable: Any, dry_run: bool = False, plan_format: PlanFormat = "text") 
     logger.info(f"recordstream running: {label}")
     listen_on(runnable)  # in a terminal, Enter resumes a run paused for the machine's memory
     try:
-        run_method()
+        with started(*_run_named()):
+            run_method()
     except WorkflowError as stopped:
         if _debugging():
             raise
         print(f"Error: {stopped}", file=sys.stderr, flush=True)
         raise SystemExit(stopped.returncode if isinstance(stopped, StepFailed) else 1) from stopped
+
+
+def _run_named() -> Tuple[Optional[str], List[str]]:
+    """The config file this command runs and the keys typed on its command line, ``key=value`` — what its run
+    (:mod:`recordstream.runs`) is named by."""
+    from liquifai.context import get_context
+
+    context = get_context()
+    if context is None:
+        return None, []
+    config = None if context.config_path is None else str(Path(context.config_path).resolve())
+    return config, [f"{key}={value}" for key, value in (context.cli_overrides or {}).items()]
 
 
 def _forward_unused_flags(runnable: Any, report: ConfigurationReport) -> None:

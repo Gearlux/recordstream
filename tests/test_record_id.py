@@ -1,5 +1,6 @@
 """Record identity — ``recordstream.record_id`` and ``IdentifiedSource``."""
 
+import json
 from pathlib import Path
 from typing import Any, Iterator, List
 
@@ -7,6 +8,7 @@ import pytest
 from confluid import load
 
 from recordstream import (
+    LINEAGE,
     MADE_FROM,
     PARENT_ID,
     RECORD_ID,
@@ -15,6 +17,7 @@ from recordstream import (
     ExpandTransform,
     IdentifiedSource,
     JoinTransform,
+    Lineage,
     MadeFrom,
     RangeSource,
     Stream,
@@ -29,9 +32,11 @@ from recordstream import (
     split_box_region,
 )
 from recordstream.formats import STAND_IN
+from recordstream.io import decode_record, encode_record
 from recordstream.items import Boxes, Record
 from recordstream.ops.structure import BoxesToRecords
-from recordstream.record_id import ROOT_VARS, named_roots, rooted_id
+from recordstream.record_id import ROOT_VARS, named_roots, rooted_id, rooted_path
+from recordstream.sides import register_axis
 from recordstream.sources import FilesSource, FilterSource
 from recordstream.storage.query import MetadataFilterSource
 
@@ -116,6 +121,19 @@ class TestAFileUnderANamedRootHasOneId:
         assert record_ids(part) == ["$DATA_ROOT#a/1.txt", "$DATA_ROOT#a/2.txt"]
         assert record_ids(listed) == ["$DATA_ROOT#b.txt", "$DATA_ROOT#a/1.txt"]
         assert has_record_keys(whole) and has_record_keys(part) and has_record_keys(listed)
+
+    def test_it_names_its_file_back_on_the_machine_it_is_read_on(
+        self, folder: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("DATA_ROOT", str(folder))
+        (name,) = record_ids(FilesSource(files=[str(folder / "a" / "1.txt")], name="dropped"))
+        assert rooted_path(name) == (folder / "a" / "1.txt").resolve()
+        assert rooted_path("$MODEL_ROOT#a/1.txt") is None, "a root not set here names no file"
+        for other in ("files#/x/1.txt", "d#0", "$DATA_ROOT#", "/x/1.txt"):
+            assert rooted_path(other) is None, other
+        # a record cut from the file names no file there: whoever opens one asks the disk
+        cut = rooted_path(f"{name}@0-8")
+        assert cut is not None and not cut.exists()
 
     def test_the_id_does_not_say_where_the_root_is(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         ids = []
@@ -303,7 +321,12 @@ class TestARecordMadeFromAnother:
     def test_it_is_named_by_its_parent_and_its_region(self) -> None:
         parent = {RECORD_ID: "d#k1", "image": "pixels"}
         child = derive(parent, "box3", {"crop": "pixels"})
-        assert child == {"crop": "pixels", RECORD_ID: "d#k1@box3", PARENT_ID: "d#k1"}
+        assert {key: child[key] for key in ("crop", RECORD_ID, PARENT_ID)} == {
+            "crop": "pixels",
+            RECORD_ID: "d#k1@box3",
+            PARENT_ID: "d#k1",
+        }
+        assert set(child) == {"crop", RECORD_ID, PARENT_ID, LINEAGE}  # nothing else of the parent
         assert derive(child, 0)[PARENT_ID] == derived_id("d#k1", "box3")
 
     def test_a_parent_without_an_id_is_refused(self) -> None:
@@ -313,8 +336,113 @@ class TestARecordMadeFromAnother:
     def test_it_carries_what_its_parents_kept_values_were_made_from(self) -> None:
         kept = MadeFrom("8ea533e0e5c731b0")
         child = derive({RECORD_ID: "d#k1", MADE_FROM: kept, "image": "pixels"}, "box3", {"crop": "pixels"})
-        assert child == {"crop": "pixels", RECORD_ID: "d#k1@box3", PARENT_ID: "d#k1", MADE_FROM: kept}
+        assert child[MADE_FROM] == kept
         assert MADE_FROM not in derive({RECORD_ID: "d#k1"}, "box3")
+
+
+class _Cut:
+    """A stand-in op that cuts records: its class is what a step names as what made one."""
+
+
+class TestARecordCarriesItsWholeTrail:
+    def test_each_cut_adds_one_step_oldest_first(self) -> None:
+        capture = {RECORD_ID: "$DATA_ROOT#c/1.sigmf-meta", "signal": "iq"}
+        window = derive(capture, "0.020:0.040", by=_Cut())
+        box = derive(window, box_region("regions", 2), by="Extract")
+        part = derive(box, "symbols.0")
+        steps = part[LINEAGE].steps
+        assert [step.made for step in steps] == [window[RECORD_ID], box[RECORD_ID], part[RECORD_ID]]
+        assert [step.parents for step in steps] == [
+            ("$DATA_ROOT#c/1.sigmf-meta",),
+            (window[RECORD_ID],),
+            (box[RECORD_ID],),
+        ]
+        assert [step.region for step in steps] == ["0.020:0.040", "regions.2", "symbols.0"]
+        assert [step.by for step in steps] == [f"{__name__}._Cut", "Extract", None]
+        assert part[LINEAGE].roots == ("$DATA_ROOT#c/1.sigmf-meta",)
+
+    def test_a_region_given_as_a_number_is_kept_as_its_text(self) -> None:
+        assert derive({RECORD_ID: "d#k1"}, 0)[LINEAGE].steps[0].region == "0"
+
+    def test_a_record_made_of_several_names_every_parent(self) -> None:
+        first = derive({RECORD_ID: "d#a"}, "w0")
+        second = derive({RECORD_ID: "d#b"}, "w1")
+        joined = derive(first, "joined", also=[second, {RECORD_ID: "d#c"}])
+        last = joined[LINEAGE].steps[-1]
+        assert last.parents == ("d#a@w0", "d#b@w1", "d#c")
+        assert joined[PARENT_ID] == "d#a@w0" and joined[RECORD_ID] == "d#a@w0@joined"
+        assert [step.made for step in joined[LINEAGE].steps] == ["d#a@w0", "d#b@w1", "d#a@w0@joined"]
+        assert joined[LINEAGE].roots == ("d#a", "d#b", "d#c")
+
+    def test_a_parent_in_a_join_without_an_id_is_refused(self) -> None:
+        with pytest.raises(KeyError, match="IdentifiedSource"):
+            derive({RECORD_ID: "d#a"}, "joined", also=[{"image": "pixels"}])
+
+    def test_a_trail_two_parents_share_is_kept_once(self) -> None:
+        window = derive({RECORD_ID: "d#a"}, "w0")
+        left, right = derive(window, "l"), derive(window, "r")
+        joined = derive(left, "lr", also=[right])
+        assert [step.made for step in joined[LINEAGE].steps] == ["d#a@w0", "d#a@w0@l", "d#a@w0@r", "d#a@w0@l@lr"]
+
+    def test_a_listed_record_has_no_trail(self) -> None:
+        source = IdentifiedSource(source=_Keyed())
+        assert LINEAGE not in source[0]
+
+    def test_the_trail_survives_storage(self) -> None:
+        part = derive(derive({RECORD_ID: "d#a"}, "w0", by=_Cut()), "b", also=[{RECORD_ID: "d#b"}])
+        back = decode_record(encode_record(part))
+        assert back[LINEAGE] == part[LINEAGE]
+        assert encode_record(part)[-1].item.payload is None  # attrs only: every storage keeps it as it keeps a Label
+
+    def test_its_rows_are_plain_json_and_read_back(self) -> None:
+        part = derive(derive({RECORD_ID: "d#a"}, "w0", by=_Cut()), "b", also=[{RECORD_ID: "d#b"}])
+        rows = json.loads(json.dumps(part[LINEAGE].as_json()))
+        assert Lineage.from_json(rows) == part[LINEAGE]
+        rows[0]["added_later"] = 1  # a field a later version writes is left out by this one
+        assert Lineage.from_json(rows) == part[LINEAGE]
+
+    def test_a_box_record_carries_the_op_that_cut_it(self) -> None:
+        picture = {RECORD_ID: "d#k1", "target": Boxes(boxes=[[0, 0, 2, 2]], labels=[3])}
+        (box,) = BoxesToRecords(boxes="target")(picture)
+        assert box[LINEAGE].steps[-1].by == "recordstream.ops.structure.BoxesToRecords"
+
+
+class TestAStepSaysWhereItLiesInItsParent:
+    """``place``: where in its parent a record made from it lies, in the parent's own axes — what a reader outlines
+    there. An axis is ``y`` or ``x`` of a box, or a word a domain registered for one (``sides.register_axis``)."""
+
+    def test_the_place_is_kept_on_the_step_and_read_as_a_box(self) -> None:
+        cut = derive({RECORD_ID: "d#a"}, "0:400", place={"y": (0.0, 0.004)})
+        step = cut[LINEAGE].steps[-1]
+        assert step.place == (("y", 0.0, 0.004),)
+        assert step.box() == {"y": (0.0, 0.004)}  # the axis it names; x is the whole of the parent
+
+    def test_a_word_a_domain_registered_reads_as_its_axis(self) -> None:
+        register_axis("test_depth", "y")
+        register_axis("test_width", "x")
+        step = derive({RECORD_ID: "d#a"}, "w", place={"test_depth": (2, 5), "test_width": (1, 3)})[LINEAGE].steps[0]
+        assert step.box() == {"y": (2.0, 5.0), "x": (1.0, 3.0)}
+
+    def test_a_word_no_one_registered_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="register_axis"):
+            derive({RECORD_ID: "d#a"}, "w", place={"test_unregistered_word": (0, 1)})
+
+    @pytest.mark.parametrize("span", [(1, 1), (2, 1), (0, float("nan")), (0, float("inf")), (0,), "ab"])
+    def test_a_span_that_is_no_stretch_is_refused(self, span: Any) -> None:
+        with pytest.raises(ValueError, match="place"):
+            derive({RECORD_ID: "d#a"}, "w", place={"y": span})
+
+    def test_a_step_given_none_has_none(self) -> None:
+        step = derive({RECORD_ID: "d#a"}, "w")[LINEAGE].steps[0]
+        assert step.place == () and step.box() == {}
+        assert "place" not in Lineage(steps=(step,)).as_json()[0], "a trail without places is written as before"
+
+    def test_the_place_survives_json_and_storage(self) -> None:
+        cut = derive({RECORD_ID: "d#a"}, "0:400", place={"y": (0.0, 0.004), "x": (-1.5, 2)})
+        rows = json.loads(json.dumps(cut[LINEAGE].as_json()))
+        assert rows[0]["place"] == {"y": [0.0, 0.004], "x": [-1.5, 2.0]}
+        assert Lineage.from_json(rows) == cut[LINEAGE]
+        assert decode_record(encode_record(cut))[LINEAGE] == cut[LINEAGE]
 
 
 class TestABoxIsNamedWithinItsRecord:

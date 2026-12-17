@@ -56,7 +56,12 @@ class DirectorySink(DatasetStorage, DataSink):
         if not isinstance(record, dict):
             raise TypeError(f"DirectorySink: expected a record dict, got {type(record).__name__}")
         self.open()
-        self._write_record(record)
+        self._write_record(self.as_written(record))
+
+    def run_folder(self) -> Optional[Path]:
+        """The folder its folder lies in (``DatasetStorage.run_folder``): a folder inside it would be read as a
+        record by a reader that counts its sub-folders."""
+        return self.path.parent
 
     def _write_record(self, record: Record) -> None:
         """One record in the key-group layout: ``fields.json`` + ``fields.npz``.
