@@ -295,7 +295,7 @@ class DatasetProcessor(ProgressReporting):
         """Build the records and hand them to the sink — in the run this process is in, else in a run of its own
         (:mod:`recordstream.runs`), which a dataset sink keeps beside what it writes."""
         running = current_run()
-        with nullcontext(running) if running is not None else started() as run:
+        with nullcontext(running) if running is not None else started(runs=self) as run:
             self._run(run)
 
     def _run(self, run: Run) -> None:

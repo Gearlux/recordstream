@@ -1,5 +1,6 @@
 """A run names itself (``recordstream.runs``): its manifest beside what a sink wrote, and the step a sink adds."""
 
+import hashlib
 import os
 import subprocess
 import sys
@@ -8,12 +9,15 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List
 
 import pytest
+from confluid import load
 
 from recordstream import LINEAGE, RECORD_ID, Lineage, Stream, derive, lineage_of
 from recordstream.processing import DatasetProcessor
 from recordstream.record_id import ROOT_VARS
 from recordstream.runs import (
+    MANIFESTS,
     RUN_VARIABLE,
+    contracted,
     current_run,
     current_run_id,
     manifest_near,
@@ -232,6 +236,91 @@ def test_recordstream_run_names_its_config_and_the_keys_typed(tmp_path: Path) ->
     assert manifest["config"] == str((tmp_path / "copy.yaml").resolve())
     assert manifest["settings"] == ["runnable.show_progress=False"]
     assert manifest["records"] == 3
+
+
+class TestARunKeepsItsCompleteConfig:
+    """Beside its manifest, ``<run>/config.yaml``: every setting of what it ran, defaults included, named with its
+    digest in the manifest — and run again, it makes the same."""
+
+    def _copied(self, tmp_path: Path) -> Any:
+        """A run copying what another wrote; its manifest, and the folder it lies in (beside ``copy/copied``)."""
+        _process(tmp_path / "first")
+        source = DirectorySource(path=str(tmp_path / "first" / "out"))
+        sink = DirectorySink(path=str(tmp_path / "copy" / "copied"))
+        DatasetProcessor(stream=Stream(source=source), sink=sink, workers=1).run()
+        (manifest,) = manifests_in(tmp_path / "copy")
+        return manifest, tmp_path / "copy" / MANIFESTS
+
+    def test_named_in_the_manifest_with_its_digest(self, tmp_path: Path) -> None:
+        manifest, kept = self._copied(tmp_path)
+        named = manifest["config_dump"]
+        assert named["path"] == f"{manifest['run']}/config.yaml"
+        text = (kept / named["path"]).read_text()
+        assert named["sha256"] == hashlib.sha256(text.encode()).hexdigest()
+
+    def test_every_setting_defaults_included_and_it_loads_as_what_ran(self, tmp_path: Path) -> None:
+        manifest, kept = self._copied(tmp_path)
+        text = (kept / manifest["config_dump"]["path"]).read_text()
+        assert "workers: 1" in text and "overwrite: false" in text  # a setting nobody wrote, as it ran
+        processor = load(text)
+        assert isinstance(processor, DatasetProcessor) and isinstance(processor.sink, DirectorySink)
+        assert Path(processor.sink.path) == tmp_path / "copy" / "copied"
+
+    def test_a_folder_under_a_named_root_is_written_by_its_name(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+        manifest, kept = self._copied(tmp_path)
+        text = (kept / manifest["config_dump"]["path"]).read_text()
+        assert str(tmp_path) not in text and "path: $DATA_ROOT/copy/copied" in text
+        assert Path(load(text).sink.path) == tmp_path / "copy" / "copied", "read back where the same root is set"
+
+    def test_a_run_of_what_does_not_dump_keeps_no_config(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        def refused(*_: Any, **__: Any) -> str:
+            raise TypeError("cannot be dumped")
+
+        monkeypatch.setattr("confluid.dump", refused)
+        _process(tmp_path)
+        (manifest,) = manifests_in(tmp_path)
+        assert "config_dump" not in manifest and manifest["status"] == "done"
+        assert not list((tmp_path / MANIFESTS).glob("*/config.yaml"))
+
+    def test_the_manifests_of_a_folder_are_its_manifests_alone(self, tmp_path: Path) -> None:
+        manifest, kept = self._copied(tmp_path)
+        assert list(kept.glob("*/config.yaml")) and [one["run"] for one in manifests_in(kept.parent.parent)] == [
+            manifest["run"]
+        ]
+
+    def test_recordstream_run_keeps_the_whole_config_it_ran(self, tmp_path: Path) -> None:
+        _process(tmp_path / "first")
+        (tmp_path / "copy.yaml").write_text(
+            GRAPH.format(read=tmp_path / "first" / "out", out=tmp_path / "copy" / "out")
+        )
+        done = subprocess.run(
+            [sys.executable, "-P", "-m", "recordstream.cli", "run", "copy.yaml", "--runnable.show_progress", "false"],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            check=False,
+            env={key: value for key, value in os.environ.items() if key != RUN_VARIABLE},
+        )
+        assert done.returncode == 0, done.stderr
+        (manifest,) = manifests_in(tmp_path / "copy")
+        whole = load((tmp_path / "copy" / MANIFESTS / manifest["config_dump"]["path"]).read_text())
+        processor = whole["runnable"] if isinstance(whole, dict) else whole
+        assert processor.show_progress is False, "the key typed on the command line, as it ran"
+
+
+class TestAPathIsWrittenByItsRoot:
+    def test_at_a_folder_boundary_only(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        monkeypatch.setenv("DATA_ROOT", str(tmp_path / "data"))
+        text = f"a: {tmp_path}/data/x\nb: '{tmp_path}/data'\nc: {tmp_path}/database/y\n"
+        assert contracted(text) == f"a: $DATA_ROOT/x\nb: '$DATA_ROOT'\nc: {tmp_path}/database/y\n"
+
+    def test_by_the_nearer_of_two_roots(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+        monkeypatch.setenv("MODEL_ROOT", str(tmp_path / "models"))
+        assert contracted(f"m: {tmp_path}/models/a.pt\n") == "m: $MODEL_ROOT/a.pt\n"
 
 
 def test_a_run_a_workflow_step_starts_names_the_run_it_ran_within(tmp_path: Path) -> None:

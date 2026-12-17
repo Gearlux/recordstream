@@ -212,6 +212,30 @@ python: 3.13.14
 packages:                  # every distribution the run loaded; one installed from a git checkout with its commit
   numpy: {version: 2.3.1}
   recordstream: {version: 0.1.0a5, commit: ea84b6e, changed: true}
+config_dump: {path: 2026-12-17T114403-3f9a2c/config.yaml, sha256: 9be1…}
+```
+
+Beside it, `<run>/config.yaml` keeps the complete config the run ran, every setting of every object as confluid
+dumps it — defaults and the keys typed included —, a path under a named root as `$DATA_ROOT/…`. `recordstream run`
+runs it again:
+
+```yaml
+_target_: recordstream.processing.DatasetProcessor
+stream:
+  _target_: recordstream.core.stream.Stream
+  source:
+    _target_: recordstream.storage.directory.DirectorySource
+    path: $DATA_ROOT/halves
+  ops: []
+sink:
+  _target_: recordstream.storage.directory.DirectorySink
+  path: $DATA_ROOT/copied
+  overwrite: false
+  use_npz: true
+show_progress: false
+workers: auto
+start: 0
+checked_first: true
 ```
 
 | Sink | Its manifests | Each record's trail |

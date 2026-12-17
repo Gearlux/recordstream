@@ -8,7 +8,10 @@ starts: each is handed the id), so every step of a record's trail made in it nam
 ``<the folder it lies in>/.recordstream/runs/<run>.yaml``: the config, the keys typed on the command line, the run
 it ran within, when it started, how it ended, how many records it wrote and the packages it ran on — each loaded
 distribution's version, and for one installed from a git checkout (editable) the commit and whether the checkout
-held changes. The records carry only the id, so a manifest is written once per run and folder, not once per record.
+held changes. Beside it, ``<run>/config.yaml`` keeps the COMPLETE config of what the run ran — every setting of every
+object, defaults included, as confluid dumps it — which the manifest names with its digest (``config_dump``); run it
+again with ``recordstream run``. The records carry only the id, so a manifest is written once per run and folder, not
+once per record.
 
 Design notes
 ------------
@@ -18,12 +21,16 @@ Design notes
   config beside the records that name it, with ``status: running``.
 * **A run started inside another names it** (``within``): in the same process the run around it, in a process a run
   started the variable it was handed.
+* **The complete config is its own file**, confluid's format (``_target_`` names) beside the manifest, which stays
+  plain YAML. A path under a named root is written ``$NAME/…`` (:func:`contracted`), what ``os.path.expandvars`` reads
+  back. A run whose object confluid cannot dump keeps no config file and says so in the log.
 * **The running process's environment is never changed.** A host (a web app) runs several jobs at once, each in a
   thread: a run is a context variable there, and the id reaches a process only through what starts it — a pool's
   initializer, a step's environment (:func:`run_environment`).
 """
 
 import contextvars
+import hashlib
 import json
 import os
 import platform
@@ -32,17 +39,22 @@ import subprocess
 import sys
 import time
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 from urllib.parse import unquote, urlparse
 
 import yaml
+from loggair import get_logger
+
+logger = get_logger(__name__)
 
 #: The variable a run is named by in the processes it starts.
 RUN_VARIABLE = "RECORDSTREAM_RUN"
 #: Where a folder keeps the manifests of the runs that wrote it, under the folder.
 MANIFESTS = Path(".recordstream") / "runs"
+#: The complete config of a run, beside its manifest: ``<MANIFESTS>/<run>/<CONFIG_DUMP>``.
+CONFIG_DUMP = "config.yaml"
 #: How long one ``git`` question may take before the commit is left out.
 GIT_TIMEOUT_SECONDS = 10.0
 #: How many folders above a file :func:`manifest_near` asks for a run's manifest.
@@ -50,6 +62,7 @@ MANIFEST_LEVELS = 4
 
 _RUNNING: "contextvars.ContextVar[Optional[Run]]" = contextvars.ContextVar("recordstream_run", default=None)
 _PACKAGES: Dict[str, Dict[str, Dict[str, Any]]] = {}  # what each run ran on, looked up once per run
+_DUMPS: Dict[str, Optional[str]] = {}  # each run's complete config, dumped once per run
 
 
 @dataclass(frozen=True)
@@ -62,6 +75,7 @@ class Run:
         settings: The keys typed on the command line, ``key=value``.
         within: The run this one was started in, ``None`` for none.
         started: When it started, local time, ISO 8601.
+        runs: The object it runs — a runnable, a processor — whose complete config it keeps; ``None`` keeps none.
     """
 
     id: str
@@ -69,6 +83,14 @@ class Run:
     settings: Tuple[str, ...] = ()
     within: Optional[str] = None
     started: str = ""
+    runs: Any = field(default=None, compare=False, repr=False)
+
+    def config_dump(self) -> Optional[str]:
+        """The complete config of what the run runs, as confluid dumps it, paths under a named root as ``$NAME/…``
+        (:func:`contracted`) — ``None`` for a run of no object, or of one confluid cannot dump. Dumped once a run."""
+        if self.id not in _DUMPS:
+            _DUMPS[self.id] = _dumped(self.runs)
+        return _DUMPS[self.id]
 
     def manifest(self, status: str, records: int) -> Dict[str, Any]:
         """What a folder keeps of the run: everything above, how it ended (``status``) and ``records`` written."""
@@ -87,7 +109,8 @@ class Run:
         }
 
     def keep(self, folder: Union[str, Path], status: str, records: int) -> Path:
-        """Write the run's manifest into ``folder`` (``<folder>/.recordstream/runs/<id>.yaml``), whole or not at all.
+        """Write the run's manifest into ``folder`` (``<folder>/.recordstream/runs/<id>.yaml``), whole or not at all,
+        and its complete config beside it (``<id>/config.yaml``), named in the manifest with its digest.
 
         Args:
             folder: The folder the records were written in (or beside).
@@ -96,10 +119,60 @@ class Run:
         """
         path = Path(folder) / MANIFESTS / f"{self.id}.yaml"
         path.parent.mkdir(parents=True, exist_ok=True)
-        partial = path.with_name(f".{path.name}.partial")
-        partial.write_text(yaml.safe_dump(self.manifest(status, records), sort_keys=False))
-        os.replace(partial, path)
+        manifest = self.manifest(status, records)
+        dump = self.config_dump()
+        if dump is not None:
+            relative = Path(self.id) / CONFIG_DUMP
+            _write_whole(path.parent / relative, dump)
+            manifest["config_dump"] = {"path": relative.as_posix(), "sha256": hashlib.sha256(dump.encode()).hexdigest()}
+        _write_whole(path, yaml.safe_dump(manifest, sort_keys=False))
         return path
+
+
+def _write_whole(path: Path, text: str) -> None:
+    """Write ``text`` to ``path`` whole or not at all."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(f".{path.name}.partial")
+    partial.write_text(text)
+    os.replace(partial, path)
+
+
+def _dumped(runs: Any) -> Optional[str]:
+    """The complete config of ``runs`` (:meth:`Run.config_dump`), ``None`` for none or one that does not dump."""
+    if runs is None:
+        return None
+    try:
+        from confluid import dump
+
+        return contracted(dump(runs, qualified=True))
+    except Exception as exc:  # noqa: BLE001 - a run never fails for the config it keeps
+        logger.info(f"the run keeps no config: {type(runs).__name__} does not dump ({exc})")
+        return None
+
+
+def contracted(text: str) -> str:
+    """``text`` with each named root's folder written ``$NAME`` (``/data/set/x`` → ``$DATA_ROOT/x``), where the folder
+    ends at a ``/`` or the text's end — what ``os.path.expandvars`` reads back. A root is matched as it is set and as it
+    resolves (a link in its path), the longest first, so a root inside another names a path by the nearer.
+    """
+    from recordstream.record_id import ROOT_VARS
+
+    roots = []
+    for name in ROOT_VARS:
+        value = os.environ.get(name, "").strip()
+        if value:
+            for spelling in {os.path.abspath(os.path.expanduser(value)), str(Path(value).expanduser().resolve())}:
+                roots.append((name, spelling.rstrip("/") or "/"))
+    for name, root in sorted(roots, key=lambda pair: len(pair[1]), reverse=True):
+        at = text.find(root)
+        while at != -1:
+            after = at + len(root)
+            if after == len(text) or text[after] in "/'\"\n":
+                text = text[:at] + f"${name}" + text[after:]
+                at = text.find(root, at + len(name) + 1)
+            else:
+                at = text.find(root, after)
+    return text
 
 
 def current_run() -> Optional[Run]:
@@ -132,12 +205,13 @@ def enter_run(name: Optional[str]) -> None:
 
 
 @contextmanager
-def started(config: Optional[Union[str, Path]] = None, settings: Sequence[str] = ()) -> Iterator[Run]:
+def started(config: Optional[Union[str, Path]] = None, settings: Sequence[str] = (), runs: Any = None) -> Iterator[Run]:
     """A new run, the current one while the block lasts, named to the processes started in it.
 
     Args:
         config: The config file it runs.
         settings: The keys typed on the command line, ``key=value``.
+        runs: The object it runs, whose complete config a sink keeps beside the manifest; ``None`` keeps none.
     """
     run = Run(
         id=f"{time.strftime('%Y-%m-%dT%H%M%S')}-{secrets.token_hex(3)}",
@@ -145,6 +219,7 @@ def started(config: Optional[Union[str, Path]] = None, settings: Sequence[str] =
         settings=tuple(str(setting) for setting in settings),
         within=current_run_id(),
         started=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        runs=runs,
     )
     token = _RUNNING.set(run)
     try:
@@ -152,6 +227,7 @@ def started(config: Optional[Union[str, Path]] = None, settings: Sequence[str] =
     finally:
         _RUNNING.reset(token)
         _PACKAGES.pop(run.id, None)
+        _DUMPS.pop(run.id, None)
 
 
 def manifests_in(folder: Union[str, Path]) -> List[Dict[str, Any]]:

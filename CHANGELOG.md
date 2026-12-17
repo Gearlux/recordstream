@@ -14,8 +14,9 @@ All notable changes to this project are documented here. The format follows
 - **A run names itself, and a dataset sink keeps it beside what it wrote.** `recordstream run` and a
   `DatasetProcessor` run in a run (`recordstream.runs`): its id names every step of a trail made in it, on workers
   too. `DirectorySink`, `HDF5Sink` and `ZarrGroupSink` keep its manifest beside what they wrote, in `.recordstream/runs/<run>.yaml` — the
-  config, the keys typed, how it ended, the records written and the packages it ran on with their commits — and add a
-  `written` step to each record's trail; `lineage_of(record)` reads it ([docs/storage.md](docs/storage.md#the-runs-that-wrote-a-dataset)).
+  config, the keys typed, how it ended, the records written and the packages it ran on with their commits, and
+  beside it `<run>/config.yaml`, the complete config the run ran (every setting, defaults included, roots as
+  `$NAME`) — and add a `written` step to each record's trail; `lineage_of(record)` reads it ([docs/storage.md](docs/storage.md#the-runs-that-wrote-a-dataset)).
   A file format keeps the trail as JSON through `Lineage.as_json()` / `Lineage.from_json()`; a reader holding a file
   a run wrote finds its manifest with `manifest_near(run, file)`.
 - **A file made outside recordstream declares where it came from**: in the file where its format keeps a trail, else

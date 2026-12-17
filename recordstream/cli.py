@@ -154,7 +154,7 @@ def run(runnable: Any, dry_run: bool = False, plan_format: PlanFormat = "text") 
     logger.info(f"recordstream running: {label}")
     listen_on(runnable)  # in a terminal, Enter resumes a run paused for the machine's memory
     try:
-        with started(*_run_named()):
+        with started(*_run_named(), runs=runnable):
             run_method()
     except WorkflowError as stopped:
         if _debugging():

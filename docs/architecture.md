@@ -4558,6 +4558,12 @@ changed since.
   the sink (`keep_run`) when the sink is open and when the run ends; it knows no folder (§70's rule). A reader holding
   a file the run wrote finds its manifest by `manifest_near(run, file)`: one file asked for in each of at most
   `MANIFEST_LEVELS` folders above it, none listed.
+- Beside the manifest, `<id>/config.yaml` keeps the COMPLETE config of the object the run runs — `recordstream run`'s
+  runnable, else the processor that started the run — as `confluid.dump(…, qualified=True)` writes it: every setting
+  of every object, defaults and the keys typed included, so `recordstream run <id>/config.yaml` runs it again. The
+  manifest names it with its digest (`config_dump: {path, sha256}`). A path under a named root is written `$NAME/…`
+  (`contracted`, on a path boundary: what `os.path.expandvars` reads back). It is dumped once a run; an object confluid
+  cannot dump keeps none, and the log says so — the run goes on.
 - A sink that keeps a record's entries writes each through `as_written`: one more step, `made: ""` (the record
   holding the trail, named by `lineage_of` with the id it is read back with), its parent the record's id at the write,
   `by` the sink, `run` the run.
@@ -4571,12 +4577,20 @@ Rejected:
 - the manifests inside a `DirectorySink`'s folder, where they would travel with it — a reader that counts the
   folder's sub-folders as records counted them as one (rederai's version page said 2 records for 1);
 - `$RUN_DIR` for the manifests — they would not travel with the data they describe;
-- the written step naming the stored record's id — that id is the reader's to give (§35), not the sink's.
+- the written step naming the stored record's id — that id is the reader's to give (§35), not the sink's;
+- the complete config inside the manifest — the manifest stays plain YAML, and confluid's `_target_` document is its
+  own format (matrainer keeps a training run's the same way, `config/final.yaml`);
+- the size and time of each parent as read (`seen`) in each step of a trail — a `stat` per parent in every `derive`;
+  a file's time against the run's start (annotaide's *changed since*) answers the question it was for.
 
 **Consequences.**
 
 - What a sink wrote holds what it held before; a folder copied alone leaves its runs' manifests behind.
-- A manifest is written twice per run; looking up the packages takes under a second, once per run.
+- A manifest is written twice per run; looking up the packages takes under a second, once per run. The config is
+  dumped once a run and written with each manifest.
+- A config holding a secret or a machine path keeps it beside the data, as the config file did. An object confluid
+  spells only by its class (no `@configurable`) is written `{_target_: <class>}` and reloads with its defaults; confluid
+  warns which.
 - A run of `ZarrBatchSink` or `SelectedRecordsSink` keeps no manifest: they keep no record's entries.
 
 **What you may change.** A field of the manifest; another sink keeping runs (`run_folder` + `as_written`). Not: a

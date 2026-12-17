@@ -463,8 +463,9 @@ Each is a record of `docs/architecture.md`, by number.
   where it was started (a context variable, never the process's environment); a process it starts is handed its id
   as `$RECORDSTREAM_RUN` by what starts it (a pool's initializer, `RunConfig`'s environment). The processor asks a
   `DatasetStorage` sink to `keep_run` (its manifest in `run_folder()`, read near a file it wrote by
-  `manifest_near`); a sink that keeps a record's entries writes each through `as_written`. The processor names no
-  folder and no step is written without the run's id.
+  `manifest_near`), and beside it the complete config of what the run runs (`started(runs=)`, `<run>/config.yaml`,
+  confluid's dump, roots as `$NAME`); a sink that keeps a record's entries writes each through `as_written`. The
+  processor names no folder and no step is written without the run's id.
 - **What a run changes on disk is the sink's to say:** `planned_changes()`, put in `Plan.actions` by
   `DatasetProcessor.plan()`; the processor knows no sink's folders. A sink whose `open()` replaces what it holds
   answers one `delete …` line per thing gone, on the same condition `open()` reads
