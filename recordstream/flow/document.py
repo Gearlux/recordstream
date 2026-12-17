@@ -1157,8 +1157,8 @@ def _hints(cls: type) -> Dict[str, Any]:
 
 def _engine_slot(name: str, annotation: Any) -> Optional[Tuple[SocketType, bool]]:  # any annotation form
     """What the engine grammar wires into a parameter called ``name`` (:data:`_NAMED_SLOTS`) — unless its annotation
-    names a card of another sort: a mixture's ``source: Optional[waivefront.mixture.Source]`` is the transmitter it
-    simulates, not a source of records."""
+    names a card of another sort: a simulator's ``source: Optional[simulation.Source]`` is the emitter it simulates,
+    not a source of records."""
     slot = _NAMED_SLOTS.get(name)
     if slot is not None and _wired_by_annotation(annotation) and not _meets(_socket_of_annotation(annotation), slot[0]):
         return None
