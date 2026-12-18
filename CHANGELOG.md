@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **A folder's listing leaves out the origin files a write keeps in it.** `glob_files` — so `FilesSource(root=…)` and
+  every source that lists a folder — never lists `origin.yaml`, `<file>.origin.yaml` or their `.config.yaml`
+  (`recordstream.origin.is_origin_file`): a folder a sink wrote reads back as its records alone. A file named in a
+  `files` list is served as given.
+
 ### Added
 - **A written dataset says what it was made from.** A `DatasetProcessor` run with a dataset sink keeps a visible
   `origin.yaml` (inside the folder, `<file>.origin.yaml` beside a file): the source dataset's id, whether it names

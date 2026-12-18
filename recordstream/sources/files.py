@@ -11,6 +11,7 @@ from loggair import get_logger
 
 from recordstream.formats import FileFormat, file_formats
 from recordstream.items import Record
+from recordstream.origin import is_origin_file
 
 logger = get_logger(__name__)
 
@@ -19,14 +20,15 @@ def glob_files(root: Path, pattern: str) -> List[str]:
     """The files ``pattern`` matches under ``root``, sorted — the one listing every source that lists a folder uses,
     ``**/<glob>`` when it walks the folders below.
 
-    Never a folder, never a hidden name at any depth below ``root`` (a ``.DS_Store``, a ``.sync/`` folder's files), and
-    a linked folder is not walked into (Python 3.13+; 3.12's ``**`` follows one).
+    Never a folder, never a hidden name at any depth below ``root`` (a ``.DS_Store``, a ``.sync/`` folder's files),
+    never an origin file a write kept beside its records (:func:`recordstream.origin.is_origin_file`), and a linked
+    folder is not walked into (Python 3.13+; 3.12's ``**`` follows one).
     """
     walk = {"recurse_symlinks": False} if sys.version_info >= (3, 13) else {}
     return sorted(
         str(p)
         for p in root.glob(pattern, **walk)
-        if p.is_file() and not any(part.startswith(".") for part in p.relative_to(root).parts)
+        if p.is_file() and not any(part.startswith(".") for part in p.relative_to(root).parts) and not is_origin_file(p)
     )
 
 

@@ -104,6 +104,15 @@ def config_path_of(origin: str | Path) -> Path:
     return origin.with_name(stem + CONFIG_SUFFIX)
 
 
+def is_origin_file(path: str | Path) -> bool:
+    """Whether the file at ``path`` is an origin file or its config — inside a folder (``origin.yaml``,
+    ``origin.config.yaml``) or beside a file (``<file>.origin.yaml``, ``<file>.origin.config.yaml``): what a write keeps
+    of where its dataset came from, never one of its records. Its name alone decides."""
+    name = Path(path).name
+    config = config_path_of(ORIGIN).name
+    return name in (ORIGIN, config) or name.endswith((ORIGIN_SUFFIX, "." + config))
+
+
 def origin_path_of(dataset: str | Path) -> Path:
     """Where the origin file of the dataset at ``dataset`` lies: inside a folder, beside a file."""
     dataset = Path(dataset)
@@ -272,6 +281,7 @@ __all__: list[str] = [
     "code",
     "config_path_of",
     "contracted",
+    "is_origin_file",
     "origin_near",
     "origin_path_of",
     "read_origin",

@@ -61,6 +61,25 @@ class TestTheFolderForm:
             names = _names(FilesSource(root=str(tree), pattern=pattern, formats=[]))
             assert not any(n.startswith(".") for n in names), pattern
 
+    def test_the_origin_files_a_write_keeps_are_never_listed(self, tree: Path) -> None:
+        """A folder a sink wrote holds ``origin.yaml`` and its config (``origin.py``), beside a file
+        ``<file>.origin.yaml``: what the write kept of where it came from, never a record."""
+        for name in ("origin.yaml", "origin.config.yaml"):
+            (tree / "a" / name).write_text("dataset: x")
+        for name in ("one.dat.origin.yaml", "one.dat.origin.config.yaml"):
+            (tree / "a" / name).write_text("dataset: x")
+        (tree / "a" / "my_origin.yaml").write_text("mine")  # a person's own file: listed
+        assert _names(FilesSource(root=str(tree), pattern="a/*", formats=[])) == [
+            "my_origin.yaml",
+            "one.dat",
+            "two.dat",
+        ]
+
+    def test_an_origin_file_named_in_the_list_is_kept(self, tree: Path) -> None:
+        """Only a folder's listing leaves them out: a file handed over by name is served as given."""
+        (tree / "origin.yaml").write_text("dataset: x")
+        assert _names(FilesSource(files=[str(tree / "origin.yaml")], formats=[])) == ["origin.yaml"]
+
     def test_directories_matched_by_the_glob_are_not_records(self, tree: Path) -> None:
         assert _names(FilesSource(root=str(tree), pattern="*", formats=[])) == ["top.dat"]
 
