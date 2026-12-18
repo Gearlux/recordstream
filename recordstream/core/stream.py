@@ -517,14 +517,7 @@ class Stream:
 
         steps, outputs = linear_steps(self.ops)
         in_flight = self._window * self._workers
-        from recordstream.runs import current_run_id
-
-        start = (
-            steps,
-            outputs,
-            _extra_op_families(),
-            current_run_id(),
-        )  # third-party op families shipped to the workers
+        start = (steps, outputs, _extra_op_families())  # third-party op families shipped to the workers
         with concurrent.futures.ProcessPoolExecutor(
             max_workers=self._workers, mp_context=ctx, initializer=_start_graph_worker, initargs=start
         ) as executor:

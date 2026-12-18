@@ -7,6 +7,7 @@ import numpy as np
 
 from recordstream.io import PLAIN_TYPE, EncodedItem, decode_item, encode_item
 from recordstream.items import Record
+from recordstream.origin import ORIGIN
 from recordstream.storage.base import (
     PLAIN_VALUE,
     TYPED_FORMAT,
@@ -56,12 +57,11 @@ class DirectorySink(DatasetStorage, DataSink):
         if not isinstance(record, dict):
             raise TypeError(f"DirectorySink: expected a record dict, got {type(record).__name__}")
         self.open()
-        self._write_record(self.as_written(record))
+        self._write_record(record)
 
-    def run_folder(self) -> Optional[Path]:
-        """The folder its folder lies in (``DatasetStorage.run_folder``): a folder inside it would be read as a
-        record by a reader that counts its sub-folders."""
-        return self.path.parent
+    def origin_path(self) -> Optional[Path]:
+        """The origin file of what it writes (``DatasetStorage.origin_path``): inside the folder it writes."""
+        return self.path / ORIGIN
 
     def _write_record(self, record: Record) -> None:
         """One record in the key-group layout: ``fields.json`` + ``fields.npz``.
@@ -158,6 +158,24 @@ class DirectorySource(Storage, DataSource):
     def __getitem__(self, index: int) -> Record:
         dirs = self._record_dirs() if self._dirs is None else self._dirs  # one scan, not one per record
         return self._read(dirs[index])  # a list: a negative position counts from the end, one past it raises IndexError
+
+    @property
+    def root(self) -> str:
+        """The folder it reads: what names its dataset (``record_id.dataset_id``)."""
+        return str(self.path)
+
+    def record_keys(self) -> List[str]:
+        """Every record's key, its folder's name (``000003``), in record order — one listing (§35)."""
+        return [record_dir.name for record_dir in self._record_dirs()]
+
+    def record_ids(self) -> List[str]:
+        """Every record's id: ``$NAME#<folder>/<record folder>`` under a named root (§41), else the folder's
+        ``file://`` URI and the record folder's name."""
+        from recordstream.record_id import dataset_part, rooted_ids
+
+        dirs = self._record_dirs()
+        mine = dataset_part(self) + "#"
+        return [rooted if rooted is not None else mine + d.name for rooted, d in zip(rooted_ids(dirs), dirs)]
 
     @staticmethod
     def _read(record_dir: Path) -> Record:

@@ -7,26 +7,15 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
-- **A record made from others carries its whole trail.** `derive()` writes `lineage`, a `Lineage` of `LineageStep`s:
-  each record made, the records it was made of, the region and what made it (`by=`), oldest first, so a record cut
-  from a cut record still names the record it began as. A record made of several names the others in `also=`.
-  `BoxesToRecords` names itself. Every storage keeps the entry ([docs/sources.md](docs/sources.md)).
-- **A run names itself, and a dataset sink keeps it beside what it wrote.** `recordstream run` and a
-  `DatasetProcessor` run in a run (`recordstream.runs`): its id names every step of a trail made in it, on workers
-  too. `DirectorySink`, `HDF5Sink` and `ZarrGroupSink` keep its manifest beside what they wrote, in `.recordstream/runs/<run>.yaml` — the
-  config, the keys typed, how it ended, the records written and the packages it ran on with their commits, and
-  beside it `<run>/config.yaml`, the complete config the run ran (every setting, defaults included, roots as
-  `$NAME`) — and add a `written` step to each record's trail; `lineage_of(record)` reads it ([docs/storage.md](docs/storage.md#the-runs-that-wrote-a-dataset)).
-  A file format keeps the trail as JSON through `Lineage.as_json()` / `Lineage.from_json()`; a reader holding a file
-  a run wrote finds its manifest with `manifest_near(run, file)`.
-- **A file made outside recordstream declares where it came from**: in the file where its format keeps a trail, else
-  in a hidden sidecar `.<name>.lineage.json` holding the same rows; `ReadFile` and `ReadImage` read it
-  (`with_declared_lineage`). `declare_origin(file, parents, …)` writes one, `declared_lineage(file)` reads it.
-- **A step of a trail says where its record lies in the parent**: `derive(..., place={axis: (low, high)})`, in the
-  parent's own axes (`y` / `x`, or a word a domain registered), kept as `LineageStep.place` and read as
-  `LineageStep.box()`.
-- **`rooted_path(id)`** names the file a `$NAME#<path>` record id stands for on this machine — the one id read back
-  (an app opening a record of a trail finds its file so); every other id is still never taken apart.
+- **A written dataset says what it was made from.** A `DatasetProcessor` run with a dataset sink keeps a visible
+  `origin.yaml` (inside the folder, `<file>.origin.yaml` beside a file): the source dataset's id, whether it names
+  records by key or place, the run's status and record count, the editable checkouts' commits, and the processor's
+  complete config in `origin.config.yaml` beside it. Each record written names its source record (`source_id`), the
+  part of it (`source_part`) and where it lies in it (`source_place`, from `derive(..., place=)`). A sink says where
+  the file goes with `DatasetStorage.origin_path()`; `recordstream.origin` reads it back (`read_origin`,
+  `origin_near`) ([docs/storage.md](docs/storage.md#what-a-written-dataset-was-made-from)).
+- **A written folder names its records by folder:** `DirectorySource.record_ids()` answers
+  `$DATA_ROOT#out/000003` (else the folder's `file://` URI), so a dataset made of it names its source records.
 - **A scatter names the order its classes take their colours** (`Scatter.value_classes`, the JSON form's
   `value.classes`), so its points can be put in another order to change which lie on top.
 - **A run on workers says how a worker that died ended.** When a worker process ends abruptly, the error names each

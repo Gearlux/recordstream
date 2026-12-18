@@ -177,9 +177,7 @@ class FlowGraph:
         ctx = multiprocessing.get_context("spawn")
 
         in_flight = self._window * self._workers
-        from recordstream.runs import current_run_id
-
-        start = (steps, outputs, _extra_op_families(), current_run_id())
+        start = (steps, outputs, _extra_op_families())
         with concurrent.futures.ProcessPoolExecutor(
             max_workers=self._workers, mp_context=ctx, initializer=_start_graph_worker, initargs=start
         ) as executor:

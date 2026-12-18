@@ -19,7 +19,6 @@ from confluid import configurable
 from recordstream.formats import FORMAT_GROUP, FileFormat, file_formats, named_entries
 from recordstream.items import Record
 from recordstream.matching import EntryMatch
-from recordstream.record_id import with_declared_lineage
 
 
 @configurable(category="op", group="formats")
@@ -63,7 +62,7 @@ class ReadFile:
             if fmt.consumes(path):
                 return None  # its sibling's record carries the content — this half is consumed
             if fmt.matches(path):
-                return with_declared_lineage({**record, **fmt.read(path, mmap=self.mmap)}, path)
+                return {**record, **fmt.read(path, mmap=self.mmap)}
         names = ", ".join(fmt.name for fmt in self._formats) or "none"
         raise ValueError(
             f"ReadFile: no file format matches {path.name!r} — installed formats: "

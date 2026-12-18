@@ -8,6 +8,7 @@ import zarr
 
 from recordstream.io import PLAIN_TYPE, EncodedItem, decode_item, encode_item
 from recordstream.items import Record
+from recordstream.origin import ORIGIN_SUFFIX
 from recordstream.storage.base import (
     PLAIN_VALUE,
     TYPED_FORMAT,
@@ -89,12 +90,12 @@ class ZarrGroupSink(DatasetStorage, DataSink):
             raise RuntimeError("Zarr group not open")
         if not isinstance(record, dict):
             raise TypeError(f"ZarrGroupSink: expected a record dict, got {type(record).__name__}")
-        self._write_record(self.as_written(record))
+        self._write_record(record)
 
-    def run_folder(self) -> Optional[Path]:
-        """The folder its store lies in (``DatasetStorage.run_folder``): a folder inside a store would be read as
-        part of it."""
-        return Path(self.path).parent
+    def origin_path(self) -> Optional[Path]:
+        """The origin file of what it writes (``DatasetStorage.origin_path``): beside the store, since a file inside
+        a store would be read as part of it."""
+        return Path(self.path).with_name(Path(self.path).name + ORIGIN_SUFFIX)
 
     def _write_record(self, record: Record) -> None:
         """One record in the key-group layout (the Zarr twin of HDF5Sink._write_record)."""

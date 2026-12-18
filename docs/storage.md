@@ -193,64 +193,33 @@ nothing (see [workflow](workflow.md)).
 A sink that appends, or whose file is not there yet, has no line. A sink of your own answers the same method, by
 shape; `recordstream.storage.base.size_text` writes the size.
 
-## The runs that wrote a dataset
+## What a written dataset was made from
 
-A run names itself (`recordstream.runs`): `recordstream run` by its config file and the keys typed after it, a
-`DatasetProcessor` run from a program by nothing but its id. A dataset sink keeps the run's manifest beside what it
-writes, `<the folder it lies in>/.recordstream/runs/<run>.yaml`, at the start (`status: running`) and when the run ends (`done`,
-`stopped` or `failed`, with the records written):
+A `DatasetProcessor` run with a dataset sink keeps a plain `origin.yaml` with what it writes — inside a folder,
+`<file>.origin.yaml` beside a file:
 
 ```yaml
-run: 2026-12-17T114403-3f9a2c
-config: /data/graphs/halves.yaml
-settings: [runnable.show_progress=False]
-within: null               # the run it was started in (a workflow's)
-started: 2026-12-17T11:44:03+0100
-status: done
-records: 412
-python: 3.13.14
-packages:                  # every distribution the run loaded; one installed from a git checkout with its commit
-  numpy: {version: 2.3.1}
-  recordstream: {version: 0.1.0a5, commit: ea84b6e, changed: true}
-config_dump: {path: 2026-12-17T114403-3f9a2c/config.yaml, sha256: 9be1…}
+from: $DATA_ROOT#captures      # the source dataset's id (null where it has none)
+ids: keys                      # its records are named by file (keys) or by place (places)
+config: origin.config.yaml     # the processor's complete config, roots as $NAME: `recordstream run` runs it again
+made: 2026-12-18T11:48:26+0100
+status: done                   # running, done, stopped or failed
+records: 2
+code: {recordstream: 5ac343e, confluid: 44e25af (changed)}
 ```
 
-Beside it, `<run>/config.yaml` keeps the complete config the run ran, every setting of every object as confluid
-dumps it — defaults and the keys typed included —, a path under a named root as `$DATA_ROOT/…`. `recordstream run`
-runs it again:
+Each record written names the record of the source it was made of:
 
-```yaml
-_target_: recordstream.processing.DatasetProcessor
-stream:
-  _target_: recordstream.core.stream.Stream
-  source:
-    _target_: recordstream.storage.directory.DirectorySource
-    path: $DATA_ROOT/halves
-  ops: []
-sink:
-  _target_: recordstream.storage.directory.DirectorySink
-  path: $DATA_ROOT/copied
-  overwrite: false
-  use_npz: true
-show_progress: false
-workers: auto
-start: 0
-checked_first: true
-```
+| Entry | What |
+|---|---|
+| `source_id` | the source record's id: `$DATA_ROOT#captures/a.sigmf-meta` |
+| `source_part` | for a part of it, what its id adds after `<source_id>@`: `0:8`, `regions.2` |
+| `source_place` | where it lies in that record, `{axis: [low, high]}` — only when cut from it directly |
 
-| Sink | Its manifests | Each record's trail |
-|---|---|---|
-| `DirectorySink` | in the folder its folder lies in | a `written` step |
-| `HDF5Sink` | in the folder its file lies in | a `written` step |
-| `ZarrGroupSink` | in the folder its store lies in | a `written` step |
-| `ZarrBatchSink`, `SelectedRecordsSink` | none | none: they keep no record's entries |
-
-Every record a sink keeps the entries of carries one step more on its trail (`lineage`, see
-[sources](sources.md)): the record it was, the sink and the run. The step's `made` is empty, the record holding the
-trail; `lineage_of(record)` names it by the id the record is read back with. A record without an id is written as it
-is. `manifests_in(folder)` reads a folder's manifests, oldest first; `manifest_near(run, file)` finds the one run's
-manifest from a file it wrote, asking each folder above it (at most four). A sink of your own keeps runs by answering
-`run_folder()` and writes each record through `as_written(record)`.
+A dataset made of a written one is followed back one dataset at a time: a written folder names its records by
+folder (`$DATA_ROOT#out/000003`). A file made outside recordstream may carry a hand-written `origin.yaml`.
+`recordstream.origin.origin_near(file)` finds the origin of a dataset from one of its files; `read_origin(path)`
+reads it. A sink of your own keeps one by answering `origin_path()`. A rerun replaces the file.
 
 ## Array-valued item attributes
 

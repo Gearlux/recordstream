@@ -34,7 +34,6 @@ from recordstream.items import Label
 from recordstream.items import Mask as MaskItem
 from recordstream.items import NDArrayItem, Record, is_item, item_data, item_value, with_data
 from recordstream.ops.numpy import entries_to_change
-from recordstream.record_id import with_declared_lineage
 from recordstream.transform import ExpandTransform, Transform
 
 logger = get_logger("recordstream.ops.image")
@@ -672,7 +671,7 @@ class ReadImage:
         except Exception:
             logger.debug(f"ReadImage: cannot read {path!r} as an image; passing the record through")
             return record
-        return with_declared_lineage({**record, self.output: ImageItem(array)}, path)
+        return {**record, self.output: ImageItem(array)}
 
 
 #: Source coordinate layouts :class:`ConvertToBoxes` reads. The TARGET never varies — the

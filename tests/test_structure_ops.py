@@ -175,7 +175,7 @@ class TestBoxesToRecordsMakesARecordPerBox:
         first, second = BoxesToRecords(boxes="target", rows={"box_latent": "latent"})(self._picture())
         assert first["record_id"] == f"{self._PICTURE}@target.0" and second["record_id"] == f"{self._PICTURE}@target.1"
         assert first["parent_id"] == second["parent_id"] == self._PICTURE
-        assert sorted(first) == ["box", "latent", "lineage", "parent_id", "record_id"]  # nothing else of the picture
+        assert sorted(first) == ["box", "latent", "parent_id", "record_id"]  # nothing else of the picture
         assert first["box"] == Boxes(
             boxes=[[0.0, 0.0, 32.0, 16.0]], labels=[3], scores=[0.9], canvas=(64, 64), classes=["a", "b"]
         )
@@ -184,7 +184,7 @@ class TestBoxesToRecordsMakesARecordPerBox:
 
     def test_the_box_alone_and_what_is_kept_of_the_picture(self) -> None:
         (alone, _) = BoxesToRecords()(self._picture())
-        assert sorted(alone) == ["box", "lineage", "parent_id", "record_id"]
+        assert sorted(alone) == ["box", "parent_id", "record_id"]
         (kept, _) = BoxesToRecords(keep=["image"], output="object")(self._picture())
         assert kept["image"] == 1 and kept["object"].labels == [3] and "box" not in kept
 

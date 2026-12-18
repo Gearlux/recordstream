@@ -1187,15 +1187,11 @@ class RunConfig:
         }
 
     def _env(self) -> Optional[Dict[str, str]]:
-        """The environment its process runs in: the running one with the current run named
-        (:func:`~recordstream.runs.run_environment`, so the run it starts names the one it ran within) and
-        :attr:`environment_set` added; ``None`` (the running one as it is) without either."""
-        from recordstream.runs import run_environment
-
-        run = run_environment()
-        if not self.environment and not run:
+        """The environment its process runs in: the running one with :attr:`environment_set` added; ``None`` (the
+        running one as it is) without ``environment``."""
+        if not self.environment:
             return None
-        return {**os.environ, **run, **self.environment_set}
+        return {**os.environ, **self.environment_set}
 
     def plan(self) -> Plan:
         if not self.config:

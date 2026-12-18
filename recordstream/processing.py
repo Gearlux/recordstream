@@ -73,11 +73,11 @@ from recordstream.flow import _run_on_graph_worker, _start_graph_worker
 from recordstream.items import Record
 from recordstream.left_out import NOTHING_FITS_AFTER, Account, LeftOut, NothingFits, _with_held, record_said
 from recordstream.ops.parallel import Parallel
+from recordstream.origin import Origin
 from recordstream.projection import project
-from recordstream.record_id import MAX_WRAPPER_DEPTH, RECORD_ID, record_ids
+from recordstream.record_id import MAX_WRAPPER_DEPTH, RECORD_ID, record_ids, sourced
 from recordstream.resources import RecordCost, WorkerGovernor, gigabytes, measure, read_memory, reserve_for
 from recordstream.runnable import ProgressReporting
-from recordstream.runs import Run, current_run, current_run_id, started
 from recordstream.sources.identified import IdentifiedSource
 from recordstream.sources.range import RangeSource
 from recordstream.storage.base import DatasetStorage, Storage
@@ -110,15 +110,11 @@ _WORKER: Dict[str, Any] = {}
 
 
 def _start_worker(
-    source: Any,
-    steps: Sequence[Any],
-    outputs: str,
-    families: List[Tuple[str, OpMatcher, OpInvoker]],
-    run: Optional[str] = None,
+    source: Any, steps: Sequence[Any], outputs: str, families: List[Tuple[str, OpMatcher, OpInvoker]]
 ) -> None:
-    """A worker's start: its ops and its run as every parallel route starts a worker with them
+    """A worker's start: its ops as every parallel route starts a worker with them
     (:func:`~recordstream.flow.execute._start_graph_worker`), and the source kept for every record it builds."""
-    _start_graph_worker(steps, outputs, families, run)
+    _start_graph_worker(steps, outputs, families)
     _WORKER.update(source=source)
 
 
@@ -166,11 +162,13 @@ class _Tally:
         self._made = 0
         self._written_already = 0
         self._placed = not _hands_on_fewer(source)
+        self._noted: Tuple[Optional[int], Any] = (None, None)  # the source record the records written now came from
         self.stopped = False
 
     def noted(self, place: Optional[int], record: Any, account: Account, made: int) -> None:
         """Take one record's account in, before the records made of it are written. A record that made none is where
         the run asks whether to stop: one that made some is asked about once it is written."""
+        self._noted = (place, record)
         self._made += made
         self._written_already += account.already_written
         if account.rows:
@@ -188,6 +186,18 @@ class _Tally:
             yield from records
         except _StopAsked:
             return
+
+    def source_id(self) -> Optional[str]:
+        """The id of the source record the records being written were made of — as the source names it, else as the
+        record carries it where the source names its records by place alone (``#3``) — ``None`` where the run cannot
+        say (its places are not its ids' places, or the stream ran without telling them)."""
+        place, record = self._noted
+        if place is None or not self._placed:
+            return None
+        listed = self._name(self._start + place, record)
+        if listed.startswith("#"):  # a source with no name: every such source's records are #0, #1, …
+            return self._name(None, record) or listed
+        return listed or None
 
     def _left_out(self, place: Optional[int], record: Any, account: Account) -> None:
         self._records += 1
@@ -292,13 +302,6 @@ class DatasetProcessor(ProgressReporting):
         self.checked_first = checked_first
 
     def run(self) -> None:
-        """Build the records and hand them to the sink — in the run this process is in, else in a run of its own
-        (:mod:`recordstream.runs`), which a dataset sink keeps beside what it writes."""
-        running = current_run()
-        with nullcontext(running) if running is not None else started(runs=self) as run:
-            self._run(run)
-
-    def _run(self, run: Run) -> None:
         logger.info("Starting DatasetProcessor...")
         if self.stream is None:
             raise ValueError("DatasetProcessor.run() requires a 'stream' — none was configured.")
@@ -312,6 +315,7 @@ class DatasetProcessor(ProgressReporting):
         # ``show_progress`` rich bar; a no-op when no progress callback was injected.
         start = _start_index(self.start, sink)
         tally = _Tally(self, stream.source, start)
+        whole = stream.source  # the run's whole source: what its written dataset was made from
         stream = _within(stream, start, self.stop)
         total = _stream_total(stream)
         desc = self.progress_desc or "DatasetProcessor"
@@ -360,11 +364,16 @@ class DatasetProcessor(ProgressReporting):
             # Replicates recordstream.core.stream.Stream.to_sink so we can iterate through
             # our progress wrapper while preserving the Storage context + flush.
             sink_ctx: Any = sink if isinstance(sink, Storage) else nullcontext()
+            # A dataset sink keeps the origin of what it writes (recordstream.origin), and each record names the
+            # record of the source it was made of (record_id.sourced).
+            kept = sink.origin_path() if isinstance(sink, DatasetStorage) else None
+            origin = Origin(kept, runs=self, source=whole) if kept is not None else None
             with sink_ctx:
-                _keep_run(sink, run, "running", 0)
+                if origin is not None:
+                    origin.keep("running", 0)
                 try:
                     for record in iterator:
-                        sink.write(record)
+                        sink.write(sourced(record, tally.source_id()) if origin is not None else record)
                         count += 1
                         self._report_progress(count, total, desc)
                         if self._stop_requested():
@@ -373,9 +382,11 @@ class DatasetProcessor(ProgressReporting):
                     _close(iterator)
                     sink.flush()
                 except BaseException:
-                    _keep_run(sink, run, "failed", count)
+                    if origin is not None:
+                        origin.keep("failed", count)
                     raise
-                _keep_run(sink, run, "stopped" if stopped else "done", count)
+                if origin is not None:
+                    origin.keep("stopped" if stopped else "done", count)
             logger.info(f"Streamed {count} record(s) to sink.")
         else:
             logger.info("No sink provided. Materializing data in-memory.")
@@ -511,12 +522,6 @@ def _planned_changes(sink: Any) -> List[str]:  # sink: any sink, or None
     return [str(line) for line in planner()] if callable(planner) else []
 
 
-def _keep_run(sink: Any, run: Run, status: str, records: int) -> None:
-    """Ask a dataset sink to keep the run beside what it writes (``DatasetStorage.keep_run``); another keeps none."""
-    if isinstance(sink, DatasetStorage):
-        sink.keep_run(run, status, records)
-
-
 def _close(records: Iterable[Any]) -> None:
     """End ``records`` when a run left them early (a stop request): a generator's cleanup — the workers of a run on
     workers — runs now, not when the garbage collector finds it. Nothing for records that cannot be closed."""
@@ -647,7 +652,7 @@ def _records_from_workers(
         max_workers=governor.ceiling,
         mp_context=multiprocessing.get_context("spawn"),  # the workspace's start method: no forked state
         initializer=_start_worker,
-        initargs=(source, steps, outputs, _extra_op_families(), current_run_id()),
+        initargs=(source, steps, outputs, _extra_op_families()),
     )
     # handed out, not yet yielded
     waiting: Deque[Tuple[int, "Future[Tuple[Tuple[List[Record], Account], RecordCost]]"]] = deque()

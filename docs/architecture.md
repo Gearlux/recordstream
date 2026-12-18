@@ -2570,9 +2570,7 @@ Rejected:
 
 **Consequences.** Folders are resolved to follow a link, one `resolve()` per listed folder, never per file; no file
 is opened. Sources that number their records by place still name the dataset by the folder read; a rule for them is
-its own decision. Such an id is a path by construction, so it is the one id read back: `rooted_path(id)` names its
-file on the machine it is read on (`None` where the root is not set) — an app opening a record of a trail finds
-the file so (2026-12-17). Every other id is never taken apart (§35).
+its own decision.
 
 **Example.**
 
@@ -4486,112 +4484,41 @@ so every editor and the MCP server draw the same. A wire into a card is a patch 
 `side_cards.taken_lines` / `given_lines`. Not: an object or a `!ref:` inside a block. Pins: `tests/test_graph_sides.py`,
 `tests/test_flow_document_sides.py`.
 
-## 82. A record made from others carries its whole trail (`Lineage`, `derive(by=, also=)`)
+## 82. A written dataset says what it was made from (`recordstream.origin`, `record_id.sourced`)
 
-**Context.** A record cut from another carried its parent's id (`parent_id`, §35) and nothing more. Once a run wrote
-the cut records and another run cut those again, a record named only the record one step back, and nothing said which
-op made it. An app showing a derived record could not lead a person back to the capture it began as, nor say what
-made each step, when the datasets between were never written or were gone.
+**Context.** A dataset made by a run — boxes cut from recordings, pieces of a long capture — said nothing of where it
+came from: a reader holding one of its records could not find the recording, the box or the config that made it. A
+trail per record (every step from the listed record, the run that wrote it, a manifest per run, sidecars for files
+made elsewhere) was built and taken out again: it repeated the id in every record, needed a run id carried into every
+worker, and searched folders for manifests, to answer a question one dataset at a time answers as well.
 
-**Decision.** `derive()` writes the trail: `lineage: Lineage(steps=…)`, the parents' steps, then one `LineageStep`
-naming the record made (`made`), the records it was made of (`parents`), the region and what made it (`by`). The
-whole trail rides in every record, never the parent alone. A record made of several says so with `also=`: the step
-lists every parent, and their trails are joined, a shared step kept once. A step names records by their ids and the
-trail is read off the steps: no id is taken apart (`roots` are the parents no step made). `by` is an op, kept as its
-class's dotted name, or a name a caller gives; `BoxesToRecords` names itself. `run` names the run the step was made
-in (§83).
+**Decision.** Two halves, each kept once:
 
-A step may say WHERE in its first parent the record lies: `place`, `derive(..., place={axis: (low, high)})`, in the
-parent's own axes, each axis it does not span whole — `y` / `x` of a box, or a word a domain registered for one
-(`sides.register_axis`, the words a contract's `selection` already uses). An unregistered word, or a span that is no
-finite stretch, is refused where the step is made. `LineageStep.box()` reads it back as a box's axes, so an app shows
-the place in the parent with no word of a domain's (2026-12-17). The region stays the name: it is text no reader
-parses, but for a box's, which `split_box_region` reads.
+- The DATASET says what it was made from: a run with a dataset sink keeps a plain, visible `origin.yaml` —
+  inside the folder it writes, `<file>.origin.yaml` beside a file (`DatasetStorage.origin_path()`). It names the
+  source dataset (`from`, its `dataset_id`), whether that dataset names its records by key or by place (`ids`), the
+  run's state (`status`: `running`, `done`, `stopped`, `failed`; `records`), when (`made`) and the commits of the
+  editable checkouts that ran it (`code`, ` (changed)` where one was dirty). The processor's complete confluid dump,
+  roots written `$NAME`, goes beside it (`origin.config.yaml`, named by `config`), so `recordstream run` runs it again.
+- Each RECORD written names the record of the source it was made of — `source_id`, the id that source gives it
+  (a file's path under its root, never an index where the source names files) — and, for a part of that record,
+  `source_part` (what its id adds after `<source_id>@`) and, cut from that record itself, `source_place`
+  (`{axis: [low, high]}`, what `derive(..., place=)` wrote). `DatasetProcessor` writes them (`sourced`) for a sink with
+  an origin file; a value an earlier dataset wrote is replaced.
 
-A file a program OUTSIDE recordstream made declares its trail too (2026-12-17): in the file where its format keeps
-one (a SigMF recording's `recordstream:lineage`), else in a hidden sidecar beside it, `.<its name>.lineage.json`,
-holding the same rows (`Lineage.as_json`). Every op that reads a file into a record hands the record back through
-`with_declared_lineage` (`ReadFile`, `ReadImage`): the file's own trail first, else the sidecar's — one stat per file
-read. `declare_origin(file, parents, …)` writes a sidecar for a Python script; any other program writes the rows.
+A chain is followed one dataset at a time: a written folder names its records by folder (`DirectorySource`:
+`$DATA_ROOT#out/000003`), so the next dataset's `source_id` reads it back. A file made outside recordstream says where it
+came from with a hand-written `origin.yaml`.
 
-`Lineage` is a registered item with its own codec: the steps as ONE JSON text attribute, no payload, so every storage
-keeps it as it keeps a `Label`, with no change to a storage.
+Rejected: the whole trail per record (`lineage`, `derive(by=, also=)`) — the id already holds the parts, and the next
+dataset holds the rest; a run id on every record and per-run manifests in `.recordstream/runs/` — a rerun replaces
+the dataset, so its origin is replaced with it; a hidden sidecar per file and its stat on every read — a file made
+elsewhere is rare and a visible file says the same; the config inside `origin.yaml` — a separate file is what
+`recordstream run` takes.
 
-Rejected:
+**Consequences.** A rerun overwrites `origin.yaml`: there is no run history. A reader goes from a record to its source
+by `rooted_path(source_id)` (a file) or by reading the source dataset (`from`) and picking `source_id`.
 
-- the parent's id alone, followed back by reading each parent — it needs every dataset between to stay, and a step
-  that was never written (a window cut and cut again in one run) has nothing to read;
-- a step's parents taken from `made` by its `@` — an id is never parsed (§35);
-- the op found from the call stack — `by` is said, or nothing is;
-- a sidecar that is not hidden — every source and folder walk would list it as a record of its own;
-- one file of origins per folder — a file copied or moved alone would lose its origin, and two programs writing one
-  folder would write one file;
-- a place read out of the region's text (`<start>:<stop>` samples) — a region is a domain's own spelling, and which
-  axis and unit it counts in only the domain knows.
-
-**Consequences.**
-
-- A record made by `derive()` holds one entry more; a test that lists every entry of one names it.
-- An op that builds a record made from another without `derive()` gives it no trail.
-
-**What you may change.** A field of `LineageStep` (the codec keeps every field). Not: the trail without its oldest
-steps, or a second place that writes one. Pins: `tests/test_record_id.py::TestARecordCarriesItsWholeTrail`.
-
-## 83. A run names itself, and a dataset sink keeps it (`recordstream.runs`, `DatasetStorage.keep_run`, `as_written`)
-
-**Context.** A record's trail (§82) said which op cut it, never which run: nothing named the config, the keys typed or
-the code a dataset was written with. A folder of records could not say how to make it again, nor whether the code had
-changed since.
-
-**Decision.**
-
-- A run has an id (`started()`): `recordstream run` starts one named by its config file and the keys typed, a
-  `DatasetProcessor` with none running starts its own. It is `current_run()` where it was started — a context
-  variable, so two jobs a web app runs at once in two threads each know their own — and the processes it starts are
-  handed its id as `$RECORDSTREAM_RUN`: a pool's workers by its initializer (`enter_run`), a workflow step's run by
-  its environment (`run_environment`). So a step made on a worker names it as one made in the process does. The
-  running process's environment is never changed. A run started inside another names it (`within`).
-- A dataset sink keeps the run's manifest beside what it writes, `<run_folder()>/.recordstream/runs/<id>.yaml`, in
-  the folder its file, store or folder lies in, never inside what it wrote: the
-  config, the keys, `within`, the start, the status, the records written, and every loaded distribution's version,
-  with the commit and whether the checkout held changes for one installed from a git checkout. The processor asks
-  the sink (`keep_run`) when the sink is open and when the run ends; it knows no folder (§70's rule). A reader holding
-  a file the run wrote finds its manifest by `manifest_near(run, file)`: one file asked for in each of at most
-  `MANIFEST_LEVELS` folders above it, none listed.
-- Beside the manifest, `<id>/config.yaml` keeps the COMPLETE config of the object the run runs — `recordstream run`'s
-  runnable, else the processor that started the run — as `confluid.dump(…, qualified=True)` writes it: every setting
-  of every object, defaults and the keys typed included, so `recordstream run <id>/config.yaml` runs it again. The
-  manifest names it with its digest (`config_dump: {path, sha256}`). A path under a named root is written `$NAME/…`
-  (`contracted`, on a path boundary: what `os.path.expandvars` reads back). It is dumped once a run; an object confluid
-  cannot dump keeps none, and the log says so — the run goes on.
-- A sink that keeps a record's entries writes each through `as_written`: one more step, `made: ""` (the record
-  holding the trail, named by `lineage_of` with the id it is read back with), its parent the record's id at the write,
-  `by` the sink, `run` the run.
-
-Rejected:
-
-- the manifest in every record — the same text once per record;
-- the run as `$RECORDSTREAM_RUN` set in the running process — two jobs a web app runs at once would name each
-  other's records;
-- the run's folder chosen by the processor — the sink owns its folder;
-- the manifests inside a `DirectorySink`'s folder, where they would travel with it — a reader that counts the
-  folder's sub-folders as records counted them as one (rederai's version page said 2 records for 1);
-- `$RUN_DIR` for the manifests — they would not travel with the data they describe;
-- the written step naming the stored record's id — that id is the reader's to give (§35), not the sink's;
-- the complete config inside the manifest — the manifest stays plain YAML, and confluid's `_target_` document is its
-  own format (matrainer keeps a training run's the same way, `config/final.yaml`);
-- the size and time of each parent as read (`seen`) in each step of a trail — a `stat` per parent in every `derive`;
-  a file's time against the run's start (annotaide's *changed since*) answers the question it was for.
-
-**Consequences.**
-
-- What a sink wrote holds what it held before; a folder copied alone leaves its runs' manifests behind.
-- A manifest is written twice per run; looking up the packages takes under a second, once per run. The config is
-  dumped once a run and written with each manifest.
-- A config holding a secret or a machine path keeps it beside the data, as the config file did. An object confluid
-  spells only by its class (no `@configurable`) is written `{_target_: <class>}` and reloads with its defaults; confluid
-  warns which.
-- A run of `ZarrBatchSink` or `SelectedRecordsSink` keeps no manifest: they keep no record's entries.
-
-**What you may change.** A field of the manifest; another sink keeping runs (`run_folder` + `as_written`). Not: a
-folder named by the processor, a step written without the run's id. Pins: `tests/test_runs.py`.
+**What you may change.** A field of `origin.yaml`, read in `Origin.fields`. Not: a `source_*` entry written by a step,
+or a search for the origin file beyond `origin_near`'s three places. Pins: `tests/test_origin.py`,
+`tests/test_record_id.py::TestAWrittenRecordNamesTheRecordItWasMadeOf`.

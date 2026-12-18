@@ -1,16 +1,12 @@
 """Record identity — ``recordstream.record_id`` and ``IdentifiedSource``."""
 
-import json
 from pathlib import Path
 from typing import Any, Iterator, List
 
-import numpy as np
 import pytest
 from confluid import load
-from PIL import Image as PILImage
 
 from recordstream import (
-    LINEAGE,
     MADE_FROM,
     PARENT_ID,
     RECORD_ID,
@@ -19,8 +15,6 @@ from recordstream import (
     ExpandTransform,
     IdentifiedSource,
     JoinTransform,
-    Lineage,
-    LineageStep,
     MadeFrom,
     RangeSource,
     Stream,
@@ -30,19 +24,23 @@ from recordstream import (
     derive,
     derived_id,
     has_record_keys,
-    lineage_of,
     project,
     record_ids,
     split_box_region,
 )
 from recordstream.formats import STAND_IN
-from recordstream.io import decode_record, encode_record
 from recordstream.items import Boxes, Record
-from recordstream.ops.formats import ReadFile
-from recordstream.ops.image import ReadImage
 from recordstream.ops.structure import BoxesToRecords
-from recordstream.record_id import ROOT_VARS, declare_origin, declared_lineage, named_roots, rooted_id, rooted_path
-from recordstream.sides import register_axis
+from recordstream.record_id import (
+    ROOT_VARS,
+    SOURCE_ID,
+    SOURCE_PART,
+    SOURCE_PLACE,
+    named_roots,
+    rooted_id,
+    rooted_path,
+    sourced,
+)
 from recordstream.sources import FilesSource, FilterSource
 from recordstream.storage.query import MetadataFilterSource
 
@@ -137,9 +135,6 @@ class TestAFileUnderANamedRootHasOneId:
         assert rooted_path("$MODEL_ROOT#a/1.txt") is None, "a root not set here names no file"
         for other in ("files#/x/1.txt", "d#0", "$DATA_ROOT#", "/x/1.txt"):
             assert rooted_path(other) is None, other
-        # a record cut from the file names no file there: whoever opens one asks the disk
-        cut = rooted_path(f"{name}@0-8")
-        assert cut is not None and not cut.exists()
 
     def test_the_id_does_not_say_where_the_root_is(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         ids = []
@@ -327,12 +322,7 @@ class TestARecordMadeFromAnother:
     def test_it_is_named_by_its_parent_and_its_region(self) -> None:
         parent = {RECORD_ID: "d#k1", "image": "pixels"}
         child = derive(parent, "box3", {"crop": "pixels"})
-        assert {key: child[key] for key in ("crop", RECORD_ID, PARENT_ID)} == {
-            "crop": "pixels",
-            RECORD_ID: "d#k1@box3",
-            PARENT_ID: "d#k1",
-        }
-        assert set(child) == {"crop", RECORD_ID, PARENT_ID, LINEAGE}  # nothing else of the parent
+        assert child == {"crop": "pixels", RECORD_ID: "d#k1@box3", PARENT_ID: "d#k1"}
         assert derive(child, 0)[PARENT_ID] == derived_id("d#k1", "box3")
 
     def test_a_parent_without_an_id_is_refused(self) -> None:
@@ -342,205 +332,47 @@ class TestARecordMadeFromAnother:
     def test_it_carries_what_its_parents_kept_values_were_made_from(self) -> None:
         kept = MadeFrom("8ea533e0e5c731b0")
         child = derive({RECORD_ID: "d#k1", MADE_FROM: kept, "image": "pixels"}, "box3", {"crop": "pixels"})
-        assert child[MADE_FROM] == kept
+        assert child == {"crop": "pixels", RECORD_ID: "d#k1@box3", PARENT_ID: "d#k1", MADE_FROM: kept}
         assert MADE_FROM not in derive({RECORD_ID: "d#k1"}, "box3")
 
+    def test_it_keeps_where_it_lies_in_its_parent(self) -> None:
+        child = derive({RECORD_ID: "d#k1"}, "0:8", {"cut": 1}, place={"x": (0, 8), "y": [2.5, 4]})
+        assert child[SOURCE_PLACE] == {"x": [0.0, 8.0], "y": [2.5, 4.0]}
 
-class _Cut:
-    """A stand-in op that cuts records: its class is what a step names as what made one."""
+    def test_a_place_its_entries_carry_from_the_parent_is_not_its_own(self) -> None:
+        parent = {RECORD_ID: "d#k1@0:8", SOURCE_PLACE: {"x": [0.0, 8.0]}}
+        assert SOURCE_PLACE not in derive(parent, "target.0", dict(parent))
 
-
-class TestARecordCarriesItsWholeTrail:
-    def test_each_cut_adds_one_step_oldest_first(self) -> None:
-        capture = {RECORD_ID: "$DATA_ROOT#c/1.sigmf-meta", "signal": "iq"}
-        window = derive(capture, "0.020:0.040", by=_Cut())
-        box = derive(window, box_region("regions", 2), by="Extract")
-        part = derive(box, "symbols.0")
-        steps = part[LINEAGE].steps
-        assert [step.made for step in steps] == [window[RECORD_ID], box[RECORD_ID], part[RECORD_ID]]
-        assert [step.parents for step in steps] == [
-            ("$DATA_ROOT#c/1.sigmf-meta",),
-            (window[RECORD_ID],),
-            (box[RECORD_ID],),
-        ]
-        assert [step.region for step in steps] == ["0.020:0.040", "regions.2", "symbols.0"]
-        assert [step.by for step in steps] == [f"{__name__}._Cut", "Extract", None]
-        assert part[LINEAGE].roots == ("$DATA_ROOT#c/1.sigmf-meta",)
-
-    def test_a_region_given_as_a_number_is_kept_as_its_text(self) -> None:
-        assert derive({RECORD_ID: "d#k1"}, 0)[LINEAGE].steps[0].region == "0"
-
-    def test_a_record_made_of_several_names_every_parent(self) -> None:
-        first = derive({RECORD_ID: "d#a"}, "w0")
-        second = derive({RECORD_ID: "d#b"}, "w1")
-        joined = derive(first, "joined", also=[second, {RECORD_ID: "d#c"}])
-        last = joined[LINEAGE].steps[-1]
-        assert last.parents == ("d#a@w0", "d#b@w1", "d#c")
-        assert joined[PARENT_ID] == "d#a@w0" and joined[RECORD_ID] == "d#a@w0@joined"
-        assert [step.made for step in joined[LINEAGE].steps] == ["d#a@w0", "d#b@w1", "d#a@w0@joined"]
-        assert joined[LINEAGE].roots == ("d#a", "d#b", "d#c")
-
-    def test_a_parent_in_a_join_without_an_id_is_refused(self) -> None:
-        with pytest.raises(KeyError, match="IdentifiedSource"):
-            derive({RECORD_ID: "d#a"}, "joined", also=[{"image": "pixels"}])
-
-    def test_a_trail_two_parents_share_is_kept_once(self) -> None:
-        window = derive({RECORD_ID: "d#a"}, "w0")
-        left, right = derive(window, "l"), derive(window, "r")
-        joined = derive(left, "lr", also=[right])
-        assert [step.made for step in joined[LINEAGE].steps] == ["d#a@w0", "d#a@w0@l", "d#a@w0@r", "d#a@w0@l@lr"]
-
-    def test_a_listed_record_has_no_trail(self) -> None:
-        source = IdentifiedSource(source=_Keyed())
-        assert LINEAGE not in source[0]
-
-    def test_the_trail_survives_storage(self) -> None:
-        part = derive(derive({RECORD_ID: "d#a"}, "w0", by=_Cut()), "b", also=[{RECORD_ID: "d#b"}])
-        back = decode_record(encode_record(part))
-        assert back[LINEAGE] == part[LINEAGE]
-        assert encode_record(part)[-1].item.payload is None  # attrs only: every storage keeps it as it keeps a Label
-
-    def test_its_rows_are_plain_json_and_read_back(self) -> None:
-        part = derive(derive({RECORD_ID: "d#a"}, "w0", by=_Cut()), "b", also=[{RECORD_ID: "d#b"}])
-        rows = json.loads(json.dumps(part[LINEAGE].as_json()))
-        assert Lineage.from_json(rows) == part[LINEAGE]
-        rows[0]["added_later"] = 1  # a field a later version writes is left out by this one
-        assert Lineage.from_json(rows) == part[LINEAGE]
-
-    def test_a_box_record_carries_the_op_that_cut_it(self) -> None:
-        picture = {RECORD_ID: "d#k1", "target": Boxes(boxes=[[0, 0, 2, 2]], labels=[3])}
-        (box,) = BoxesToRecords(boxes="target")(picture)
-        assert box[LINEAGE].steps[-1].by == "recordstream.ops.structure.BoxesToRecords"
+    @pytest.mark.parametrize(
+        "place, words",
+        [({"nowhere": (0, 1)}, "names no axis"), ({"x": (2, 1)}, "higher finite high"), ({"x": "ab"}, "two numbers")],
+    )
+    def test_a_place_that_is_no_stretch_of_an_axis_is_refused(self, place: Any, words: str) -> None:
+        with pytest.raises(ValueError, match=words):
+            derive({RECORD_ID: "d#k1"}, "0:8", place=place)
 
 
-class TestAStepSaysWhereItLiesInItsParent:
-    """``place``: where in its parent a record made from it lies, in the parent's own axes — what a reader outlines
-    there. An axis is ``y`` or ``x`` of a box, or a word a domain registered for one (``sides.register_axis``)."""
+class TestAWrittenRecordNamesTheRecordItWasMadeOf:
+    def test_a_record_of_the_source_names_itself(self) -> None:
+        assert sourced({RECORD_ID: "d#k1", "x": 1}, "d#k1") == {RECORD_ID: "d#k1", "x": 1, SOURCE_ID: "d#k1"}
 
-    def test_the_place_is_kept_on_the_step_and_read_as_a_box(self) -> None:
-        cut = derive({RECORD_ID: "d#a"}, "0:400", place={"y": (0.0, 0.004)})
-        step = cut[LINEAGE].steps[-1]
-        assert step.place == (("y", 0.0, 0.004),)
-        assert step.box() == {"y": (0.0, 0.004)}  # the axis it names; x is the whole of the parent
+    def test_a_part_names_the_source_record_the_part_and_where_it_lies(self) -> None:
+        cut = derive({RECORD_ID: "d#k1"}, "0:8", place={"x": (0, 8)})
+        written = sourced(cut, "d#k1")
+        assert (written[SOURCE_ID], written[SOURCE_PART], written[SOURCE_PLACE]) == ("d#k1", "0:8", {"x": [0.0, 8.0]})
 
-    def test_a_word_a_domain_registered_reads_as_its_axis(self) -> None:
-        register_axis("test_depth", "y")
-        register_axis("test_width", "x")
-        step = derive({RECORD_ID: "d#a"}, "w", place={"test_depth": (2, 5), "test_width": (1, 3)})[LINEAGE].steps[0]
-        assert step.box() == {"y": (2.0, 5.0), "x": (1.0, 3.0)}
+    def test_a_part_of_a_part_keeps_no_place_its_source_record_does_not_hold(self) -> None:
+        box = derive(derive({RECORD_ID: "d#k1"}, "0:8"), "target.0", place={"x": (1, 2)})
+        written = sourced(box, "d#k1")
+        assert written[SOURCE_PART] == "0:8@target.0" and SOURCE_PLACE not in written
 
-    def test_a_word_no_one_registered_is_refused(self) -> None:
-        with pytest.raises(ValueError, match="register_axis"):
-            derive({RECORD_ID: "d#a"}, "w", place={"test_unregistered_word": (0, 1)})
+    def test_what_an_earlier_dataset_wrote_of_its_source_is_replaced(self) -> None:
+        stored = {RECORD_ID: "a#k1@0:8", SOURCE_ID: "a#k1", SOURCE_PART: "0:8", SOURCE_PLACE: {"x": [0.0, 8.0]}}
+        assert sourced(stored, "b#000003") == {RECORD_ID: "a#k1@0:8", SOURCE_ID: "b#000003"}
 
-    @pytest.mark.parametrize("span", [(1, 1), (2, 1), (0, float("nan")), (0, float("inf")), (0,), "ab"])
-    def test_a_span_that_is_no_stretch_is_refused(self, span: Any) -> None:
-        with pytest.raises(ValueError, match="place"):
-            derive({RECORD_ID: "d#a"}, "w", place={"y": span})
-
-    def test_a_step_given_none_has_none(self) -> None:
-        step = derive({RECORD_ID: "d#a"}, "w")[LINEAGE].steps[0]
-        assert step.place == () and step.box() == {}
-        assert "place" not in Lineage(steps=(step,)).as_json()[0], "a trail without places is written as before"
-
-    def test_the_place_survives_json_and_storage(self) -> None:
-        cut = derive({RECORD_ID: "d#a"}, "0:400", place={"y": (0.0, 0.004), "x": (-1.5, 2)})
-        rows = json.loads(json.dumps(cut[LINEAGE].as_json()))
-        assert rows[0]["place"] == {"y": [0.0, 0.004], "x": [-1.5, 2.0]}
-        assert Lineage.from_json(rows) == cut[LINEAGE]
-        assert decode_record(encode_record(cut))[LINEAGE] == cut[LINEAGE]
-
-
-class _Picture:
-    """A format reading ``*.pic`` files, the file's own trail where ``trail`` gives one."""
-
-    name = "pic"
-
-    def __init__(self, trail: Any = None) -> None:
-        self.trail = trail
-
-    def matches(self, path: Path) -> bool:
-        return path.suffix == ".pic"
-
-    def consumes(self, path: Path) -> bool:
-        return False
-
-    def read(self, path: Path, *, mmap: bool = True) -> Record:
-        return {"image": path.read_text(), **({LINEAGE: self.trail} if self.trail is not None else {})}
-
-
-def _read(picture: _Picture, record: Record) -> Record:
-    read = ReadFile(formats=[picture])(record)
-    assert read is not None
-    return read
-
-
-class TestAFileMadeElsewhereDeclaresWhereItCameFrom:
-    """A file a program outside recordstream made says what it was made of: in the file where its format keeps a
-    trail, else in a hidden sidecar beside it (``declare_origin`` writes one), read when the file is read."""
-
-    @pytest.fixture
-    def made(self, tmp_path: Path, monkeypatch: Any) -> Path:
-        monkeypatch.setenv("DATA_ROOT", str(tmp_path))
-        (tmp_path / "captures").mkdir()
-        (tmp_path / "captures" / "c.iq").write_bytes(b"iq")
-        (tmp_path / "pictures").mkdir()
-        made = tmp_path / "pictures" / "p.pic"
-        made.write_text("pixels")
-        return made
-
-    def test_the_sidecar_is_hidden_beside_the_file_and_names_its_parents(self, made: Path) -> None:
-        capture = made.parent.parent / "captures" / "c.iq"
-        written = declare_origin(made, [capture], region="0:8", by="a script", place={"y": (0.0, 0.5)})
-        assert written == made.parent / ".p.pic.lineage.json"
-        (step,) = declared_lineage(made).steps  # type: ignore[union-attr]
-        assert step == LineageStep(
-            made="", parents=("$DATA_ROOT#captures/c.iq",), region="0:8", by="a script", place=(("y", 0.0, 0.5),)
-        )
-        assert json.loads(written.read_text()) == Lineage(steps=(step,)).as_json(), "the rows a SigMF file keeps"
-
-    def test_a_parent_is_an_id_a_file_under_a_root_or_its_whole_path(self, made: Path, tmp_path: Path) -> None:
-        elsewhere = tmp_path.parent / "elsewhere.iq"
-        declare_origin(made, ["hf://datasets/x#3", elsewhere])
-        assert declared_lineage(made).steps[0].parents == (  # type: ignore[union-attr]
-            "hf://datasets/x#3",
-            str(elsewhere.resolve()),
-        )
-
-    def test_an_earlier_trail_comes_first(self, made: Path) -> None:
-        earlier = derive({RECORD_ID: "d#a"}, "w0", by="a cut")[LINEAGE]
-        declare_origin(made, ["d#a@w0"], earlier=earlier)
-        assert [step.made for step in declared_lineage(made).steps] == ["d#a@w0", ""]  # type: ignore[union-attr]
-
-    def test_reading_the_file_gives_its_record_the_trail(self, made: Path) -> None:
-        declare_origin(made, ["d#a"], by="a script")
-        record = _read(_Picture(), {"file": str(made), RECORD_ID: "$DATA_ROOT#pictures/p.pic"})
-        assert record["image"] == "pixels"
-        assert lineage_of(record).steps[0].made == "$DATA_ROOT#pictures/p.pic"
-
-    def test_a_picture_read_by_read_image_gets_it_too(self, made: Path) -> None:
-        picture = made.with_suffix(".png")
-        PILImage.fromarray(np.zeros((2, 3, 3), np.uint8)).save(picture)
-        declare_origin(picture, ["d#a"])
-        assert ReadImage()({"file": str(picture)})[LINEAGE].steps[0].parents == ("d#a",)
-
-    def test_the_trail_the_file_keeps_comes_before_a_sidecar(self, made: Path) -> None:
-        declare_origin(made, ["d#sidecar"])
-        own = Lineage(steps=(LineageStep(made="", parents=("d#in-file",)),))
-        assert _read(_Picture(own), {"file": str(made)})[LINEAGE] == own
-
-    def test_a_file_without_one_has_none(self, made: Path) -> None:
-        assert declared_lineage(made) is None
-        assert LINEAGE not in _read(_Picture(), {"file": str(made)})
-
-    def test_the_sidecar_is_never_listed_as_a_record(self, made: Path) -> None:
-        declare_origin(made, ["d#a"])
-        assert FilesSource(root=str(made.parent)).paths() == [str(made)]
-
-    def test_a_sidecar_that_does_not_read_is_refused_naming_it(self, made: Path) -> None:
-        (made.parent / ".p.pic.lineage.json").write_text("{not json")
-        with pytest.raises(ValueError, match=r"\.p\.pic\.lineage\.json"):
-            declared_lineage(made)
+    def test_without_the_sources_name_the_records_own_id_is_taken(self) -> None:
+        assert sourced({RECORD_ID: "d#k1"}, None)[SOURCE_ID] == "d#k1"
+        assert sourced({"x": 1}, None) == {"x": 1}
 
 
 class TestABoxIsNamedWithinItsRecord:
